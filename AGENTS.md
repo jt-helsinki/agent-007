@@ -14,7 +14,7 @@ The repository still holds the default Vite + React template (npm). Nothing from
 
 TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Better Auth (or equivalent, verified in F01), Telegram bot, Sharp, Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
 
-Excluded: Appsmith, n8n, FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI agents.
+Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI agents.
 
 ## Hard rules
 

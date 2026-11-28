@@ -6,7 +6,7 @@ Companions: [architecture](architecture.md), [product design](product-design.md)
 
 ## 1. Scope and assumptions
 
-Single seller initially, unique physical products with quantity one by default; quantity greater than one supported without variants in first release. Manage eBay and Etsy fixed-price listings through a central inventory. Add future marketplace providers without rewriting core logic. Telegram mobile capture replaces native app; browser UI supports desktop/mobile. Local macOS (Apple Silicon and Intel) and Linux are mandatory; cloud VPS optional. No AI operational agent. No Appsmith, n8n or mandatory Supabase. Default currency EUR and display timezone Europe/Helsinki are configurable proposals, not imposed business rules. Seller chooses marketplace site, shipping, return policies, tax handling and provider permissions. No live publishing without explicit approval.
+Single seller initially, unique physical products with quantity one by default; quantity greater than one supported without variants in first release. Manage eBay and Etsy fixed-price listings through a central inventory. Add future marketplace providers without rewriting core logic. Telegram mobile capture replaces native app; browser UI supports desktop/mobile. Local macOS (Apple Silicon and Intel) and Linux are mandatory; cloud VPS optional. No AI operational agent. No mandatory Supabase. Default currency EUR and display timezone Europe/Helsinki are configurable proposals, not imposed business rules. Seller chooses marketplace site, shipping, return policies, tax handling and provider permissions. No live publishing without explicit approval.
 
 Out of scope initially: auctions, complex variations/bundles, automated refunds, shipping label purchase, buyer messaging, tax filing, full accounting, price intelligence, marketplace scraping, autonomous repricing, multi-warehouse stock, native mobile app, offline marketplace writes, dynamic untrusted plugin installation. Future work is not required for initial release.
 
@@ -53,7 +53,7 @@ Out of scope initially: auctions, complex variations/bundles, automated refunds,
 
 | ID | Requirement | Verification |
 |---|---|---|
-| N01 | React, Untitled UI React, TanStack Start and TanStack DB mandatory | Real app uses components, typed routing and DB collections with live queries; no Appsmith. |
+| N01 | React, Untitled UI React, TanStack Start and TanStack DB mandatory | Real app uses components, typed routing and DB collections with live queries. |
 | N02 | Other TanStack libraries where relevant: Query, Table, Form, Router, Virtual, Pacer | Demonstrated in appropriate features; avoid unused libraries. |
 | N03 | Deterministic domain services, no AI control or orchestration | Unit/state tests; disable AI and complete manual capture, publish mock, sell/delist, reports. |
 | N04 | Minimise AI requests and development iterations | Cache by input hash; usage tracked; one normal successful call/product target; bounded retries and manual fallback. |

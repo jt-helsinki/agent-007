@@ -2,7 +2,7 @@
 
 **Version:** 1.0 · **Status:** Proposed implementation baseline · **Date:** 28 November 2026
 
-Companion documents: [requirements](requirements.md), [product design](product-design.md), [implementation plan](implementation-plan.md). Requirements take precedence over implementation suggestions. All four documents supersede the earlier Appsmith/n8n/Python architecture. No software has yet been built or tested.
+Companion documents: [requirements](requirements.md), [product design](product-design.md), [implementation plan](implementation-plan.md). Requirements take precedence over implementation suggestions. All four documents supersede the earlier Python architecture. No software has yet been built or tested.
 
 ## 1. Architectural decisions
 
@@ -12,7 +12,7 @@ Companion documents: [requirements](requirements.md), [product design](product-d
 | A02 | React + TanStack Start, Untitled UI React | Required UI stack; Start runs a Node server, not just static hosting. |
 | A03 | TanStack DB with TanStack Query collections | Reactive local views; PostgreSQL is authoritative; no mandatory sync platform. |
 | A04 | PostgreSQL + Drizzle ORM, SQL for transactional invariants | Durable state, monetary accuracy, concurrency and migrations. |
-| A05 | Graphile Worker + PostgreSQL | Durable scheduled jobs without n8n, Redis or an external broker; explicit task code and tests. |
+| A05 | Graphile Worker + PostgreSQL | Durable scheduled jobs without Redis or an external broker; explicit task code and tests. |
 | A06 | Private filesystem storage initially, optional S3 adapter | Simple local deployment; storage interface enables migration. |
 | A07 | Telegram bot, long polling by default locally | No public ingress needed for capture; webhook mode optional. |
 | A08 | Marketplace adapters and capability registry | Extensible channels/accounts, no marketplace-specific logic in core inventory. |
@@ -21,7 +21,7 @@ Companion documents: [requirements](requirements.md), [product design](product-d
 | A11 | Single seller/workspace initially; account-scoped records | Avoid premature multi-tenant complexity; retain ownership boundaries. |
 | A12 | Server-generated reports and exports | Reproducible financial metrics, independent of loaded UI rows and AI. |
 
-Appsmith, n8n, FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app and AI agents are excluded. Use additional services only with a documented need.
+FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app and AI agents are excluded. Use additional services only with a documented need.
 
 ## 2. Technology selection
 

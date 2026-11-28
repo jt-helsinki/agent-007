@@ -6,7 +6,7 @@ Companions: [requirements](requirements.md), [architecture](architecture.md), [p
 
 ## 1. Execution rules
 
-- Implement the latest TypeScript architecture only. No Appsmith, n8n, FastAPI, mandatory Supabase, Redis, AI agents or native mobile app.
+- Implement the latest TypeScript architecture only. No FastAPI, mandatory Supabase, Redis, AI agents or native mobile app.
 - Read all four documents and record any conflict before coding. Requirements are authoritative; keep changes and architectural decisions in Git.
 - Work in vertical slices with executable tests. Minimise AI development iterations by inspecting files, grouping coherent work, using typecheck/lint/tests and avoiding speculative rewrites.
 - Runtime AI is limited to one structured product analysis/classification/content generation call per unchanged input as target; all workflows and reporting are conventional code.
@@ -203,7 +203,7 @@ No exact hosting or AI costs promised. Estimate after measuring product photo vo
 
 A feature is done when implemented, version-controlled, tested, documented, secure, operationally observable and consistent with requirements. Provider-dependent features must distinguish mocked, sandbox-tested and live-tested. Document known limitations, unsupported capabilities and manual remediation. Record phase/task ID, requirement IDs, status, test command/result, commit, external blockers and next action as comments on that task's GitHub issue (tracker: see `.claude/workflows/WORKFLOW_POLICY.md`). No invented results.
 
-Production gate: J1–J7 verified at appropriate levels; owner authentication and access control; no mandatory AI dependency; no n8n/Appsmith; marketplace API authorisation verified; cross-market stock and sale race tests; report fixture parity; encrypted off-site restore evidence; actual platform test matrix; safe upgrade/rollback; owner approved live pilot. If a platform or external service is unavailable, report that limitation explicitly rather than silently marking done.
+Production gate: J1–J7 verified at appropriate levels; owner authentication and access control; no mandatory AI dependency; marketplace API authorisation verified; cross-market stock and sale race tests; report fixture parity; encrypted off-site restore evidence; actual platform test matrix; safe upgrade/rollback; owner approved live pilot. If a platform or external service is unavailable, report that limitation explicitly rather than silently marking done.
 
 ## 9. Instructions for the implementing coding agent
 
