@@ -25,7 +25,8 @@ marketplace-manager/
   apps/worker/               # Graphile Worker tasks, scheduling, Telegram polling
   packages/domain/           # state machine, contracts, deterministic rules
   packages/db/               # Drizzle schema, migrations, repositories
-  packages/integrations/     # marketplace, Telegram, AI and storage adapters
+  packages/integrations/     # marketplace, Telegram and AI adapters
+  packages/storage/          # file storage interface, filesystem adapter, image checks (not in integrations)
   packages/reporting/        # metric queries, formats, export helpers
   packages/config/           # validated config, logging, shared types
   infrastructure/

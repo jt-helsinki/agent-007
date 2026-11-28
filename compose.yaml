@@ -98,6 +98,7 @@ services:
       # Optional: set to the proxy network's CIDR only if more than one proxy hop is added. Caddy sets a single
       # X-Forwarded-For value, which Better Auth accepts without it.
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+      STORAGE_ROOT: /data/storage
     volumes:
       - app_storage:/data/storage
     networks: [internal]
@@ -124,6 +125,11 @@ services:
     environment:
       DATABASE_URL: *app-db-url
       HEARTBEAT_FILE: /tmp/worker-heartbeat
+      STORAGE_ROOT: /data/storage
+    # Same volume as web (task I03, docs/storage.md): the worker will write derivatives and read originals. One filesystem,
+    # so the temp-then-link write works. Both containers run as the node user.
+    volumes:
+      - app_storage:/data/storage
     networks: [internal]
     depends_on:
       postgres:

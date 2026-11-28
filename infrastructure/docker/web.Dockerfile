@@ -10,6 +10,7 @@ COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/domain/package.json packages/domain/package.json
+COPY packages/storage/package.json packages/storage/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps apps
 COPY packages packages
@@ -36,6 +37,8 @@ FROM node:26.13.1-slim AS worker
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=worker-build /out /app
+# Same ownership trick as the web target: the shared app_storage volume inherits node ownership on first use.
+RUN mkdir -p /data/storage && chown node:node /data/storage
 USER node
 CMD ["node", "dist/index.js"]
 
