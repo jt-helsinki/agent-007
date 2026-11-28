@@ -1,0 +1,17 @@
+# Development override (task F03). Use with compose.yaml and --env-file infrastructure/docker/stack.env.
+# Publishes Postgres on localhost only so local (non-Docker) dev and tests can reach it. Host port 5433 is
+# deliberate: 5432 may be used by another project. Override with POSTGRES_PORT (and PROXY_PORT for Caddy, see
+# compose.yaml) for parallel or throwaway runs. The password default lives in stack.env.example and is a
+# development default, not a secret.
+#
+# Docker silently ignores published ports for a container that is only on an `internal: true` network, so
+# Postgres also joins `dev`, an ordinary network that exists only in this override. compose.yaml and
+# compose.prod.yaml keep the database private.
+services:
+  postgres:
+    networks: [internal, dev]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+
+networks:
+  dev: {}

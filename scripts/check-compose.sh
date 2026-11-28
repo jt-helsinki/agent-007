@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Offline invariant checks for the Docker stack (task F03). Needs only the `docker compose` CLI (no daemon, no build).
+# Renders the compose files with FAKE values and asserts the security and layout invariants with python3.
+# CHECK_ROOT overrides the directory checked (used by the mutation self-test below). Run: pnpm check:stack
+# Optional: `caddy validate` runs only if the pinned caddy image is already present locally.
+set -uo pipefail
+ROOT="${CHECK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+cd "$ROOT"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+command -v docker >/dev/null 2>&1 || { echo "docker CLI not found" >&2; exit 1; }
+cat > "$T/dev.env" <<'E'
+POSTGRES_PASSWORD=fake-pg-password
+BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
+BETTER_AUTH_URL=http://127.0.0.1:8088
+E
+cat > "$T/prod.env" <<'E'
+POSTGRES_PASSWORD=fake-pg-password
+POSTGRES_DB=fake_prod_db
+BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
+BETTER_AUTH_URL=https://example.test
+E
+cat > "$T/backup.env" <<'E'
+POSTGRES_PASSWORD=fake-pg-password
+RESTIC_REPOSITORY=/fake/repo
+RESTIC_PASSWORD=fake-restic-password
+E
+# Run compose with ONLY the given env file and a clean environment, so nothing real leaks in.
+dc() { local envf="$1"; shift; env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$envf" "$@"; }
+fail=0
+note() { echo "FAIL $*"; fail=1; }
+
+dc "$T/dev.env" -f compose.yaml config --format json > "$T/base.json" 2>"$T/err" || { note "base does not render: $(head -3 "$T/err")"; }
+dc "$T/dev.env" -f compose.yaml -f compose.dev.yaml config --format json > "$T/dev.json" 2>"$T/err" || note "base+dev does not render"
+dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T/prod.json" 2>"$T/err" || note "base+prod does not render"
+dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
+
+# Required values: prod must refuse to render without each of them.
+for key in POSTGRES_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL; do
+  grep -v "^$key=" "$T/prod.env" > "$T/prod-missing.env"
+  if dc "$T/prod-missing.env" -f compose.yaml -f compose.prod.yaml config -q >/dev/null 2>&1; then note "prod renders without $key"; fi
+done
+grep -v '^RESTIC_' "$T/backup.env" > "$T/backup-missing.env"
+if dc "$T/backup-missing.env" -f compose.yaml -f compose.backup.yaml --profile backup config -q >/dev/null 2>&1; then note "backup renders without RESTIC_*"; fi
+if dc "$T/dev.env" -f compose.yaml config -q >/dev/null 2>&1 && grep -v '^POSTGRES_PASSWORD=' "$T/dev.env" > "$T/nopw.env" \
+   && dc "$T/nopw.env" -f compose.yaml config -q >/dev/null 2>&1; then note "base renders without POSTGRES_PASSWORD"; fi
+
+[[ -s "$T/base.json" && -s "$T/dev.json" && -s "$T/prod.json" && -s "$T/backup.json" ]] || { echo "check:stack FAILED (render)"; exit 1; }
+
+python3 -I - "$T" "$ROOT" <<'PY' || fail=1
+import json, re, sys
+t, root = sys.argv[1], sys.argv[2]
+load = lambda n: json.load(open(f"{t}/{n}.json"))
+base, dev, prod, backup = load("base"), load("dev"), load("prod"), load("backup")
+bad = []
+def chk(cond, msg):
+    if not cond: bad.append(msg)
+
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
+    chk(cfg.get("name") == "marketplace-manager", f"{name}: project name changed")
+    chk(set(cfg.get("volumes", {})) == {"marketplace_pgdata", "app_storage"}, f"{name}: volume keys changed")
+    chk({"postgres", "migrate", "web", "worker", "proxy"} <= set(cfg["services"]), f"{name}: service missing")
+
+def published(cfg):
+    out = {}
+    for s, v in cfg["services"].items():
+        for p in v.get("ports", []) or []:
+            out.setdefault(s, []).append(p)
+    return out
+for name, cfg in (("base", base), ("prod", prod)):
+    pub = published(cfg)
+    chk(set(pub) == {"proxy"}, f"{name}: published services are {sorted(pub)}, expected only proxy")
+    for p in pub.get("proxy", []): chk(p.get("host_ip") == "127.0.0.1", f"{name}: proxy not bound to 127.0.0.1")
+    chk("edge" not in cfg["services"]["postgres"]["networks"], f"{name}: postgres on edge")
+    chk(not cfg["services"]["postgres"].get("ports"), f"{name}: postgres publishes a port")
+pub = published(dev)
+chk(set(pub) == {"proxy", "postgres"}, f"dev: published services are {sorted(pub)}")
+for s, ps in pub.items():
+    for p in ps: chk(p.get("host_ip") == "127.0.0.1", f"dev: {s} not bound to 127.0.0.1")
+chk(not dev["networks"]["dev"].get("internal"), "dev: the dev network must not be internal")
+chk("edge" not in dev["services"]["postgres"]["networks"], "dev: postgres on edge")
+chk(dev["networks"]["internal"].get("internal") is True, "dev: internal network is not internal")
+
+# The auth secret reaches web only.
+secret = "fake-auth-secret-for-checks-0123456789abcdef"
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
+    for s, v in cfg["services"].items():
+        has = secret in json.dumps(v)
+        chk(has == (s == "web"), f"{name}: BETTER_AUTH_SECRET {'present in' if has else 'missing from'} {s}")
+chk("RESTIC_REPOSITORY" in backup["services"]["backup"]["environment"], "backup: RESTIC_REPOSITORY not passed")
+
+# Prod uses POSTGRES_DB in every DATABASE_URL; the dev database name is not hard-coded there.
+for s in ("migrate", "web", "worker"):
+    chk(prod["services"][s]["environment"]["DATABASE_URL"].endswith("/fake_prod_db"), f"prod: {s} DATABASE_URL does not use POSTGRES_DB")
+chk(prod["services"]["postgres"]["environment"]["POSTGRES_DB"] == "fake_prod_db", "prod: postgres POSTGRES_DB")
+
+# Hardening and limits.
+for s in ("web", "worker", "migrate"):
+    for name, cfg in (("base", base), ("prod", prod)):
+        v = cfg["services"][s]
+        chk(v.get("cap_drop") == ["ALL"], f"{name}: {s} cap_drop is not ALL")
+        chk("no-new-privileges:true" in (v.get("security_opt") or []), f"{name}: {s} no-new-privileges missing")
+        chk(v.get("read_only") is True, f"{name}: {s} not read_only")
+        chk(v.get("mem_limit") and v.get("pids_limit"), f"{name}: {s} limits missing")
+pg = base["services"]["postgres"]
+chk("no-new-privileges:true" in (pg.get("security_opt") or []) and pg.get("mem_limit"), "postgres: no-new-privileges or memory limit missing")
+px = base["services"]["proxy"]
+chk(px.get("cap_drop") == ["ALL"] and px.get("read_only") is True and px.get("user") == "1000:1000", "proxy: not hardened non-root")
+for s, v in base["services"].items():
+    chk(v.get("logging", {}).get("options", {}).get("max-size"), f"base: {s} has no log rotation")
+
+# Healthchecks: every long-running service has one in compose or in its Dockerfile target.
+docker = open(f"{root}/infrastructure/docker/web.Dockerfile").read()
+web_stage = docker.split("AS web", 1)[1] if "AS web" in docker else ""
+for s, v in base["services"].items():
+    if v.get("restart") == "no": continue
+    ok = "healthcheck" in v and not v["healthcheck"].get("disable")
+    if s == "web": ok = ok or "HEALTHCHECK" in web_stage
+    chk(ok, f"base: {s} has no healthcheck")
+
+# No package.json script deletes data directly.
+scripts = json.load(open(f"{root}/package.json"))["scripts"]
+for n, cmd in scripts.items():
+    if re.search(r"down\s+(-v|--volumes)|--volumes|volume\s+rm|system\s+prune", cmd):
+        bad.append(f"package.json script {n} can delete data")
+chk(scripts.get("stack:down") == "bash scripts/stack-down.sh", "stack:down must go through scripts/stack-down.sh")
+chk(scripts.get("db:down", "").rstrip().endswith("stop postgres"), "db:down must only stop postgres")
+chk(scripts.get("db:up", "").startswith("bash scripts/stack-init.sh"), "db:up must run stack-init first")
+for b in bad: print("FAIL", b)
+sys.exit(1 if bad else 0)
+PY
+
+# Optional: validate the Caddyfile with the pinned image, only if it is already present locally (no pull).
+img="$(grep -oE 'caddy:[0-9][^" ]*' compose.yaml | head -1)"
+if [[ -n "$img" ]] && docker image inspect "$img" >/dev/null 2>&1; then
+  if ! docker run --rm --network none -v "$ROOT/infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" "$img" caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
+    note "caddy validate failed for infrastructure/proxy/Caddyfile"
+  fi
+else
+  echo "note: caddy validate skipped (pinned image not present locally)"
+fi
+
+if [[ $fail -eq 0 ]]; then echo "check:stack: all invariants hold"; else echo "check:stack FAILED"; exit 1; fi

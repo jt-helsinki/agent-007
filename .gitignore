@@ -73,3 +73,10 @@ temp/
 .output
 .nitro
 .tanstack
+
+# Docker stack environment (copy from stack.env.example)
+infrastructure/docker/stack.env
+.env.*
+!.env.example
+infrastructure/docker/stack.env*
+!infrastructure/docker/stack.env.example

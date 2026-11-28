@@ -1,0 +1,25 @@
+# NOT DEPLOYABLE until decisions #68 (host) and #69 (ingress/TLS); never use the dev stack.env.
+# Production override (skeleton, task F03). Use with compose.yaml. Nothing here is deployed by this repository.
+# Secrets and the database name come from the environment or an env file kept outside git and outside this
+# repository's dev stack.env; rendering fails if one is missing. Run `pnpm stack:prod-preflight <env file>` first.
+# No published database port. The proxy still uses the dev Caddyfile (plain HTTP, 127.0.0.1 Host check) until #69.
+# POSTGRES_PASSWORD is applied only when the data volume is first initialised; it must be URL-safe
+# (A-Z a-z 0-9 . _ ~ -) because it is embedded in DATABASE_URL.
+x-prod-db-url: &prod-db-url postgres://marketplace:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set to a real secret for production}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB must be set for production}
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set to a real secret for production}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set for production}
+  migrate:
+    environment:
+      DATABASE_URL: *prod-db-url
+  web:
+    environment:
+      DATABASE_URL: *prod-db-url
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set (at least 32 characters, generated, never reused) for production}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL must be the public https origin for production}
+  worker:
+    environment:
+      DATABASE_URL: *prod-db-url

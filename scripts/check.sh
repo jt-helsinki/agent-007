@@ -7,7 +7,8 @@
 #   scripts/check.sh --only lint,build
 #   scripts/check.sh --tail 40       lines of a failing log to show (default 25)
 #
-# Steps, in order, when present in package.json: check (alone, if it exists), typecheck, lint, test, build.
+# Steps, in order, when present in package.json: check (alone, if it exists), typecheck, lint, test, build,
+# check:stack (offline Docker stack invariants), test:stack-init (stack-init.sh test).
 # Exit: 0 all passed, 1 a step failed, 3 nothing is configured (never reported as a pass).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +31,7 @@ has() { [[ " $scripts " == *" $1 "* ]]; }
 
 steps=()
 if has check; then steps=(check); else
-  for s in typecheck lint test build; do has "$s" && steps+=("$s"); done
+  for s in typecheck lint test build check:stack test:stack-init; do has "$s" && steps+=("$s"); done
 fi
 if [[ -n "$only" ]]; then
   filtered=(); for s in "${steps[@]:-}"; do [[ ",$only," == *",$s,"* ]] && filtered+=("$s"); done
@@ -47,7 +48,7 @@ dirty=""; [[ -n "$(git status --short 2>/dev/null)" ]] && dirty=" + uncommitted 
 summary="Commit \`$sha\`$dirty, $(date -u '+%Y-%m-%d %H:%M UTC'), runner \`$pm\`:"$'\n'
 failed=0
 for s in "${steps[@]}"; do
-  log="temp/logs/$s.log"
+  log="temp/logs/${s//:/-}.log"
   start=$SECONDS
   CI=1 "$pm" run "$s" >"$log" 2>&1; code=$?
   secs=$((SECONDS - start))

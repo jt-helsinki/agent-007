@@ -1,0 +1,18 @@
+# Local reverse proxy: plain HTTP, listens on unprivileged :8080 (Caddy runs as a non-root user) and is published
+# only on 127.0.0.1:${PROXY_PORT:-8088} by compose.yaml.
+# TLS, hostnames and public ingress are open decision #69 and are not configured here.
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# Host check: the dev origin is http://127.0.0.1 (BETTER_AUTH_URL). Any other Host gets 421 Misdirected Request.
+	# The real hostnames are decision #69; replace this with them there. (Caddy compares the host name only, so the
+	# port does not matter.)
+	@wrong_host not host 127.0.0.1
+	respond @wrong_host 421
+
+	# Caddy overwrites a client-supplied X-Forwarded-For (this proxy has no trusted_proxies), so the app sees one value.
+	reverse_proxy web:3000
+}

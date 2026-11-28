@@ -13,10 +13,17 @@
     "lint": "oxlint",
     "test": "pnpm -r test",
     "smoke": "pnpm --filter @marketplace/web test:smoke",
-    "db:up": "docker compose --env-file apps/web/.env -f compose.dev.yml up -d --wait",
-    "db:down": "docker compose --env-file apps/web/.env -f compose.dev.yml down",
+    "db:up": "bash scripts/stack-init.sh && docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml up -d --wait postgres",
+    "db:down": "docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml stop postgres",
+    "stack:init": "bash scripts/stack-init.sh",
+    "stack:up": "bash scripts/stack-init.sh && docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml up -d --build --wait",
+    "stack:down": "bash scripts/stack-down.sh",
+    "backup:version": "docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.backup.yaml run --rm backup version",
     "db:migrate": "pnpm --filter @marketplace/web db:migrate",
-    "licenses:inventory": "python3 scripts/license-inventory.py"
+    "licenses:inventory": "python3 scripts/license-inventory.py",
+    "stack:prod-preflight": "bash scripts/prod-preflight.sh",
+    "check:stack": "bash scripts/check-compose.sh",
+    "test:stack-init": "bash scripts/test-stack-init.sh"
   },
   "devDependencies": {
     "oxlint": "1.95.0"
