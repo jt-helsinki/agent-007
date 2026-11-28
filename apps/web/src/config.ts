@@ -59,3 +59,15 @@ export function trustedProxyCidrs(): string[] {
     return value
   })
 }
+
+/**
+ * Root of the private image storage (task I05, docs/storage.md): an ABSOLUTE directory on one filesystem that supports hard links
+ * (`/data/storage` in Docker, the `app_storage` volume). Server-only, never logged. Required by the image upload and serve routes
+ * only, so the rest of the app starts without it; a missing or relative value is refused when storage is first used.
+ */
+export function storageRoot(): string {
+  const value = process.env.STORAGE_ROOT
+  if (!value) throw new Error('STORAGE_ROOT is not set. Use an absolute directory outside the repository (Docker: /data/storage).')
+  if (!value.startsWith('/') || value.includes('\0')) throw new Error('STORAGE_ROOT must be an absolute path.')
+  return value
+}

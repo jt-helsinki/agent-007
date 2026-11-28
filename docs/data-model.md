@@ -79,7 +79,7 @@ One test run at a time is supported (the tests share `marketplace_test` and the 
 
 ## Domain rules (task I02)
 
-**`apps/web` does not use `@marketplace/domain` or the stock transaction layer yet:** the spike server functions still use the old code. Wiring comes with I03/I05.
+**Since I05 `apps/web` uses `@marketplace/domain` and the stock transaction layer** (product create enters initial stock through `applyInventoryMovement`; money and edit classification come from the domain). The product repository functions are in `packages/db/src` (`products.ts`, `product-images.ts`, `audit.ts`, `workspace.ts`); migration `0008` dropped the F01 `spike_draft` table. `product_images.upload_state = 'failed'` means the original is stored but derivation failed (`variants` is then `[]`); `variants` elements follow `imageVariantsSchema` (`packages/db/src/image-variants.ts`). The per-workspace SKU counter is the `settings` row `product.sku_sequence` (`{ "last": n }`).
 
 Pure rules live in `packages/domain` (`@marketplace/domain`: TypeScript only, no database, no I/O, no clock, no randomness, no dependencies; its tests need no database and bundle it for the browser). `packages/db` imports it, never the reverse. The transactional use of the rules is `packages/db/src/inventory.ts`. `@marketplace/domain/testing` is a test-only subpath (the shared seeded generator).
 
@@ -110,3 +110,11 @@ Pure rules live in `packages/domain` (`@marketplace/domain`: TypeScript only, no
 - **Several products.** `applyInventoryMovements(tx, items)` sorts by product id before locking; any code that locks two products must use the same order. A deadlock (SQLSTATE `40P01`) or serialisation failure (`40001`) means retry the OUTERMOST transaction from its start. READ COMMITTED (the default) is assumed.
 - **Stock guard.** Migration `0007` (`products_stock_guard`) refuses a plain UPDATE of `on_hand`/`reserved` unless `app.stock_write = 'on'` (transaction-local). It is an accident guard: the app role can set the setting, and the owner is trusted. Tests that change stock directly on purpose use `withStockWrite` (`test/helpers.ts`). The ledger sum itself is still a reconciliation (`inventoryLedgerSum`).
 - Restocks after cancellation or return need `restockApproved: true` (R20). Reservation-to-sale conversion is one `sale` movement with `fromReservation: true`, keyed `orderLineMovementKey({ orderLineId, transition: 'reservation_to_sale' })`, so it applies once.
+
+## Audit envelope (task I05)
+
+`audit_logs` rows are written with `recordAudit(tx, { workspaceId, actor, source?, action, targetType, targetId, change, correlationId? })` on the caller's transaction. `actor` is `{ type: 'user', userId }` (the signed-in user, never client input), `{ type: 'system' }` or `{ type: 'worker' }` (`actor_user_id` is null; the table's CHECK `audit_logs_user_actor_has_user` demands a user id only for `user`). `source` (`ui | telegram | ai | worker`) is optional and stored as the top-level key `source` of `change`. `action` is `<area>.<verb>` (`product.create`, `product.update`, `product.image.add`); `targetType` and `targetId` name the record; `change` is JSON (money as `{minor, currency}`, bigint as strings). Keys are masked by whole words before storage and on read: password, secret, credential(s), authorization, cookie, apiKey, privateKey and any `access|refresh|id|bearer|auth|session|client` + `token|secret`; a bare `token`, `tokensUsed`, `inputTokens`, `Passenger count` are NOT masked. Do not put secrets in `change` regardless.
+
+## SKU sequence (task I05)
+
+Generated SKUs are `P-<n>` from the `settings` row `product.sku_sequence` whose value is `{ "last": <n> }` (one atomic upsert per create, inside the create transaction). SKU uniqueness is per workspace and CASE-SENSITIVE (`products_workspace_sku_unique`): `p-1` and `P-1` are different SKUs, and search is case-insensitive.

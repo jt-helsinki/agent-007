@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 // getSession only reports the caller's own session (null when none) and is used by the route guards.
 const PUBLIC_SERVER_FUNCTIONS = new Set(['getSetupState', 'getSession', 'setupOwner'])
 // Files under src/routes that may declare `server:` handlers (raw HTTP routes bypass requireAuth). Review before adding.
-const SERVER_ROUTES = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts'])
+const SERVER_ROUTES = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts', 'routes/api.images.$id.$variant.ts', 'routes/api.products.$productId.images.ts'])
+// Server routes that carry no data of their own: the Better Auth endpoints (their own checks) and the health probe. Every OTHER server route must call routeContext.
+const SERVER_ROUTES_WITHOUT_ROUTE_CONTEXT = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts'])
 
 const src = join(__dirname, '../src')
 const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]))
@@ -40,7 +42,7 @@ describe('server function authorization guard', () => {
 
   it('scans the source tree', () => {
     expect(files.length).toBeGreaterThan(10)
-    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listDrafts', 'createDraft', 'updateDraft', 'setupOwner']))
+    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner']))
   })
 
   it('does not alias createServerFn on import', () => {
@@ -51,6 +53,25 @@ describe('server function authorization guard', () => {
   it('every server function lists requireAuth unless it is explicitly public', () => {
     const unguarded = functions.filter((f) => !PUBLIC_SERVER_FUNCTIONS.has(f.name) && !/\.middleware\(\[[^\]]*\brequireAuth\b[^\]]*\]\)/.test(f.source))
     expect(unguarded.map((f) => `${f.file}:${f.name}`)).toEqual([])
+  })
+
+  it('every non-public server function also lists requireWorkspace (the workspace comes from the membership, never from the input)', () => {
+    const missing = functions.filter((f) => !PUBLIC_SERVER_FUNCTIONS.has(f.name) && !/\.middleware\(\[[^\]]*\brequireWorkspace\b[^\]]*\]\)/.test(f.source))
+    expect(missing.map((f) => `${f.file}:${f.name}`)).toEqual([])
+  })
+
+  it('no input schema accepts a workspace id from the client', () => {
+    const offenders = files.filter(({ path, text }) => /schemas?\.ts$/.test(path) && /workspace_?id/i.test(text))
+    expect(offenders.map((f) => f.path)).toEqual([])
+  })
+
+  it('every data server route (not the auth or health routes) authenticates through routeContext, and mutating ones demand a same origin', () => {
+    for (const route of SERVER_ROUTES) {
+      if (SERVER_ROUTES_WITHOUT_ROUTE_CONTEXT.has(route)) continue
+      const text = files.find((f) => f.path === route)!.text
+      expect(text, route).toMatch(/\brouteContext\(request, \{ mutating: (true|false) \}\)/)
+      if (/\bPOST\b/.test(text)) expect(text, route).toMatch(/mutating: true/)
+    }
   })
 
   it('the allowlist matches real functions, and public functions never use requireAuth', () => {

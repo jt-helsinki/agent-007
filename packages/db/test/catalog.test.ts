@@ -9,7 +9,7 @@ import { expectDbError, newUser, newWorkspace, openDb, PG, resetTables } from '.
 const { db, pool, close } = openDb()
 afterAll(close)
 
-const NOT_BUSINESS = ['user', 'session', 'account', 'verification', 'spike_draft', 'workspaces']
+const NOT_BUSINESS = ['user', 'session', 'account', 'verification', 'workspaces']
 const schemaTables = (Object.values(schema) as unknown[]).filter((v): v is PgTable => is(v, PgTable)).map((t) => getTableName(t))
 const businessTables = schemaTables.filter((t) => !NOT_BUSINESS.includes(t)).sort()
 const columns = async () => (await pool.query(`select table_name, column_name, data_type, column_default, is_nullable, udt_name from information_schema.columns where table_schema = 'public'`)).rows
@@ -38,7 +38,7 @@ describe('database conventions (catalog)', () => {
     }
   })
   it('gives every editable record an integer version that starts at 1 and cannot drop below 1', async () => {
-    const cols = (await columns()).filter((c) => c.column_name === 'version' && c.table_name !== 'spike_draft')
+    const cols = (await columns()).filter((c) => c.column_name === 'version')
     for (const c of cols) {
       expect(c, `${c.table_name}.version`).toMatchObject({ data_type: 'integer', column_default: '1', is_nullable: 'NO' })
       const check = await pool.query(`select 1 from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) ~ '\\(version >= 1\\)'`, [c.table_name])

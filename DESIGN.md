@@ -1,0 +1,110 @@
+# DESIGN.md: Product UI as built (task I05)
+
+> Derived from the source tokens (`apps/web/src/styles/theme.css`, `globals.css`) and the components under `apps/web/src/components`. It must be regenerated from those files when they change, not forked or edited by hand. Measured values (contrast, target sizes) are recorded in the I05 report, not here.
+
+This file describes what the shipped code does: tokens from `apps/web/src/styles/theme.css` and `globals.css`, and the components under `apps/web/src/components`. It is not a wish list. The rules come from `docs/product-design.md` §3 and §4; where this file and that spec differ, the spec is the target and this file records the gap.
+
+## Foundation
+
+- Components: Untitled UI React (MIT) copies, listed in `THIRD_PARTY_NOTICES.md`, built on React Aria Components. Local composites live in `apps/web/src/components/app/` (status badges, states, form fields, confirm dialog, gallery, products table, shell).
+- Styling: Tailwind CSS 4 with the Untitled UI token set (`theme.css`). Light is the default palette; the `dark-mode` class on `<html>` switches to the dark token set (`@custom-variant dark`).
+- Icons: `@untitledui/icons` only (one stroke family, `stroke-[2.25px]` on small glyphs). No emoji or Unicode glyphs as icons.
+
+## Theme
+
+- Preference: `light`, `dark` or `system` (default). Stored in `localStorage` under `mm-theme`; every access is in try/catch. If storage fails, the choice still applies for the page view and the menu says it could not be saved.
+- Applied before first paint by an inline script in `__root.tsx` (`themeBootScript`), then kept in sync with `prefers-color-scheme` while on `system`.
+- `color-scheme`, `accent-color`, `caret-color`, scrollbar colour and `::selection` follow the palette (end of `globals.css`).
+
+## Colour
+
+- Brand (primary action, selection, focus): `brand-600` #7f56d9 solid, `brand-700` on hover; `brand-500` focus ring. Dark uses the `brand-500`/`brand-600` pair from the dark token set.
+- Neutral surfaces: `bg-primary` (page, cards), `bg-secondary` (sidebar, table header, thumbnails), `bg-tertiary` (skeletons, active nav item). Borders: `border-secondary` for structure, `border-primary` for form controls.
+- Text: `text-primary`, `text-secondary`, `text-tertiary` (secondary copy and hints), `text-quaternary` (icons, table column labels).
+- State colours: success (green), warning (yellow, used for "needs review" and the stale notice), error (red, used only with the alert role). Every state also has text and an icon.
+
+## Typography
+
+- One family: Inter when present, then the system UI sans (`--font-body`). No display face.
+- Scale (rem multiples of the 4px spacing unit): `text-xs` 12px, `text-sm` 14px (body and tables), `text-md` 16px (form inputs and section titles), `text-lg` 18px (counts), `text-display-xs` 24px (page titles, `font-semibold`).
+- Numbers in tables, counts, prices, dates and SKUs use `tabular-nums` (table, `dl`, `time`, and the counters).
+- Money: formatted with `Intl.NumberFormat` from the exact decimal string (`apps/web/src/lib/format.ts`). Never a float.
+
+## Spacing, shape and depth
+
+- Spacing: Tailwind's 4px unit (`p-4` = 16px). Page sections use `space-y-6`, form sections `gap-4` in a two-column grid from 640px.
+- Radius: controls `rounded-lg` (8px), cards and table containers `rounded-xl` (12px), badges pill.
+- Shadow: `shadow-xs` on inputs and the table card; overlays use `shadow-lg`/`shadow-xl` only.
+
+## Layout and breakpoints
+
+- Below 1024px (`lg`): no sidebar; the navigation is a drawer opened by the menu button (44px target). The top bar keeps search and the account menu.
+- From 1024px: persistent 15rem sidebar with the two destinations that exist (Overview, Products). No other navigation links are rendered.
+- Content max width 80rem (`max-w-7xl`). Page padding 16px, 24px from 640px.
+- The 360px baseline is checked: no page-level horizontal scroll (`scrollWidth === clientWidth`). The Products table scrolls inside its own bounded box with a sticky header; Overview and Add product are single-column.
+
+## Components in use
+
+| Need | Component | Notes |
+|---|---|---|
+| Buttons | `Button` (`base/buttons/button.tsx`) | One `primary` action per screen (Add product / Save changes / Create product). Secondary for cancel, `secondary-destructive` for Remove. `isDisabled` shows the disabled state with 50% opacity. |
+| Text inputs | `Input`, `TextArea` | `validationBehavior="aria"`; labels show a required asterisk; errors via `HintText isInvalid`. |
+| Selects | `SelectField` (`components/app/form-fields.tsx`) | Native `<select>`: platform picker on phones, full keyboard support. |
+| Groups | `FormSection` | `fieldset` + `legend`. |
+| Tabs | `Tabs` (underline) | View tabs on Products; Overview / History on the product page. Arrow keys move focus and select (`keyboardActivation="automatic"`). |
+| Table | `Table` (`application/table/table.tsx`) | Real grid: arrow keys between cells, Enter opens the row, sortable headers with `aria-sort`. |
+| Menus | `Dropdown` | Account menu: theme radio group and sign out. |
+| Drawer | `AriaModal` | Mobile navigation (focus trap, Escape to close). |
+| Dialogs | `ConfirmDialog` (`components/app/confirm-dialog.tsx`) | `alertdialog`; names the target and the effect; Escape and Cancel close it; the confirm button is busy while saving. |
+| Badges | `ProductStatusBadge`, `ReviewBadge` | See status patterns below. |
+| Tooltips | `Tooltip` (library) | Not used by the product screens yet; essential information is never placed in a tooltip. |
+
+## Status patterns
+
+Status is always text + icon + colour:
+
+| Status | Label | Icon | Colour |
+|---|---|---|---|
+| Unlisted | Unlisted | Clock | gray |
+| Listed | Listed | CheckCircle | success |
+| Sold | Sold | ShoppingBag | brand |
+| Draft / Needs review / Approved | Draft / Needs review / Approved | none | gray / warning / success |
+
+Stock shows `available` (on hand minus reserved). When something is reserved the number carries a `title` attribute with the split (on hand, reserved). A product's `version` is shown in the header for support, not as a status.
+
+## States
+
+Every data region has loading (skeleton with a `role="status"` label), empty (a sentence on the next step plus an action), error (`role="alert"` with the public message and Retry) and stale (warning notice, the old rows stay, Retry offered). Loading never shows a spinner in the middle of content; skeletons match the final layout.
+
+Empty states teach the next step: Overview ("Add your first product"), Products ("Add your first product" when the inventory is empty, "Clear all filters" when a filter hides everything).
+
+## Motion
+
+- Transitions 100 to 200 ms on hover and focus. Overlay enter/exit 150 to 300 ms.
+- Reduced motion: a global `prefers-reduced-motion` rule in `globals.css` cuts animation and transition durations to near zero.
+- No page-load choreography.
+
+## Focus and keyboard
+
+- Focus ring: `outline-focus-ring` (brand-500), 2px, 2px offset, on every control and link.
+- Skip link to `#main` is the first focusable element. Landmarks: `header`, `nav aria-label="Primary"`, `main`, `search` (top bar and filters), `section` with an accessible name per region.
+- Dialogs trap focus and return it to the trigger. Escape closes non-destructive overlays; the unsaved-changes dialog closes on Escape too.
+- No drag and drop is required: photo order uses "Move earlier" and "Move later".
+
+## Copy rules
+
+- Controls name their action ("Create product", "Save changes", "Remove photo").
+- Errors name the problem and the recovery. Only the stable public code's sentence is shown (`apps/web/src/lib/messages.ts`); no stack traces, SQL, paths or storage keys.
+- Money and dates show the locale and, for dates, the workspace time zone when set.
+
+## Known gaps (as built)
+
+- The top bar search is a form that opens the Products list with `q`; there is no global results panel.
+- The Overview shows only inventory counts. Revenue, charts, sync status, backups and alerts are not built and are stated as "Not available yet".
+- Photo alt text is not in the contract; alt text is generated from the product title and the photo position.
+- At 768px the Products table scrolls horizontally inside its box; Price and Updated columns start off-screen.
+
+## Measured (I05 fix pass, headless Chrome, light and dark)
+
+- Contrast on the Products screen: secondary text (`text-tertiary`) 7.8:1 light / 7.7:1 dark; `text-quaternary` 4.7:1 light / 7.7:1 dark; the Unlisted badge text 4.7:1 light / 7.7:1 dark; focus ring (brand-500 on white) 3.3:1, on the dark surface about 6:1 (computed from the token value). All meet WCAG AA (4.5:1 text, 3:1 non-text).
+- Target size: the smallest measured button on the Products screen is 36px high; no button is narrower than 24px.

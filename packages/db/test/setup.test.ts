@@ -11,7 +11,6 @@ describe('generic test cleanup', () => {
   it('empties every public table in one statement (queried from the catalog, so new tables are covered) and keeps migration bookkeeping', async () => {
     const g = await newGraph(db)
     await newMovement(db, g.workspace.id, g.product.id)
-    await pool.query(`insert into spike_draft (title) values ('x')`)
     await pool.query('drop table if exists zz_extra')
     await pool.query('create table zz_extra (id int)')
     try {

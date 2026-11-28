@@ -5,8 +5,10 @@ import { z } from 'zod'
 import { createAuth } from '../auth'
 import { getDb, schema } from '@marketplace/db'
 import { MAX_PASSWORD_LENGTH, passwordProblem } from '../password-policy'
-import { PublicError, toPublicError } from './public-errors'
+import { mapErrors } from './fn-errors'
+import { PublicError } from './public-errors'
 import { getSessionUser } from './session-user'
+import { ensureWorkspaceAfterSetup } from './workspace'
 
 // PUBLIC server functions (listed in the allowlist of test/server-fn-guard.test.ts). Keep this list minimal.
 // Any unexpected error becomes HTTP 500 'internal_error' with no detail (toPublicError logs a redacted line).
@@ -14,16 +16,6 @@ import { getSessionUser } from './session-user'
 async function ownerExists(): Promise<boolean> {
   const [row] = await getDb().select({ n: count() }).from(schema.user)
   return (row?.n ?? 0) > 0
-}
-
-async function mapErrors<T>(label: string, run: () => Promise<T>): Promise<T> {
-  try {
-    return await run()
-  } catch (error) {
-    const mapped = toPublicError(label, error)
-    if (!(mapped instanceof PublicError)) setResponseStatus(500)
-    throw mapped
-  }
 }
 
 /** Public: tells /setup and the route guards whether the first-run window is still open. */
@@ -64,9 +56,10 @@ export const setupOwner = createServerFn({ method: 'POST' })
         setResponseStatus(404)
         throw new PublicError('not_found')
       }
+      let created: { id: string }
       try {
         const result = await createAuth({ allowSignUp: true }).api.signUpEmail({ body: data })
-        return { id: result.user.id }
+        created = { id: result.user.id }
       } catch (error) {
         // Lost a race against another setup (unique index): same neutral answer. Anything else is unexpected.
         if (await ownerExists()) {
@@ -75,5 +68,8 @@ export const setupOwner = createServerFn({ method: 'POST' })
         }
         throw error
       }
+      // The owner's workspace and membership (task I05). A failure is logged (redacted) and does not fail setup: `requireWorkspace` repairs it.
+      await ensureWorkspaceAfterSetup(getDb(), created.id)
+      return created
     }),
   )

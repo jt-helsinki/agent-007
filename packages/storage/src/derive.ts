@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { derivativeKey } from './keys.ts'
+import { putIfAbsentVerified } from './idempotent.ts'
+import type { Storage } from './types.ts'
 import { DEFAULT_IMAGE_LIMITS, ImageRejectedError, inspectImage, type ImageInfo, type ImageLimits, type ImageMime } from './inspect.ts'
 
 /**
@@ -202,4 +205,57 @@ export async function deriveImage(
     })
   }
   return { source, variants }
+}
+
+/** One stored derivative, in the shape of one element of `product_images.variants` (packages/db `imageVariantsSchema`). */
+export interface StoredVariant {
+  variant: string
+  key: string
+  mime: ImageMime
+  width: number
+  height: number
+  /** Size of the file in bytes. */
+  bytes: number
+  sha256: string
+  recipe: string
+}
+
+export interface StoreDerivativesInput {
+  workspaceId: string
+  productId: string
+  imageId: string
+  /** Result of `deriveImage(...).variants`. */
+  derived: readonly DerivedVariant[]
+}
+
+/**
+ * Writes derived variants under their `derivativeKey` with `putIfAbsentVerified` (idempotent for at-least-once jobs) and returns the
+ * records for `product_images.variants` plus the keys THIS call created (the caller deletes those if its later step fails; keys that
+ * already existed with the same hash are not listed). `storage` is a parameter: the web upload path and the C03 worker share this.
+ * Stops at the first failure and throws; the keys created so far are on the error as `created`.
+ */
+export async function storeDerivatives(storage: Storage, input: StoreDerivativesInput): Promise<{ variants: StoredVariant[]; created: string[] }> {
+  const variants: StoredVariant[] = []
+  const created: string[] = []
+  try {
+    for (const d of input.derived) {
+      const key = derivativeKey({ workspaceId: input.workspaceId, productId: input.productId, imageId: input.imageId, variant: d.variant, ext: d.ext })
+      const result = await putIfAbsentVerified(storage, key, d.bytes, d.sha256)
+      if (result.created) created.push(key)
+      variants.push({ variant: d.variant, key, mime: d.mime, width: d.width, height: d.height, bytes: d.bytes.byteLength, sha256: d.sha256, recipe: d.recipe })
+    }
+  } catch (error) {
+    ;(error as { created?: string[] }).created = created
+    throw error
+  }
+  return { variants, created }
+}
+
+/** Derive and store in one call (worker path; the web path derives under its own mutex and calls `storeDerivatives`). */
+export async function deriveAndStore(
+  storage: Storage,
+  input: Omit<StoreDerivativesInput, 'derived'> & { bytes: Uint8Array; limits?: ImageLimits },
+): Promise<{ variants: StoredVariant[]; created: string[] }> {
+  const { variants } = await deriveImage(input.bytes, { limits: input.limits })
+  return storeDerivatives(storage, { ...input, derived: variants })
 }

@@ -41,9 +41,8 @@ describe('the least-privilege app role', () => {
     expect((await app.query(`select on_hand from products where sku = 'G1'`)).rows[0].on_hand).toBe(3)
   })
 
-  it('can read and write the Better Auth tables and the spike table', async () => {
+  it('can read and write the Better Auth tables', async () => {
     await app.query(`insert into "user" (name, email) values ('Owner', 'owner@example.test')`)
-    await app.query(`insert into spike_draft (title) values ('x')`)
     expect((await app.query('select count(*)::int as n from "user"')).rows[0].n).toBe(1)
   })
 
