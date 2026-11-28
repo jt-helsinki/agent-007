@@ -4,7 +4,7 @@ Single-seller inventory, marketplace-listing, sales and reporting workspace for 
 
 ## Sources of truth
 
-`docs/requirements.md` is authoritative, then `docs/architecture.md`, `docs/product-design.md` and `docs/implementation-plan.md` (the four specs). Read all four and record any conflict before coding. Preserve all four and update them together when approved scope changes. Tasks, milestones and decisions are **GitHub Issues/Milestones** in this repo (`jt-helsinki/agent-007`), not markdown files; the workflow is in `.claude/workflows/WORKFLOW_POLICY.md`.
+`docs/requirements.md` is authoritative, then `docs/architecture.md`, `docs/product-design.md` and `docs/implementation-plan.md` (the four specs). Read all four and record any conflict before coding. Preserve all four and update them together when approved scope changes. Provider, runtime and ingress findings (documented, not tested) are in `docs/feasibility.md`. Tasks, milestones and decisions are **GitHub Issues/Milestones** in this repo (`jt-helsinki/agent-007`), not markdown files; the workflow is in `.claude/workflows/WORKFLOW_POLICY.md`.
 
 ## Current state
 
