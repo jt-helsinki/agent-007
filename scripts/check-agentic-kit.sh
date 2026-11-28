@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 failed=0
-for f in .claude/workflows/WORKFLOW_POLICY.md CLAUDE.md scripts/board.sh; do
+for f in .claude/workflows/WORKFLOW_POLICY.md CLAUDE.md scripts/board.sh scripts/tracker.py scripts/gitflow.sh scripts/check.sh; do
   if [[ ! -f "$f" ]]; then echo "MISSING $f"; failed=1; fi
 done
 for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do

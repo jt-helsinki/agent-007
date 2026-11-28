@@ -32,4 +32,4 @@ Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI 
 - Task IDs are the plan's (F01, I01, C01, M01, S01, E01, RPT01, OPS01, H01…). Milestones are the plan's phases P0–P7. Wherever the policy says `T-XXX` or `M<n>`, read these.
 - The task inventory, status and evidence are GitHub Issues (label `task`) attached to GitHub Milestones (`P0`–`P7`); decisions are issues labelled `decision` (see `.claude/workflows/WORKFLOW_POLICY.md` for the exact labels and state machine). `gh issue list --label task --state open` and `gh issue list --label decision --state open` are the starting points each session; the Kanban board is https://github.com/users/jt-helsinki/projects/1. Evidence (commands run, results, commit hashes) goes in issue comments, not in a file.
 - Package manager is pnpm (installed). Until F02 lands, the template's npm scripts (`dev`, `build`, `lint`) are all that exist.
-- Check the kit with `bash scripts/check-agentic-kit.sh`.
+- Run checks with `bash scripts/check.sh` (one line per step). Use `scripts/board.sh` and `scripts/gitflow.sh` for tracker and git steps. Check the kit with `bash scripts/check-agentic-kit.sh`.

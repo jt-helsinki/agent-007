@@ -10,11 +10,11 @@ For substantial UI work use the `impeccable` skill from the main session, with U
 
 ## Tracker
 
-Change task state only with `scripts/board.sh` (see `docs/agentic-kit.md`); never edit labels or board cards by hand-running `gh`.
+Use the scripts, not hand-built `gh`/`git` sequences: `scripts/board.sh` (tracker), `scripts/gitflow.sh` (branch, commit, PR) and `scripts/check.sh` (checks). See `docs/agentic-kit.md` and the policy's *Toolbox*.
 
 ## Commands
 
-Only the template scripts exist today: `npm run dev`, `npm run build`, `npm run lint`. The pnpm workspace scripts replace them in task F02; update this section then. Kit structure check: `bash scripts/check-agentic-kit.sh`.
+Only the template scripts exist today: `npm run dev`, `npm run build`, `npm run lint`. The pnpm workspace scripts replace them in task F02; update this section then. Run the checks with `bash scripts/check.sh`; kit structure check: `bash scripts/check-agentic-kit.sh`.
 
 ## Local environment
 

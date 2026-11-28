@@ -5,7 +5,7 @@ description: Write regression tests and run real repository checks for changed b
 
 # Testing Review
 
-Discover package scripts, the project's actual test framework (if any) and config, CI and existing tests. Add tests for all changed behaviour including invalid inputs, errors, auth and locales where applicable. Do not weaken tests to make them pass. Run narrow tests then broader applicable checks; report actual command, outcome and skipped checks. Review final diff and preserve unrelated work.
+Discover package scripts, the project's actual test framework (if any) and config, CI and existing tests. Add tests for all changed behaviour including invalid inputs, errors, auth and locales where applicable. Do not weaken tests to make them pass. Run narrow tests, then `scripts/check.sh` for the full set; report actual command, outcome and skipped checks. Review final diff and preserve unrelated work.
 
 ## UI quality checks
 

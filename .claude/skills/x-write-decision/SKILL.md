@@ -5,17 +5,17 @@ description: Draft or record an architecture or product decision as a GitHub iss
 
 # Write Decision
 
-Decisions are GitHub issues labelled `decision` (policy, *Tracker*). Their status is one label: `decision:open` (question, no recommendation), `decision:proposed` (recommendation awaiting approval), `decision:accepted`, `decision:superseded`, `decision:rejected`. Only a human may apply `decision:accepted`; the agent never applies it on its own.
+Decisions are GitHub issues labelled `decision` with one status label: `decision:open` (question), `decision:proposed` (recommendation awaiting approval), `decision:accepted`, `decision:superseded`, `decision:rejected`. Only a human accepts a decision; the agent never does.
 
-Before writing, read `docs/architecture.md`, `AGENTS.md` and the relevant code, and search for an existing issue: `gh issue list --label decision --state all --search "<topic>"`. Never duplicate a decision. Use the next free ID for an architecture decision (the seeded ADRs are A01–A12; continue at A13) or a short topic title for a requirements or product gap.
+Before writing, read `docs/architecture.md`, `AGENTS.md` and the relevant code, and check for an existing issue with `scripts/board.sh decisions` and `gh issue list --label decision --state all --search "<topic>"`. Never duplicate. Use the next free ID for an architecture decision (seeded A01–A12; continue at A13) or a short topic title for a requirements gap.
 
-Create the issue from a body file kept **outside the repository** (for example in the session scratchpad), so the draft is not committed:
+Create it from a body file kept outside the repo (the session scratchpad):
 
 ```bash
-gh issue create --repo jt-helsinki/agent-007 --label decision,decision:proposed --title "A13: <decision>" --body-file <scratch file>
+gh issue create --repo jt-helsinki/agent-007 --label decision,decision:proposed --title "A13: <decision>" --body-file <file>
 ```
 
-Body sections: Status, Context, Options with impact on each, Recommendation (only for `decision:proposed`), Decision (empty until a human selects it), Consequences, Scaffold state (if existing code already implements an option, describe it here rather than treating it as approved), Approved by and Date (only after a human selects an option; date from `date -u`). Record the user's selection as a comment, then change the labels and close the issue for Accepted, Rejected and Superseded. For a superseded decision, link the replacing issue in the old issue's comment before closing it.
+Body sections: Status, Context, Options with the impact of each, Recommendation (only if proposed), Decision (empty until a human selects), Consequences, Scaffold state (if code already implements an option, describe it, do not treat it as approved). After the user selects an option: `scripts/board.sh decide <n> accepted|rejected|superseded <comment file> --user-selected` (comments with the date from `date -u`, relabels, closes). For a superseded decision, link the replacing issue in the comment.
 
 ## Connected tools
-Follow the shared connected intelligence protocol in `.claude/workflows/WORKFLOW_POLICY.md`; prioritise agentmemory recall for earlier tradeoffs, checked against accepted decision issues. Do not treat memory or graph output as definitive without source verification.
+Follow the **Connected intelligence and memory protocol** in `.claude/workflows/WORKFLOW_POLICY.md`; verify every graph, memory or LSP result against source.
