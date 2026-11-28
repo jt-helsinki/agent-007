@@ -16,6 +16,10 @@ Write (BOARD_DRY=1 prints instead of changing anything):
   sync                         reconcile every task card with its issue (closed = Done); prints only changes
   decide <n> <accepted|rejected|superseded> <comment-file> --user-selected
                                record a decision the USER selected: comment, relabel, close
+  new-decision <title> <body-file>  open a new decision issue; prints its number
+  relink <n> --replace <old> <new> | --append <new>   edit a task's Decisions/Depends on line
+                               (use when a decision is split, or a new dependency is found,
+                               instead of hand-writing gh issue edit --body)
   evidence <n> [--notes file] [--base ref]   post a standard evidence comment (branch, diff stat, last checks)
   packet <ID> [--base ref] [--max-bytes N]   write temp/review-packet-<ID>.md for reviewers; prints the path
 """
@@ -392,6 +396,44 @@ def cmd_decide(args):
     print(f"#{n} -> {outcome} and closed")
 
 
+def cmd_new_decision(args):
+    if len(args) != 2:
+        die("usage: new-decision <title> <body-file>  (title should start 'Open decision: ...' for a "
+            "requirements/product gap, or '<ID>:' for an architecture ADR)")
+    title, path = args
+    body = open(path).read()
+    out = write_gh("issue", "create", "--repo", REPO, "--title", title, "--body-file", path,
+                   "--label", "decision,decision:open")
+    n = out.strip().rsplit("/", 1)[-1] if out else "DRY"
+    print(f"#{n} {title}")
+
+
+def cmd_relink(args):
+    """Edit one task's Depends on / Decisions line without hand-writing the body: used when a
+    decision is split (one old reference -> several new ones) or a new dependency is discovered."""
+    if len(args) < 3 or args[1] not in ("--replace", "--append"):
+        die("usage: relink <task> --replace <old-text> <new-text>\n"
+            "       relink <task> --append <new-text>   (appends to the Decisions line)")
+    n = int(args[0])
+    cur = json.loads(gh("issue", "view", str(n), "--repo", REPO, "--json", "body"))["body"]
+    if args[1] == "--replace":
+        old, new = args[2], args[3]
+        if old not in cur:
+            die(f"'{old}' not found in #{n}'s body")
+        nb = cur.replace(old, new, 1)
+    else:
+        new = args[2]
+        m = re.search(r"(\*\*Decisions:\*\*)(.*)", cur)
+        if not m:
+            die(f"#{n} has no **Decisions:** line")
+        tail = m.group(2).strip()
+        nb = cur[:m.start()] + m.group(1) + (f" {new}" if tail == "none" else f" {tail}, {new}") + cur[m.end():]
+    tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"relink-{n}.md")
+    open(tmp, "w").write(nb)
+    write_gh("issue", "edit", str(n), "--repo", REPO, "--body-file", tmp)
+    print(f"#{n} relinked")
+
+
 def checks_summary():
     p = os.path.join(ROOT, "temp", "check-last.md")
     return open(p).read().strip() if os.path.exists(p) else "(scripts/check.sh has not been run in this checkout)"
@@ -475,7 +517,8 @@ def cmd_packet(args):
 
 COMMANDS = {"task": cmd_task, "next": cmd_next, "decisions": cmd_decisions, "overview": cmd_overview,
             "ref": cmd_ref, "status": cmd_status, "comment": cmd_comment, "add": cmd_add, "sync": cmd_sync,
-            "decide": cmd_decide, "evidence": cmd_evidence, "packet": cmd_packet}
+            "decide": cmd_decide, "evidence": cmd_evidence, "packet": cmd_packet,
+            "new-decision": cmd_new_decision, "relink": cmd_relink}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

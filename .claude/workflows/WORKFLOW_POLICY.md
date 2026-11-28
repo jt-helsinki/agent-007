@@ -17,6 +17,7 @@ Tasks, milestones and decisions are **GitHub Issues**, not markdown files, in `j
 | One task: status, dependency and decision state, acceptance, last comments | `scripts/board.sh task <ID>` |
 | Undecided decisions, with the tasks needing them | `scripts/board.sh decisions [--for <ID>]` (`--full <n>` for one body) |
 | Record a decision **the user selected** | `scripts/board.sh decide <n> <accepted\|rejected\|superseded> <file> --user-selected` |
+| Split a decision, or add a dependency | `scripts/board.sh new-decision <title> <file>` then `scripts/board.sh relink <task> --replace/--append ...` |
 | Change a task's state (label + card) | `scripts/board.sh status <n> <proposed\|ready\|in-progress\|in-review\|blocked>` |
 | Reconcile cards (closed issue = Done); run first and last | `scripts/board.sh sync` |
 | Post evidence (branch, diff stat, last checks, notes) | `scripts/board.sh evidence <n> [--notes <file>]`; free text: `scripts/board.sh comment <n> <file>` |
@@ -107,26 +108,20 @@ In `/x-supervised` and `/x-milestone`, a task becomes `Done` only after the user
 
 ## Task commits
 
-**Not yet confirmed for this project.** The paragraph below and *Branches, worktrees and pull requests* describe a standing-approval model carried over from the kit this policy was copied from; record the actual date the owner confirms it here (and below) before relying on it, especially in `/x-autonomous`. Until then, treat each commit/branch/push action as needing an explicit go-ahead. Once confirmed: the repository owner has given standing approval for one local commit per task, at the point each mode defines below, and for the branch, worktree and pull-request model in the next section. Every mode follows this rule:
+**Not yet confirmed for this project.** This and *Branches, worktrees and pull requests* describe a standing-approval model carried over from the kit this policy was copied from; record the actual date the owner confirms it here before relying on it, especially in `/x-autonomous`. Until then, treat each commit/branch/push as needing an explicit go-ahead. Once confirmed: the owner has given standing approval for one local commit per task, at the point each mode defines, and for the next section's branch/worktree/PR model.
 
-1. **When:**
-   - `/x-supervised`: after the user has approved every item on the task's completion checklist.
-   - `/x-milestone`: the same, for each task, in the task's worktree as soon as that task is approved. One commit per task; never batch tasks.
-   - `/x-autonomous`: after each task's acceptance criteria and checks pass, in the task's worktree, without waiting for approval. One commit per task; never batch tasks.
-   - `/x-feature-workflow`: after the user approves the feature.
-   - Never commit a task whose issue is labelled `status:in-progress`, `status:blocked`, or otherwise not ready.
-2. **Before committing:** the task issue carries its evidence comment, and the checks recorded for the task were run with the reported results.
-3. **Where:** on the branch the mode defines in *Branches, worktrees and pull requests*, and never on the default branch (`main`). `/x-feature-workflow` commits on the current branch if it is not `main`. On `main`, stop and ask for a branch name.
-4. **What:** stage only the files the task changed, by explicit path (never `git add -A` or `git add .`). Unrelated user changes stay unstaged. If one file mixes task changes and unrelated user edits, stop and ask.
-5. **Message:** `scripts/gitflow.sh commit <ID> -- <paths>` stages only those paths, refuses on `main`, and writes the subject `<ID>: <task title>` (e.g. `F01: Stack spike`, or a short feature summary), then a body with the changes and the checks run.
-6. **Hooks:** never use `--no-verify`. If a commit hook fails, fix the cause and commit again; after two failed attempts, report the task as not committed.
-7. **Record:** report the commit hash to the user and as a comment on the task issue. Do not amend a commit to add its own hash.
+`scripts/gitflow.sh commit <ID> -- <paths>` does the mechanics (stages only those paths, refuses on `main`, writes `<ID>: <title>`, body from the checks); the rules it doesn't enforce:
+
+- **When:** `/x-supervised` and `/x-milestone` — after the task's completion checklist is approved. `/x-autonomous` — after acceptance criteria and checks pass, without waiting. `/x-feature-workflow` — after the user approves the feature. Never commit a task labelled `status:in-progress`, `status:blocked` or otherwise not ready. One commit per task; never batch tasks.
+- **Before committing:** the task issue carries its evidence comment and the reported check results actually ran.
+- **Hooks:** never `--no-verify`; fix the cause and commit again; after two failed attempts, report the task as not committed.
+- **Record:** report the commit hash to the user and as a comment on the task issue; never amend a commit to add its own hash.
 
 The main session makes the commit. Subagents never commit.
 
 ## Branches, worktrees and pull requests
 
-Assumes the same not-yet-confirmed owner decision referenced under *Task commits*. Every backlog mode works on its own branches and ends with a pull request whose body has `Closes #<task issue>` (a milestone PR closes every task it finishes). A human merges it, which closes the issue(s) and makes the task(s) `Done`. `scripts/gitflow.sh` performs every step below.
+Assumes the same not-yet-confirmed owner decision. Every backlog mode works on its own branches and ends with a pull request whose body has `Closes #<task issue>` (a milestone PR closes every task it finishes). A human merges it, which closes the issue(s) and makes the task(s) `Done`. **`scripts/gitflow.sh` (run it with no arguments for the full usage) implements every mechanical step** — branch naming, worktree setup and dependency install, recording the branch's base, staging, merge order and checks, PR body and `Closes #n`, pushing, commenting the PR URL, moving the card — so nothing below should be re-derived by hand.
 
 | Mode | Integration branch | Task work | Pull request |
 |---|---|---|---|
@@ -134,17 +129,13 @@ Assumes the same not-yet-confirmed owner decision referenced under *Task commits
 | `/x-milestone P0` | `milestone/P0-<slug>` | One worktree and branch `task/F01-<slug>` per task, parallel where possible | One per milestone, when finished |
 | `/x-autonomous` | `milestone/P<n>-<slug>` per milestone | As milestone mode, without checklist approvals | One per milestone when finished, or a draft if the run stops early |
 
-**Base.** Cut from `main` after `git fetch`; `gitflow.sh start|milestone` refuses a stale `origin/main` (local commits not pushed). If work depends on unmerged tasks, cut from the branch that holds them and open a stacked PR, saying so in the PR. `start` records the base so evidence and review packets diff only this branch's work.
-
-**Worktrees** live in `../agent-007-worktrees/<ID>`, outside the repo, with their own `pnpm install --frozen-lockfile` (done by `gitflow.sh worktree`). They lack ignored files (`.env*` and other local assets): never copy secrets or personal data into one, and a task that needs them runs alone in the main working tree. Do not run dev servers on the same port in several worktrees. A blocked task keeps its worktree and branch (comment both on its issue). `gitflow.sh cleanup <ID>` removes them after the merge; never use `--force` or `-D` without looking at what would be lost.
-
-**Parallel tasks.** A task may start in a worktree only when: its dependencies are closed and merged into the integration branch; its decisions are `decision:accepted` and scope is confirmed; its planned file set does not overlap another running task's (apart from shared files below); and fewer than three worktrees are running (a default the user may change). Otherwise run it after the tasks it overlaps or depends on.
-
-**In a worktree.** Brief each implementer with the worktree's absolute path and one editing owner per file. Implementers edit only inside it and never commit. The main session runs the checks, builds the review packet, posts evidence, runs the checklist (milestone mode) and commits there.
-
-**Merging (milestone and autonomous).** `gitflow.sh merge <ID>` merges one task branch at a time into the integration branch in dependency order (`--no-ff`, one commit per task plus the merge) and runs the full checks; do not merge the next task while they fail. Fix on the task branch or, if the cause is the combination, in a commit `<ID>: integration fix` on the integration branch, reported as an issue comment. Expect conflicts in generated files (regenerate with the repo's own command, never by hand) and the lockfile (`pnpm install`); resolve, rerun the checks, comment the resolution.
-
-**Pull request.** `gitflow.sh pr <ID|P0> [--notes <file>] [--draft]` runs the checks, pushes `git push -u origin <branch>`, opens the PR (`<ID>: <title>` or `P<n>: <title>`; body: notes, `Closes #n` lines, commits, check results, attribution line, no personal data), comments the PR URL on each task issue and sets In review.
+**Rules the script doesn't decide for you:**
+- If work depends on unmerged tasks, cut from the branch that holds them and open a stacked PR, saying so in the PR.
+- Worktrees lack ignored files (`.env*`, local assets): never copy secrets or personal data into one; a task that needs them runs alone in the main working tree. Don't run dev servers on the same port in several worktrees.
+- A task may start in a worktree only when: its dependencies are closed and merged into the integration branch; its decisions are `decision:accepted` and scope is confirmed; its file set doesn't overlap another running task's (apart from the shared files below); and fewer than three worktrees are running (a default the user may change).
+- Implementers edit only inside their worktree and never commit; the main session runs the checks, builds the review packet, posts evidence, runs the checklist and commits.
+- Expect merge conflicts in generated files (regenerate with the repo's own command, never by hand) and the lockfile (regenerate with `pnpm install`); resolve, rerun the checks, comment the resolution.
+- A blocked task keeps its worktree and branch (comment both on its issue). Never `--force` or `-D` without looking at what would be lost.
 
 **Pre-approved by the owner:** creating local branches and worktrees; merging task branches into the run's own integration branch; pushing the run's own `task/*` and `milestone/*` branches with a plain `git push -u`; opening the pull request. **Still gated:** pushing to `main` or any branch the run did not create; force-pushing; deleting remote branches; merging a pull request; rebasing or amending pushed commits; any deployment, including a command-line preview deploy. A push to a branch with an open PR may trigger the host's own deploy preview if one is configured; that is the expected effect and not a separate deployment.
 
@@ -192,6 +183,7 @@ Use these in proportion to the task: a small docs or copy change needs no graph 
 3. **TypeScript LSP** (`.ts/.tsx/.js/.jsx`): definitions, references, diagnostics, safe refactors when exposed; it does not replace the repository's checks or CI.
 4. **Python LSP**: only if the task touches `.py` files (none today); detect the server, do not assume one.
 5. **Impeccable** (`.claude/skills/impeccable/`): invoke from the parent session for substantial frontend UX/UI; graph and LSP complement but do not replace browser/visual review.
+6. **External research** (provider docs, library docs, anything needing several `WebFetch`/`WebSearch` calls): delegate it to a general-purpose subagent and have it write the findings straight to the target file (or return a condensed summary), the same reason reviewers get a packet instead of a pasted diff. Raw fetched pages sitting in the main session's history cost tokens on every later turn of a long run; a subagent's internal tokens do not. Only pull a fetch into the main session when the next step needs to react to it immediately.
 
 **Order of work:** discover integrations → recall memory → graph-inspect → source and LSP diagnostics → plan/implement → `scripts/check.sh` → review → evidence on the issue → store safe memory/handoff. Avoid repeated broad full-repo reads when graph navigation answers the question. If an integration is unavailable, use normal repository tools, state the limitation in the report and keep moving unless it truly blocks.
 
