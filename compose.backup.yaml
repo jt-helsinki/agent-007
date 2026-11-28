@@ -1,18 +1,89 @@
-# Backup skeleton (task F03). Not part of the default stack: use it explicitly with compose.yaml, e.g.
-#   docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.backup.yaml \
-#     run --rm backup version
-# (or pnpm backup:version). Destinations are open decision #70; RESTIC_REPOSITORY and RESTIC_PASSWORD have no
-# defaults and must be set in the environment or env file. No Docker socket is mounted. Real backup jobs
-# (pg_dump, schedule, retention) come later.
+# Backup and restore (task I06, decision #80: a LOCAL Restic repository; the off-site destination is open decision #81 and is
+# NOT configured here). Not part of the default stack. Use it through scripts/backup.sh and scripts/restore.sh, which pass
+#   --env-file infrastructure/docker/stack.env --env-file infrastructure/docker/backup.env -f compose.yaml -f compose.backup.yaml
+# BACKUP_REPO_DIR and BACKUP_PASSWORD_FILE have no defaults (the render fails without them). Both are host paths written by
+# `scripts/backup.sh init` into the git-ignored backup.env, never into the app's stack.env. No Docker socket.
+#
+# Restic password: a FILE (BACKUP_PASSWORD_FILE on the host, mode 0400/0600), bind-mounted READ-ONLY at /run/secrets/restic_password
+# and read by restic through RESTIC_PASSWORD_FILE. It is never an environment variable, so `docker inspect` does not show it.
+#
+# Both services:
+#   - run as uid 1000 (the `node` user that owns every file on app_storage, mode 0600). With cap_drop ALL root would NOT be able to
+#     read them (no DAC override), so the container user must match the owner (docs/backup.md). On Linux the host repository
+#     directory and the password file must be readable/writable by uid 1000 too (H01).
+#   - have no network at all (network_mode none): a local repository needs none. An off-site repository (#81) will need an egress
+#     network and, separately, credentials; add them then, in their own service.
+#   - have a read-only root filesystem, noexec/nosuid tmpfs only, no capabilities, no privilege gain and limits.
+# The repository directory (BACKUP_REPO_DIR, mounted at /repo) is the ONLY read-write mount of `backup`; the application volume is
+# read-only. The dump and the manifest are streamed into the container's tmpfs /staging (nothing is staged on a host path) and go
+# into the same snapshot as the volume.
+x-restic: &restic
+  image: restic/restic:0.20.0
+  restart: "no"
+  user: "1000:1000"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  network_mode: none
+  mem_limit: 1g
+  pids_limit: 256
+  tmpfs:
+    - /tmp:noexec,nosuid
+    # Holds the dump and manifest between `tar -x` and `restic backup`. 512m bounds the dump: raise it if the database grows past that.
+    - /staging:size=512m,uid=1000,gid=1000,mode=0700,noexec,nosuid
+  environment:
+    RESTIC_REPOSITORY: /repo
+    RESTIC_PASSWORD_FILE: /run/secrets/restic_password
+    RESTIC_CACHE_DIR: /tmp/restic-cache
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   backup:
-    image: restic/restic:0.20.0
+    <<: *restic
     profiles: ["backup"]
-    restart: "no"
-    environment:
-      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY (destination is open decision 70)}
-      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?set RESTIC_PASSWORD (destination is open decision 70)}
     volumes:
-      - app_storage:/data/storage:ro
-    networks: [internal]
+      # The repository directory must exist on the host (scripts/backup.sh init creates it); Compose must not create it as root.
+      - type: bind
+        source: ${BACKUP_REPO_DIR:?set BACKUP_REPO_DIR in the backup env file (scripts/backup.sh init)}
+        target: /repo
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BACKUP_PASSWORD_FILE:?set BACKUP_PASSWORD_FILE in the backup env file (scripts/backup.sh init)}
+        target: /run/secrets/restic_password
+        read_only: true
+        bind:
+          create_host_path: false
+      # READ-ONLY: a backup can never modify application data.
+      - type: volume
+        source: app_storage
+        target: /data/storage
+        read_only: true
+    command: ["version"]
+
+  # Used ONLY by scripts/restore.sh inside a throwaway project (`mm-restore-*`; it refuses the live project). It writes the
+  # restored files into that project's own app_storage volume and only reads the repository. Never run it against the live stack.
+  restic-restore:
+    <<: *restic
+    profiles: ["restore"]
+    volumes:
+      - type: bind
+        source: ${BACKUP_REPO_DIR:?set BACKUP_REPO_DIR in the backup env file (scripts/backup.sh init)}
+        target: /repo
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BACKUP_PASSWORD_FILE:?set BACKUP_PASSWORD_FILE in the backup env file (scripts/backup.sh init)}
+        target: /run/secrets/restic_password
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: app_storage
+        target: /data/storage
     command: ["version"]

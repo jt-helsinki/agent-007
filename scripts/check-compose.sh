@@ -2,7 +2,7 @@
 # Offline invariant checks for the Docker stack (task F03). Needs only the `docker compose` CLI (no daemon, no build).
 # Renders the compose files with FAKE values and asserts the security and layout invariants with python3.
 # CHECK_ROOT overrides the directory checked (used by the mutation self-test below). Run: pnpm check:stack
-# Optional: `caddy validate` runs only if the pinned caddy image is already present locally.
+# Optional: `caddy validate` runs only if the pinned caddy image is already present locally (CHECK_COMPOSE_SKIP_CADDY=1 skips it).
 set -uo pipefail
 ROOT="${CHECK_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$ROOT"
@@ -23,8 +23,8 @@ BETTER_AUTH_URL=https://example.test
 E
 cat > "$T/backup.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
-RESTIC_REPOSITORY=/fake/repo
-RESTIC_PASSWORD=fake-restic-password
+BACKUP_REPO_DIR=/fake/restic-repo
+BACKUP_PASSWORD_FILE=/fake/restic.password
 E
 # Run compose with ONLY the given env file and a clean environment, so nothing real leaks in.
 dc() { local envf="$1"; shift; env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$envf" "$@"; }
@@ -34,15 +34,17 @@ note() { echo "FAIL $*"; fail=1; }
 dc "$T/dev.env" -f compose.yaml config --format json > "$T/base.json" 2>"$T/err" || { note "base does not render: $(head -3 "$T/err")"; }
 dc "$T/dev.env" -f compose.yaml -f compose.dev.yaml config --format json > "$T/dev.json" 2>"$T/err" || note "base+dev does not render"
 dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T/prod.json" 2>"$T/err" || note "base+prod does not render"
-dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
+dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
 
 # Required values: prod must refuse to render without each of them.
 for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL; do
   grep -v "^$key=" "$T/prod.env" > "$T/prod-missing.env"
   if dc "$T/prod-missing.env" -f compose.yaml -f compose.prod.yaml config -q >/dev/null 2>&1; then note "prod renders without $key"; fi
 done
-grep -v '^RESTIC_' "$T/backup.env" > "$T/backup-missing.env"
-if dc "$T/backup-missing.env" -f compose.yaml -f compose.backup.yaml --profile backup config -q >/dev/null 2>&1; then note "backup renders without RESTIC_*"; fi
+for key in BACKUP_PASSWORD_FILE BACKUP_REPO_DIR; do
+  grep -v "^$key=" "$T/backup.env" > "$T/backup-missing.env"
+  if dc "$T/backup-missing.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore config -q >/dev/null 2>&1; then note "backup renders without $key"; fi
+done
 if dc "$T/dev.env" -f compose.yaml config -q >/dev/null 2>&1 && grep -v '^POSTGRES_PASSWORD=' "$T/dev.env" > "$T/nopw.env" \
    && dc "$T/nopw.env" -f compose.yaml config -q >/dev/null 2>&1; then note "base renders without POSTGRES_PASSWORD"; fi
 
@@ -101,7 +103,51 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     for svc in ("web", "worker"):
         chk(env(svc)["DATABASE_URL"].startswith("postgres://marketplace_app:" + app_pw + "@"), f"{name}: {svc} DATABASE_URL must use the marketplace_app role")
         chk("APP_DB_PASSWORD" not in env(svc), f"{name}: {svc} must not receive APP_DB_PASSWORD as a variable")
-chk("RESTIC_REPOSITORY" in backup["services"]["backup"]["environment"], "backup: RESTIC_REPOSITORY not passed")
+# Backup (task I06, decision #80): local Restic repository, nothing published, no network, read-only application volume, uid 1000
+# (with cap_drop ALL a root container cannot read the 0600 files owned by uid 1000), no secrets of the app, no Docker socket.
+chk("backup" not in base["services"] and "restic-restore" not in base["services"], "base: backup services must exist only in compose.backup.yaml")
+# The Restic password is a read-only FILE mount (BACKUP_PASSWORD_FILE), never an environment variable of any service.
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backup)):
+    for s, v in cfg["services"].items():
+        chk("RESTIC_PASSWORD" not in (v.get("environment") or {}), f"{name}: {s} has RESTIC_PASSWORD in its environment (use the password file)")
+for svc, prof in (("backup", ["backup"]), ("restic-restore", ["restore"])):
+    v = backup["services"].get(svc)
+    chk(v is not None, f"backup: service {svc} missing")
+    if v is None: continue
+    chk(v.get("profiles") == prof, f"backup: {svc} must be only in profile {prof} (never started by default)")
+    chk(re.fullmatch(r"restic/restic:\d+\.\d+\.\d+", v.get("image", "")), f"backup: {svc} image must be pinned to an exact restic version")
+    chk(v.get("user") == "1000:1000", f"backup: {svc} must run as 1000:1000 (the owner of the 0600 files on app_storage)")
+    chk(v.get("cap_drop") == ["ALL"] and not v.get("cap_add"), f"backup: {svc} cap_drop must be ALL with no cap_add")
+    chk("no-new-privileges:true" in (v.get("security_opt") or []), f"backup: {svc} no-new-privileges missing")
+    chk(v.get("read_only") is True, f"backup: {svc} root filesystem must be read-only")
+    tmpfs = v.get("tmpfs") or []
+    chk(tmpfs and all("noexec" in t and "nosuid" in t for t in tmpfs), f"backup: {svc} tmpfs mounts must be noexec,nosuid")
+    chk(v.get("network_mode") == "none" and not v.get("networks"), f"backup: {svc} must have no network (local repository needs none)")
+    chk(not v.get("ports"), f"backup: {svc} must not publish ports")
+    chk(v.get("mem_limit") and v.get("pids_limit"), f"backup: {svc} limits missing")
+    env = v.get("environment") or {}
+    chk(env.get("RESTIC_REPOSITORY") == "/repo", f"backup: {svc} RESTIC_REPOSITORY must be the mounted /repo")
+    chk(env.get("RESTIC_PASSWORD_FILE") == "/run/secrets/restic_password", f"backup: {svc} must read the password from /run/secrets/restic_password")
+    env_text = json.dumps(env)
+    chk(not any(x in env_text for x in ("fake-pg-password", "fake-app-db-password", "fake-auth-secret")), f"backup: {svc} must get no application secret")
+    mounts = {m["target"]: m for m in v.get("volumes", []) or []}
+    chk(set(mounts) == {"/repo", "/run/secrets/restic_password", "/data/storage"}, f"backup: {svc} mounts {sorted(mounts)}, expected exactly /repo, the password file and /data/storage")
+    chk(not any("docker.sock" in (m.get("source") or "") for m in mounts.values()), f"backup: {svc} mounts the Docker socket")
+    chk(mounts.get("/repo", {}).get("source") == "/fake/restic-repo" and mounts.get("/repo", {}).get("type") == "bind", f"backup: {svc} /repo must be the BACKUP_REPO_DIR bind")
+    pw = mounts.get("/run/secrets/restic_password", {})
+    chk(pw.get("source") == "/fake/restic.password" and pw.get("type") == "bind" and pw.get("read_only") is True, f"backup: {svc} the password file must be the BACKUP_PASSWORD_FILE bind, read-only")
+    for t in ("/repo", "/run/secrets/restic_password"):
+        chk(mounts.get(t, {}).get("bind", {}).get("create_host_path") is False, f"backup: {svc} must not let Compose create {t} on the host (as root)")
+b = backup["services"].get("backup", {}); r = backup["services"].get("restic-restore", {})
+bm = {m["target"]: m for m in b.get("volumes", []) or []}; rm = {m["target"]: m for m in r.get("volumes", []) or []}
+chk(bm.get("/data/storage", {}).get("read_only") is True and bm.get("/data/storage", {}).get("source") == "app_storage", "backup: the application volume must be mounted READ-ONLY in the backup service")
+chk(not bm.get("/repo", {}).get("read_only"), "backup: the repository must be writable in the backup service (it is the only writable mount)")
+chk(rm.get("/repo", {}).get("read_only") is True, "backup: the repository must be READ-ONLY in the restore service")
+chk(not rm.get("/data/storage", {}).get("read_only"), "backup: restic-restore writes the throwaway project's own app_storage (the scripts refuse the live project)")
+for s, v in backup["services"].items():
+    if s not in ("backup", "restic-restore"):
+        chk("/fake/restic.password" not in json.dumps(v), f"backup: the restic password file reached {s}")
+chk(set(backup.get("volumes", {})) == {"marketplace_pgdata", "app_storage"}, "backup: volume keys changed")
 
 # Prod uses POSTGRES_DB in every DATABASE_URL; the dev database name is not hard-coded there.
 for s in ("migrate", "web", "worker"):
@@ -183,7 +229,9 @@ PY
 
 # Optional: validate the Caddyfile with the pinned image, only if it is already present locally (no pull).
 img="$(grep -oE 'caddy:[0-9][^" ]*' compose.yaml | head -1)"
-if [[ -n "$img" ]] && docker image inspect "$img" >/dev/null 2>&1; then
+if [[ "${CHECK_COMPOSE_SKIP_CADDY:-}" == 1 ]]; then
+  echo "note: caddy validate skipped (CHECK_COMPOSE_SKIP_CADDY=1)"
+elif [[ -n "$img" ]] && docker image inspect "$img" >/dev/null 2>&1; then
   if ! docker run --rm --network none -v "$ROOT/infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" "$img" caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
     note "caddy validate failed for infrastructure/proxy/Caddyfile"
   fi
