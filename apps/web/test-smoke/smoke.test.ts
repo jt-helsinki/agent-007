@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { toJSON } from 'seroval'
@@ -11,6 +12,8 @@ import { testEnv } from '../test/test-env'
 const entry = '.output/server/index.mjs'
 const publicDir = '.output/public'
 const children: ChildProcess[] = []
+// Private image storage of the production server (task I05): a fresh temp directory per run.
+const storageRoot = mkdtempSync(join(tmpdir(), 'mm-smoke-storage-'))
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -44,7 +47,7 @@ async function startServer(databaseUrl: string): Promise<string> {
   const port = await freePort()
   let stderr = ''
   const child = spawn('node', [entry], {
-    env: productionEnv({ PORT: String(port), DATABASE_URL: databaseUrl, HOST: '127.0.0.1', BETTER_AUTH_URL: `http://127.0.0.1:${port}` }),
+    env: productionEnv({ PORT: String(port), DATABASE_URL: databaseUrl, STORAGE_ROOT: storageRoot, HOST: '127.0.0.1', BETTER_AUTH_URL: `http://127.0.0.1:${port}` }),
     stdio: ['ignore', 'ignore', 'pipe'],
   })
   child.stderr?.on('data', (chunk) => (stderr += String(chunk)))
@@ -73,6 +76,7 @@ async function stop(child: ChildProcess) {
 
 afterAll(async () => {
   await Promise.all(children.map(stop))
+  rmSync(storageRoot, { recursive: true, force: true })
 })
 
 type Reply = { status: number; headers: Headers; value: { result?: any; error?: Error } }
@@ -110,7 +114,8 @@ async function callFn(
   method: 'GET' | 'POST' = 'POST',
   extraHeaders: Record<string, string> = {},
 ): Promise<Reply> {
-  const response = await fetch(`${base}/_serverFn/${id}`, {
+  const query = method === 'GET' && data !== undefined ? `?payload=${encodeURIComponent(JSON.stringify(toJSON({ data })))}` : ''
+  const response = await fetch(`${base}/_serverFn/${id}${query}`, {
     method,
     headers: { 'content-type': 'application/json', 'x-tsr-serverFn': 'true', origin: base, ...extraHeaders },
     body: method === 'POST' ? JSON.stringify(toJSON({ data })) : undefined,
@@ -151,7 +156,7 @@ function bundleIds(): Set<string> {
  * Function ids are build hashes found in the client bundle. They are classified without side effects.
  * Public functions are told apart without a session: GET-only ids answer 405 to a POST, and then getSetupState
  * returns { needsSetup } while getSession returns null (listDrafts answers 401); an empty POST is rejected by
- * validation, naming `password` only for setupOwner. The drafts functions need the session cookie: an empty
+ * validation, naming `password` only for setupOwner. The product functions need the session cookie: an empty
  * POST names `expectedVersion` only for updateDraft.
  */
 async function discoverPublic(base: string) {
@@ -170,23 +175,42 @@ async function discoverPublic(base: string) {
   return found
 }
 
-async function discoverDrafts(base: string, candidates: { getOnly: string[]; post: string[] }, cookie: string) {
-  const found: { list?: string; create?: string; update?: string } = {}
-  for (const id of candidates.getOnly) {
-    const reply = await callFn(base, id, undefined, 'GET', { cookie })
-    if (Array.isArray(reply.value.result)) found.list = id
-  }
+type Fns = { create: string; update: string; list: string; workspace: string; get: string; images: string; audit: string }
+
+/**
+ * The product server functions are found the same way (build hashes in the client bundle, classified by what they answer to a
+ * signed-in owner): POST functions by the field their validator names for an empty body, GET functions by the shape of their answer
+ * to probes with real data. The three image-management POST functions are not needed here (they are covered by the unit tests).
+ */
+async function discoverProductFns(base: string, candidates: { getOnly: string[]; post: string[] }, cookie: string) {
+  const found: Partial<Fns> = {}
   for (const id of candidates.post) {
     const probe = await callFn(base, id, {}, 'POST', { cookie })
-    if (String(probe.value.error?.message).includes('expectedVersion')) found.update = id
-    else if (probe.value.error) found.create = id
+    const message = String(probe.value.error?.message)
+    if (message.includes('originalTitle')) found.create = id
+    else if (message.includes('expectedVersion')) found.update = id
   }
-  expect(found, 'could not identify the three drafts server functions in the build').toEqual({
-    list: expect.any(String),
-    create: expect.any(String),
-    update: expect.any(String),
+  // The GET probes need a real product: create one through the discovered function.
+  const made = await callFn(base, found.create!, { originalTitle: 'smoke discovery', currency: 'EUR' }, 'POST', { cookie })
+  const productId: string = made.value.result?.product?.id
+  expect(productId, 'createProduct did not answer with a product').toBeTruthy()
+  for (const id of candidates.getOnly) {
+    const bare = await callFn(base, id, undefined, 'GET', { cookie })
+    if (bare.value.result && 'defaultCurrency' in bare.value.result) found.workspace = id
+    else if (bare.value.result && 'categories' in bare.value.result) continue // the facets function
+    else if ((await callFn(base, id, { pageSize: 1 }, 'GET', { cookie })).value.result?.items) found.list = id
+    else if ((await callFn(base, id, { id: productId }, 'GET', { cookie })).value.result?.product) found.get = id
+    else {
+      const withProduct = await callFn(base, id, { productId }, 'GET', { cookie })
+      if (withProduct.value.result?.images) found.images = id
+      else if (withProduct.value.result?.items) found.audit = id
+    }
+  }
+  expect(found, 'could not identify the product server functions in the build').toEqual({
+    create: expect.any(String), update: expect.any(String), list: expect.any(String), workspace: expect.any(String),
+    get: expect.any(String), images: expect.any(String), audit: expect.any(String),
   })
-  return found as Required<typeof found>
+  return found as Fns
 }
 
 function cookieOf(response: Response) {
@@ -196,7 +220,7 @@ function cookieOf(response: Response) {
 
 describe('production build (Node server from .output)', () => {
   let base = ''
-  let fn: Awaited<ReturnType<typeof discoverDrafts>>
+  let fn: Fns
   let pub: Awaited<ReturnType<typeof discoverPublic>>
   let cookie = ''
   let signInCookieLine = ''
@@ -221,7 +245,7 @@ describe('production build (Node server from .output)', () => {
     expect(signIn.status).toBe(200)
     ;({ pair: cookie, raw: signInCookieLine } = cookieOf(signIn))
     expect(cookie).not.toBe('')
-    fn = await discoverDrafts(base, pub, cookie)
+    fn = await discoverProductFns(base, pub, cookie)
   })
 
   const asOwner = () => ({ cookie })
@@ -236,68 +260,129 @@ describe('production build (Node server from .output)', () => {
     expect(await page.text()).toContain('Marketplace Manager')
   })
 
-  it('creates and updates a draft through the real server functions', async () => {
-    const created = await callFn(base, fn.create, { title: 'smoke create' }, 'POST', asOwner())
+  const uuid0 = '00000000-0000-4000-8000-000000000000'
+
+  it('the setup step created the workspace and the owner membership (requireWorkspace resolves it under the app role)', async () => {
+    const reply = await callFn(base, fn.workspace, undefined, 'GET', asOwner())
+    expect(reply.status).toBe(200)
+    expect(reply.value.result).toMatchObject({ id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Marketplace', defaultCurrency: null })
+  })
+
+  it('creates a product with initial stock and updates it through the real server functions', async () => {
+    const created = await callFn(base, fn.create, { originalTitle: 'smoke create', currency: 'EUR', defaultPrice: { minor: '1999', currency: 'EUR' }, initialStock: 3 }, 'POST', asOwner())
     expect(created.status).toBe(200)
-    expect(created.value.result).toMatchObject({ title: 'smoke create', version: 1 })
-
-    const updated = await callFn(base, fn.update, { id: created.value.result.id, title: 'smoke edited', expectedVersion: 1 }, 'POST', asOwner())
+    expect(created.value.result.product).toMatchObject({ sku: expect.stringMatching(/^P-\d+$/), status: 'UNLISTED', version: 1, onHand: 3, available: 3, defaultPrice: { minor: '1999', currency: 'EUR' } })
+    const id = created.value.result.product.id
+    const updated = await callFn(base, fn.update, { id, expectedVersion: 1, patch: { title: 'smoke edited' } }, 'POST', asOwner())
     expect(updated.status).toBe(200)
-    expect(updated.value.result).toMatchObject({ title: 'smoke edited', version: 2 })
+    expect(updated.value.result).toMatchObject({ ok: true, product: { title: 'smoke edited', version: 2 }, editImpact: { kind: 'material' } })
   })
 
-  it('answers 409 stale_version for a stale update and leaves the row unchanged', async () => {
-    const created = await callFn(base, fn.create, { title: 'smoke stale' }, 'POST', asOwner())
-    const id = created.value.result.id
-    await callFn(base, fn.update, { id, title: 'winner', expectedVersion: 1 }, 'POST', asOwner())
-
-    const stale = await callFn(base, fn.update, { id, title: 'lost update', expectedVersion: 1 }, 'POST', asOwner())
-    expect(stale.status).toBe(409)
-    expect(stale.value.error?.message).toBe('stale_version')
-
-    const list = await callFn(base, fn.list, undefined, 'GET', asOwner())
-    expect(list.value.result.find((row: { id: string }) => row.id === id)).toMatchObject({ title: 'winner', version: 2 })
+  it('answers a version conflict with the latest product and leaves the row unchanged', async () => {
+    const id = (await callFn(base, fn.create, { originalTitle: 'smoke stale', currency: 'EUR' }, 'POST', asOwner())).value.result.product.id
+    await callFn(base, fn.update, { id, expectedVersion: 1, patch: { title: 'winner' } }, 'POST', asOwner())
+    const stale = await callFn(base, fn.update, { id, expectedVersion: 1, patch: { title: 'lost update' } }, 'POST', asOwner())
+    expect(stale.value.result).toMatchObject({ ok: false, code: 'version_conflict', latest: { title: 'winner', version: 2 } })
+    const read = await callFn(base, fn.get, { id }, 'GET', asOwner())
+    expect(read.value.result.product).toMatchObject({ title: 'winner', version: 2 })
   })
 
-  it('answers 404 not_found for an unknown draft', async () => {
-    const missing = await callFn(base, fn.update, { id: '00000000-0000-4000-8000-000000000000', title: 'x', expectedVersion: 1 }, 'POST', asOwner())
+  it('answers 404 not_found for an unknown product', async () => {
+    const missing = await callFn(base, fn.update, { id: uuid0, expectedVersion: 1, patch: { title: 'x' } }, 'POST', asOwner())
     expect(missing.status).toBe(404)
     expect(missing.value.error?.message).toBe('not_found')
   })
 
-  it('rejects invalid input without writing anything', async () => {
-    const before = (await callFn(base, fn.list, undefined, 'GET', asOwner())).value.result.length
-    for (const bad of [{ title: '' }, { title: '   ' }, { title: 'x'.repeat(201) }]) {
-      const reply = await callFn(base, fn.create, bad, 'POST', asOwner())
-      expect(reply.value.error, JSON.stringify(bad).slice(0, 40)).toBeDefined()
-      expect(reply.value.result).toBeUndefined()
-    }
-    const notUuid = await callFn(base, fn.update, { id: 'not-a-uuid', title: 'x', expectedVersion: 1 }, 'POST', asOwner())
-    expect(notUuid.value.error).toBeDefined()
-    const after = (await callFn(base, fn.list, undefined, 'GET', asOwner())).value.result.length
-    expect(after).toBe(before)
+  it('searches, filters and paginates on the server and reports the total', async () => {
+    await callFn(base, fn.create, { originalTitle: 'zzz unique searchable', currency: 'EUR', category: 'SmokeCat' }, 'POST', asOwner())
+    const hit = await callFn(base, fn.list, { search: 'UNIQUE searchable', pageSize: 5 }, 'GET', asOwner())
+    expect(hit.value.result).toMatchObject({ total: 1, page: 1, pageSize: 5, pageCount: 1 })
+    expect(hit.value.result.items[0].originalTitle).toBe('zzz unique searchable')
+    const all = await callFn(base, fn.list, { pageSize: 2, categories: ['SmokeCat'] }, 'GET', asOwner())
+    expect(all.value.result.total).toBe(1)
   })
 
-  it('answers 401 unauthenticated to every drafts server function without a session', async () => {
+  it('rejects invalid input without writing anything', async () => {
+    const before = (await callFn(base, fn.list, { pageSize: 1 }, 'GET', asOwner())).value.result.total
+    for (const bad of [
+      { originalTitle: '' }, { originalTitle: '   ' }, { originalTitle: 'x'.repeat(201) },
+      { originalTitle: 'x', defaultPrice: { minor: 1999, currency: 'EUR' } }, // a JSON number is never money
+      { originalTitle: 'x', workspaceId: uuid0 }, { originalTitle: 'x', onHand: 5 }, { originalTitle: 'x', initialStock: -1 },
+    ]) {
+      const reply = await callFn(base, fn.create, { currency: 'EUR', ...bad }, 'POST', asOwner())
+      expect(reply.value.error, JSON.stringify(bad).slice(0, 50)).toBeDefined()
+      expect(reply.value.result).toBeUndefined()
+    }
+    const notUuid = await callFn(base, fn.update, { id: 'not-a-uuid', expectedVersion: 1, patch: { title: 'x' } }, 'POST', asOwner())
+    expect(notUuid.value.error).toBeDefined()
+    expect((await callFn(base, fn.list, { pageSize: 1 }, 'GET', asOwner())).value.result.total).toBe(before)
+  })
+
+  it('records the history of a product (who, what, when) and serves it paginated', async () => {
+    const id = (await callFn(base, fn.create, { originalTitle: 'smoke audit', currency: 'EUR' }, 'POST', asOwner())).value.result.product.id
+    await callFn(base, fn.update, { id, expectedVersion: 1, patch: { location: 'A1' } }, 'POST', asOwner())
+    const audit = await callFn(base, fn.audit, { productId: id }, 'GET', asOwner())
+    expect(audit.value.result.total).toBe(2)
+    expect(audit.value.result.items.map((e: { action: string }) => e.action)).toEqual(['product.update', 'product.create'])
+    expect(audit.value.result.items[0]).toMatchObject({ actor: { type: 'user', name: 'Smoke Owner' }, occurredAt: expect.stringMatching(/^\d{4}-/) })
+  })
+
+  it('answers 401 unauthenticated to every product server function without a session', async () => {
     const calls = [
-      callFn(base, fn.list, undefined, 'GET'),
-      callFn(base, fn.create, { title: 'no session' }),
-      callFn(base, fn.update, { id: '00000000-0000-4000-8000-000000000000', title: 'x', expectedVersion: 1 }),
+      callFn(base, fn.list, { pageSize: 1 }, 'GET'),
+      callFn(base, fn.workspace, undefined, 'GET'),
+      callFn(base, fn.get, { id: uuid0 }, 'GET'),
+      callFn(base, fn.images, { productId: uuid0 }, 'GET'),
+      callFn(base, fn.audit, { productId: uuid0 }, 'GET'),
+      callFn(base, fn.create, { originalTitle: 'no session', currency: 'EUR' }),
+      callFn(base, fn.update, { id: uuid0, expectedVersion: 1, patch: { title: 'x' } }),
     ]
     for (const reply of await Promise.all(calls)) {
       expect(reply.status).toBe(401)
       expect(reply.value.error?.message).toBe('unauthenticated')
       expect(reply.value.result).toBeUndefined()
     }
-    const forged = await callFn(base, fn.list, undefined, 'GET', { cookie: 'better-auth.session_token=forged.value' })
+    const forged = await callFn(base, fn.list, { pageSize: 1 }, 'GET', { cookie: 'better-auth.session_token=forged.value' })
     expect(forged.status).toBe(401)
-    const rows = await callFn(base, fn.list, undefined, 'GET', asOwner())
-    expect(rows.value.result.some((row: { title: string }) => row.title === 'no session')).toBe(false)
+    const rows = await callFn(base, fn.list, { search: 'no session' }, 'GET', asOwner())
+    expect(rows.value.result.total).toBe(0)
+  })
+
+  it('uploads an image through the production route (real codecs from the traced packages), derives, serves it and refuses the unauthenticated, cross-site and malformed', async () => {
+    const id = (await callFn(base, fn.create, { originalTitle: 'smoke image', currency: 'EUR' }, 'POST', asOwner())).value.result.product.id
+    const photo = readFileSync(join(__dirname, '../../../packages/storage/test/fixtures/photo.jpg'))
+    const send = (bytes: Buffer, headers: Record<string, string>) => {
+      const form = new FormData()
+      form.set('file', new File([new Uint8Array(bytes)], 'IMG_1.jpg', { type: 'image/jpeg' }))
+      return fetch(`${base}/api/products/${id}/images`, { method: 'POST', headers, body: form })
+    }
+    expect((await send(photo, { origin: base })).status).toBe(401)
+    expect((await send(photo, { origin: 'https://evil.example', ...asOwner() })).status).toBe(403)
+    expect((await send(readFileSync(join(__dirname, '../../../packages/storage/test/fixtures/vector.svg')), { origin: base, ...asOwner() })).status).toBe(415)
+
+    const res = await send(photo, { origin: base, ...asOwner() })
+    expect(res.status).toBe(201)
+    const { image, productVersion } = await res.json()
+    expect(productVersion).toBe(2)
+    // Derivation ran in the production bundle: the .wasm codecs were found next to the server (nitro traceDeps).
+    expect(image).toMatchObject({ state: 'ready', isPrimary: true, mime: 'image/jpeg' })
+    expect(image.variants.map((v: { variant: string }) => v.variant)).toEqual(['thumb-320', 'web-1600'])
+
+    const shown = await fetch(`${base}${image.urls['thumb-320']}`, { headers: asOwner() })
+    expect(shown.status).toBe(200)
+    expect(shown.headers.get('content-type')).toBe('image/jpeg')
+    expect(shown.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(shown.headers.get('etag')).toMatch(/^"[0-9a-f]{64}"$/)
+    expect((await shown.arrayBuffer()).byteLength).toBeGreaterThan(100)
+    expect((await fetch(`${base}${image.urls.original}`)).status).toBe(401)
+    expect((await fetch(`${base}/api/images/${uuid0}/original`, { headers: asOwner() })).status).toBe(404)
+    const listed = await callFn(base, fn.images, { productId: id }, 'GET', asOwner())
+    expect(listed.value.result.images).toHaveLength(1)
   })
 
   it('refuses a foreign Origin on server functions and on sign-in (CSRF)', async () => {
     const evil = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site', ...asOwner() }
-    const fnReply = await callFn(base, fn.create, { title: 'csrf' }, 'POST', evil)
+    const fnReply = await callFn(base, fn.create, { originalTitle: 'csrf', currency: 'EUR' }, 'POST', evil)
     expect(fnReply.status).toBe(403)
     const signIn = await signInHttp(base, undefined, { origin: 'https://evil.example' })
     expect(signIn.status).toBe(403)
@@ -349,15 +434,15 @@ describe('production build (Node server from .output)', () => {
 
   it('sign-out revokes the session: the old cookie is refused by a server function afterwards', async () => {
     const second = cookieOf(await signInHttp(base)).pair
-    expect((await callFn(base, fn.list, undefined, 'GET', { cookie: second })).status).toBe(200)
+    expect((await callFn(base, fn.workspace, undefined, 'GET', { cookie: second })).status).toBe(200)
     const out = await fetch(`${base}/api/auth/sign-out`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: base, cookie: second, 'x-forwarded-for': clientIp() },
       body: '{}',
     })
     expect(out.status).toBe(200)
-    expect((await callFn(base, fn.list, undefined, 'GET', { cookie: second })).status).toBe(401)
-    expect((await callFn(base, fn.list, undefined, 'GET', asOwner())).status).toBe(200) // the other session is untouched
+    expect((await callFn(base, fn.workspace, undefined, 'GET', { cookie: second })).status).toBe(401)
+    expect((await callFn(base, fn.workspace, undefined, 'GET', asOwner())).status).toBe(200) // the other session is untouched
   })
 
   it('knows the owner by session cookie and not without it', async () => {
@@ -394,6 +479,10 @@ describe('production build (Node server from .output)', () => {
       'drizzle-adapter',
       'scrypt',
       'process.env.BETTER_AUTH',
+      'STORAGE_ROOT',
+      'FilesystemStorage',
+      'mozjpeg',
+      'storage_key',
       testEnv().BETTER_AUTH_SECRET!,
     ]
     for (const file of files) {

@@ -7,7 +7,7 @@
 # (http://127.0.0.1:<PROXY_PORT>), otherwise sign-in is refused (trusted origin) and the Host check in the Caddyfile
 # answers 421 for any other host name.
 #
-# Limits are deliberately modest (web 512m, worker 256m, migrate 256m, postgres 1g, proxy 128m; pids 256 to 512).
+# Limits are deliberately modest (web 768m, worker 256m, migrate 256m, postgres 1g, proxy 128m; pids 256 to 512).
 # They stop a runaway container taking the machine; they are not tuned for production load.
 
 name: marketplace-manager
@@ -86,7 +86,7 @@ services:
       target: web
     restart: unless-stopped
     init: true
-    mem_limit: 512m
+    mem_limit: 768m
     pids_limit: 512
     environment:
       DATABASE_URL: *app-db-url

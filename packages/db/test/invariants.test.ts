@@ -670,7 +670,7 @@ describe('version checks on every versioned table', () => {
       report_definitions: () => db.insert(s.reportDefinitions).values({ workspaceId: w, name: 'r', metricVersion: 1, ownerUserId: owner.id, version: 0 }),
       settings: () => db.insert(s.settings).values({ workspaceId: w, key: 'k', value: 1, version: 0 }),
     }
-    const { rows } = await pool.query(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'version' and table_name <> 'spike_draft'`)
+    const { rows } = await pool.query(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'version'`)
     expect(Object.keys(cases).sort()).toEqual(rows.map((r) => String(r.table_name)).sort())
     for (const [table, insert] of Object.entries(cases)) {
       await expectDbError(insert, { code: PG.check, constraint: `${table}_version_positive` })

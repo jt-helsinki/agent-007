@@ -91,7 +91,8 @@ describe('migrations', () => {
       await pool.query(`insert into "user" (name, email) values ('Owner', 'owner@example.test')`)
       await runMigrations(pool)
       expect(await tables(pool)).toEqual(EXPECTED_TABLES)
-      expect((await pool.query('select title from spike_draft order by title')).rows.map((r) => r.title)).toEqual(['kept 1', 'kept 2'])
+      // 0008 (task I05) drops the throwaway spike table on purpose, rows included.
+      expect(await tables(pool)).not.toContain('spike_draft')
       expect((await pool.query(`select email from "user"`)).rows).toEqual([{ email: 'owner@example.test' }])
       expect((await pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')).rows[0].n).toBe(journal.entries.length)
     })

@@ -65,3 +65,51 @@ input[type="search"]::-webkit-search-cancel-button {
 .recharts-surface path {
     outline: none;
 }
+
+/* ---- Marketplace Manager additions (not from upstream) ------------------------------------------------------------------------ */
+
+/* The browser surfaces take the palette: native controls follow the theme, selection and caret use the brand colour. */
+:root {
+    color-scheme: light;
+    accent-color: var(--color-brand-600);
+    caret-color: var(--color-brand-600);
+    scrollbar-color: var(--color-neutral-400) transparent;
+}
+.dark-mode {
+    color-scheme: dark;
+    accent-color: var(--color-brand-500);
+    caret-color: var(--color-brand-500);
+    scrollbar-color: var(--color-neutral-600) transparent;
+}
+::selection {
+    background: var(--color-brand-200);
+    color: var(--color-neutral-950);
+}
+.dark-mode ::selection {
+    background: var(--color-brand-800);
+    color: var(--color-white);
+}
+
+/* Numbers in tables and counts line up. */
+table,
+dl,
+time {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Anchored jumps (skip link) clear the sticky top bar. */
+html {
+    scroll-padding-top: 5rem;
+}
+
+/* Reduced motion: no transitions or animations beyond an instant state change. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

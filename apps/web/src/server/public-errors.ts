@@ -1,8 +1,11 @@
 /** An expected, client-safe failure with a stable code (the HTTP status is set by the caller). */
 export class PublicError extends Error {
-  constructor(code: string) {
+  /** HTTP status to answer with, when the thrower knows it (see `statusOf` in fn-errors.ts for the product error codes). */
+  readonly status: number | undefined
+  constructor(code: string, status?: number) {
     super(code)
     this.name = 'PublicError'
+    this.status = status
   }
 }
 

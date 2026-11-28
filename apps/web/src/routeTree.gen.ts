@@ -9,15 +9,20 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
+import { Route as AuthedProductsIndexRouteImport } from './routes/_authed/products/index'
+import { Route as AuthedProductsIdRouteImport } from './routes/_authed/products/$id'
+import { Route as AuthedProductsNewRouteImport } from './routes/_authed/products/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiImagesIdVariantRouteImport } from './routes/api.images.$id.$variant'
+import { Route as ApiProductsProductIdImagesRouteImport } from './routes/api.products.$productId.images'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthedRoute = AuthedRouteImport.update({
+  id: '/_authed',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -30,62 +35,143 @@ const SetupRoute = SetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthedIndexRoute = AuthedIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedProductsIndexRoute = AuthedProductsIndexRouteImport.update({
+  id: '/products/',
+  path: '/products/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedProductsIdRoute = AuthedProductsIdRouteImport.update({
+  id: '/products/$id',
+  path: '/products/$id',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedProductsNewRoute = AuthedProductsNewRouteImport.update({
+  id: '/products/new',
+  path: '/products/new',
+  getParentRoute: () => AuthedRoute,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiImagesIdVariantRoute = ApiImagesIdVariantRouteImport.update({
+  id: '/api/images/$id/$variant',
+  path: '/api/images/$id/$variant',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProductsProductIdImagesRoute =
+  ApiProductsProductIdImagesRouteImport.update({
+    id: '/api/products/$productId/images',
+    path: '/api/products/$productId/images',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
+  '/': typeof AuthedIndexRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/api/health': typeof ApiHealthRoute
+  '/products/$id': typeof AuthedProductsIdRoute
+  '/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/products/': typeof AuthedProductsIndexRoute
+  '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
+  '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/api/health': typeof ApiHealthRoute
+  '/': typeof AuthedIndexRoute
+  '/products/$id': typeof AuthedProductsIdRoute
+  '/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/products': typeof AuthedProductsIndexRoute
+  '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
+  '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
+  '/_authed': typeof AuthedRouteWithChildren
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/api/health': typeof ApiHealthRoute
+  '/_authed/': typeof AuthedIndexRoute
+  '/_authed/products/$id': typeof AuthedProductsIdRoute
+  '/_authed/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authed/products/': typeof AuthedProductsIndexRoute
+  '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
+  '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/setup' | '/api/health' | '/api/auth/$'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/setup'
+    | '/api/health'
+    | '/products/$id'
+    | '/products/new'
+    | '/api/auth/$'
+    | '/products/'
+    | '/api/images/$id/$variant'
+    | '/api/products/$productId/images'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/setup' | '/api/health' | '/api/auth/$'
-  id: '__root__' | '/' | '/login' | '/setup' | '/api/health' | '/api/auth/$'
+  to:
+    | '/login'
+    | '/setup'
+    | '/api/health'
+    | '/'
+    | '/products/$id'
+    | '/products/new'
+    | '/api/auth/$'
+    | '/products'
+    | '/api/images/$id/$variant'
+    | '/api/products/$productId/images'
+  id:
+    | '__root__'
+    | '/_authed'
+    | '/login'
+    | '/setup'
+    | '/api/health'
+    | '/_authed/'
+    | '/_authed/products/$id'
+    | '/_authed/products/new'
+    | '/api/auth/$'
+    | '/_authed/products/'
+    | '/api/images/$id/$variant'
+    | '/api/products/$productId/images'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
+  AuthedRoute: typeof AuthedRouteWithChildren
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiImagesIdVariantRoute: typeof ApiImagesIdVariantRoute
+  ApiProductsProductIdImagesRoute: typeof ApiProductsProductIdImagesRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_authed': {
+      id: '/_authed'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof AuthedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -102,12 +188,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authed/': {
+      id: '/_authed/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof AuthedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authed/products/': {
+      id: '/_authed/products/'
+      path: '/products'
+      fullPath: '/products/'
+      preLoaderRoute: typeof AuthedProductsIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/products/$id': {
+      id: '/_authed/products/$id'
+      path: '/products/$id'
+      fullPath: '/products/$id'
+      preLoaderRoute: typeof AuthedProductsIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/products/new': {
+      id: '/_authed/products/new'
+      path: '/products/new'
+      fullPath: '/products/new'
+      preLoaderRoute: typeof AuthedProductsNewRouteImport
+      parentRoute: typeof AuthedRoute
     }
     '/api/auth/$': {
       id: '/api/auth/$'
@@ -116,15 +230,48 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/images/$id/$variant': {
+      id: '/api/images/$id/$variant'
+      path: '/api/images/$id/$variant'
+      fullPath: '/api/images/$id/$variant'
+      preLoaderRoute: typeof ApiImagesIdVariantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/products/$productId/images': {
+      id: '/api/products/$productId/images'
+      path: '/api/products/$productId/images'
+      fullPath: '/api/products/$productId/images'
+      preLoaderRoute: typeof ApiProductsProductIdImagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface AuthedRouteChildren {
+  AuthedIndexRoute: typeof AuthedIndexRoute
+  AuthedProductsIdRoute: typeof AuthedProductsIdRoute
+  AuthedProductsNewRoute: typeof AuthedProductsNewRoute
+  AuthedProductsIndexRoute: typeof AuthedProductsIndexRoute
+}
+
+const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedIndexRoute: AuthedIndexRoute,
+  AuthedProductsIdRoute: AuthedProductsIdRoute,
+  AuthedProductsNewRoute: AuthedProductsNewRoute,
+  AuthedProductsIndexRoute: AuthedProductsIndexRoute,
+}
+
+const AuthedRouteWithChildren =
+  AuthedRoute._addFileChildren(AuthedRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
+  AuthedRoute: AuthedRouteWithChildren,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiImagesIdVariantRoute: ApiImagesIdVariantRoute,
+  ApiProductsProductIdImagesRoute: ApiProductsProductIdImagesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

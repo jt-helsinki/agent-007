@@ -1,0 +1,99 @@
+# Product UI data contract (task I05, server phase)
+
+What the frontend phase may call, and what comes back. Source of truth: the schemas in `apps/web/src/server/product-schemas.ts`, the DTO types in `apps/web/src/server/product-dto.ts` (import them with `import type`), the server functions in `apps/web/src/server/products.ts`, the routes in `apps/web/src/routes/api.*`, the collections in `apps/web/src/collections.ts`. Everything below is real and tested (`apps/web/test`, `packages/db/test/products.test.ts`, `pnpm smoke`). Mocked: nothing. Not built: see the last section.
+
+## Rules that hold for every call
+
+- Every server function requires a session (`requireAuth`) and a workspace (`requireWorkspace`: the owner's workspace from `memberships`, created on first use). No input carries a workspace id and an input that tries to is refused (strict schemas). No session: HTTP 401, error message `unauthenticated`. The client sees only `error.message`, which is a stable code; HTTP status is set separately.
+- Unexpected failures are HTTP 500 `internal_error` with no detail (a redacted line is logged server-side). There is no correlation id in the error reply (the public-errors helper has none; the audit event of a write stores one, see below).
+- Money crosses the wire only as `{ "minor": "1999", "currency": "EUR" }` (`minor` a decimal STRING, never a number; not negative; known currency; fits int64). Dates are ISO 8601 strings. Compute with `@marketplace/domain` (`moneyFromJSON`, `formatMoney`, `parseMoney`); never `Number()` a `minor`.
+- `version` counts CONTENT edits (every field of `ProductPatch`, and image add/delete/reorder/set-primary). Stock and status changes never bump it. Send the version you loaded as `expectedVersion`.
+- Validation errors from the input schemas arrive as an error whose message is Start's validation text (not a stable code): validate in the form first. The stable codes are the ones listed per function.
+- Lists are server-side: search, filters, sort and pages run in PostgreSQL over the whole workspace; never filter a page in the browser.
+
+## Server functions (`apps/web/src/server/products.ts`)
+
+| Function | Method | Input | Output | Error codes (HTTP) |
+|---|---|---|---|---|
+| `getWorkspaceInfo` | GET | none | `{ id, name, defaultCurrency: string\|null, timezone: string\|null }` | 401 |
+| `listProducts` | GET | `ListProductsInput` (all optional) | `ProductListDto` | 401 |
+| `getProductFacets` | GET | none | `{ categories: string[], conditions: string[] }` (distinct, sorted; filter choices) | 401 |
+| `getProduct` | GET | `{ id }` | `ProductDetailDto` = `{ product: ProductDto, images: ProductImageDto[] }` | 401, `not_found` (404) |
+| `createProduct` | POST | `CreateProductInput` | `ProductDetailDto` (UNLISTED, review `draft`, version 1, images `[]`) | 401, `sku_taken` (409), `currency_required` (422), `currency_mismatch` (422), `stock_rejected` (422) |
+| `updateProduct` | POST | `{ id, expectedVersion, patch }` | `UpdateProductResultDto` (below) | 401, `not_found` (404) |
+| `listProductAudit` | GET | `{ productId, page?, pageSize? (default 25, max 100) }` | `ProductAuditDto` (newest first) | 401, `not_found` (404) |
+| `listProductImages` | GET | `{ productId }` | `{ images: ProductImageDto[], productVersion }` | 401, `not_found` (404) |
+| `reorderProductImages` | POST | `{ productId, orderedImageIds: uuid[] }` (exactly the current ids) | `{ images, productVersion }` | 401, `not_found`, `image_set_mismatch` (409: reload the list) |
+| `setPrimaryProductImage` | POST | `{ productId, imageId }` | `{ images, productVersion }` | 401, `not_found` |
+| `deleteProductImage` | POST | `{ productId, imageId }` | `{ images, productVersion }` (positions renumbered, next image becomes primary) | 401, `not_found`, `image_in_use` (409) |
+
+### `ListProductsInput`
+
+`search` (words, all must appear case-insensitively in SKU, title, original title or keywords; `%` and `_` are literal; max 200 chars, 8 words), `statuses` (`UNLISTED|LISTED|SOLD`)[], `categories` string[], `conditions` string[], `reviewStatuses` (`draft|needs_review|approved`)[], `archived` (`exclude` default | `only` | `include`), `sort` (`created` default | `updated` | `sku` | `title` | `price` | `stock`), `direction` (`desc` default | `asc`), `page` (1-based), `pageSize` (default 25, max 100). `sku` sorts naturally (`P-2` before `P-10`); `title` sorts by `coalesce(title, originalTitle)` ignoring case; `price` puts products without a price last in both directions; `stock` is available units. The order is total (sort key, then id), so pages never repeat or skip a row.
+
+### `ProductListDto`
+
+`{ items: ProductListItemDto[], total, page, pageSize, pageCount }`. `ProductListItemDto` = `ProductDto` without `description` and `attributes`, plus `primaryImageId: string|null` and `imageCount`. A thumbnail is `GET /api/images/<primaryImageId>/thumb-320`.
+
+### `ProductDto`
+
+`id, sku, originalTitle, title|null, description|null, keywords[], category|null, condition|null, attributes (object), cost: Money|null, defaultPrice: Money|null, currency, location|null, onHand, reserved, available, status, reviewStatus, archivedAt|null, version, createdAt, updatedAt`. `title` is the edited/approved title; `originalTitle` is what the user or Telegram first supplied.
+
+### `CreateProductInput`
+
+`originalTitle` (required, 1-200 after trimming), optional: `sku` (`[A-Za-z0-9][A-Za-z0-9._-]{0,63}`; generated when absent), `title` (200), `description` (10 000), `keywords` (up to 50 x 60, de-duplicated), `category` (100), `condition` (60), `location` (100), `attributes` (object, at most 50 keys, 16 KiB, only strings, booleans, SAFE INTEGERS, null, arrays and objects: no floats, so write `"12.5"` as a string), `cost` and `defaultPrice` (Money), `currency` (ISO; defaults to the prices' currency, then the workspace default; with none of them `currency_required`), `initialStock` (integer 0 to 1 000 000; enters the inventory ledger as an `initial_stock` movement, so `onHand` equals it). Blank text becomes `null`. Status is always UNLISTED and review status `draft`; neither stock nor status can be set directly. Any other key is refused.
+
+SKUs are `P-<n>` from a per-workspace counter (`settings` row `product.sku_sequence`, one atomic upsert, rolled back with a failed create); a hand-typed `P-5` is skipped by the counter.
+
+### `updateProduct`
+
+`patch` holds any of `originalTitle, title, description, keywords, category, condition, attributes, cost, defaultPrice, currency, location` (nullable ones accept `null` or blank to clear); at least one key; no other key. Result:
+
+- `{ ok: true, unchanged: false, product, changedFields: string[], editImpact: { kind: 'material'|'non_material'|'state_only'|'none', invalidatesApproval } }`: the version moved by one. A `material` edit (title, description, keywords, category, condition, attributes, price, currency) is what invalidates an approved listing revision once approvals exist (M-series): show the warning from `editImpact`.
+- `{ ok: true, unchanged: true, product, ... }`: nothing differed, nothing was written (no version, no audit event).
+- `{ ok: false, code: 'version_conflict', latest: ProductDto }`: someone else changed the product (or an image) since `expectedVersion`; nothing was written. Show the difference and let the user retry on `latest.version`. The collections throw `ProductConflictError` (with `latest`) for this so TanStack DB rolls the optimistic edit back.
+- Changing `currency` requires `cost` and `defaultPrice` in the same patch (each given in the new currency or `null`), otherwise `currency_mismatch`: amounts are never reinterpreted.
+
+### `ProductAuditDto`
+
+`{ items, total, page, pageSize, pageCount }`; item `{ id, occurredAt, actor: { type: 'user'|'system'|'worker', userId|null, name|null }, action, change, correlationId|null }`. Actions: `product.create` (change: the created values, `initialStock`), `product.update` (change: `{ fields: { <field>: { from, to } }, versionFrom, versionTo, editKind, invalidatesApproval }`, money as `{minor,currency}`), `product.image.add | .delete | .reorder | .set_primary` (image ids, sizes, hashes, never storage keys or paths). Credential-looking keys are masked and the log cannot be edited or deleted. One event per write, committed in the same transaction as the change.
+
+### `ProductImageDto`
+
+`{ id, productId, position, isPrimary, mime, bytes, sha256, state: 'ready'|'derivatives_failed', variants: [{ variant, width, height, bytes, mime }], urls: { original, 'thumb-320'?, 'web-1600'? }, createdAt }`. `derivatives_failed` means the original is stored but thumbnails could not be made: show `urls.original` and a notice (the variants are absent from `urls`). The first image of a product is primary; order and primary changes bump the product version.
+
+## Raw HTTP routes
+
+| Route | Purpose |
+|---|---|
+| `POST /api/products/<productId>/images` | Upload. `multipart/form-data`, ONE file in the field `file`, same-origin (the `Origin` header must equal `BETTER_AUTH_URL`; browsers send it for form posts). `201 { image: ProductImageDto, productVersion }`. The client file name and declared type are ignored: the bytes decide (JPEG, PNG, WebP only; at most 20 MiB, 12 000 px a side, 12.5 million pixels on this path). Errors, as `{ "error": code }`: 401 `unauthenticated`, 403 `forbidden_origin`, 404 `not_found`, 400 `image_empty`, 413 `image_too_large`, 415 `image_unsupported_type` (SVG, GIF, HTML, animated WebP, wrong content type), 422 `image_dimensions_too_large` / `image_truncated` / `image_corrupt`, 409 `too_many_images` (24 per product), 503 `busy` (3 uploads are already in flight in this process, decided before the body is read; retry), 500 `internal_error`. After a successful upload refetch the images collection and use `productVersion` for the editor. |
+| `GET /api/images/<imageId>/<variant>` | `variant` is `original`, `thumb-320` or `web-1600`. Cookie-authenticated, workspace-scoped; unknown, malformed or other-workspace ids are the same `404 { error: 'not_found' }`. Headers: `Content-Type` from the stored type, `nosniff`, `Content-Disposition: inline`, `Cache-Control: private, max-age=0, must-revalidate`, a strict CSP, `ETag` = the file's sha256 (send `If-None-Match` for a 304). No range requests. The original keeps its EXIF (it is private to the signed-in owner); derivatives have none. |
+
+## Canonical write path
+
+The product editor (`ProductEditor`) saves with the `updateProduct` server function directly, with `expectedVersion` and the changed fields as `patch`, and handles `{ ok: false, code: 'version_conflict' }` itself (merge/copy-and-reapply). The collection `onUpdate` path (optimistic, rolls back by throwing `ProductConflictError`) exists for field-level apply in C05 (per-field apply of AI suggestions) and for inline edits in the table; do not use both for the same edit. Creating a product and uploading images are plain calls.
+
+## Deferred rows of `docs/product-design.md` section 6 (offline and stale)
+
+- "Disconnected browser: stale indicator; no offline operational writes": the data layer refuses nothing offline by itself (writes fail and roll back); the stale/reconnect indicator is UI work in the frontend phase of I05, and the global 401 handler is `createAppQueryClient`.
+- "Product edited after approval: approval invalidated; show changed fields": the server reports `editImpact` and the changed fields now; actual invalidation and the display of approved vs changed fields belong to M-series (listing revisions) and C05 (review UI).
+- "AI unavailable/invalid" and "Album partially uploaded": C03 to C05 (no AI or Telegram data exists yet). "Two sales for one unit", "Marketplace rejects", "API timeout after write", "Restored database": S02, M05, OPS01 and the recovery tasks.
+
+## Collections (`apps/web/src/collections.ts`)
+
+`createProductSession({ api, onUnauthenticated })` builds a QueryClient and memoised collections for ONE signed-in session: `list(params)` (the page the server returned for those params; total via `listTotals(queryClient, params)`), `detail(id)`, `images(id)`, `audit(id, page, pageSize)`, and `dispose()` and `size()` (the session keeps ONE list collection: asking for new list params cleans up the previous one; at most 5 detail, 5 images and 3 audit collections; call `dispose()` on sign-out and from `onUnauthenticated`; creates nothing at import time). `api` is the set of server functions above. Optimistic updates: `collection.update(...)` shows at once; the `onUpdate` handler calls the version-checked function and, on any failure (conflict, validation, network), throws so TanStack DB rolls the state back; on success it refetches and invalidates `['products']`. Images: `update(id, d => { d.isPrimary = true })` sets the primary image; one batch `update([...ids], drafts => drafts.forEach((d, i) => d.position = i))` reorders; `delete(id)` removes the row. `createAppQueryClient(onUnauthenticated)` reports a 401 (message `unauthenticated`) from any query or mutation once. Creating a product and uploading are plain calls (not collection inserts); refetch afterwards.
+
+## Not built here (and why)
+
+- Approving a revision and the invalidation of approvals: approval is bound to `listing_revisions`, which belong to a listing on a marketplace account (M-series). I05 gives the rule's inputs: `updateProduct` classifies every edit with the domain's `classifyEdit` and reports `editImpact`; nothing is approved or invalidated yet. `review_status` cannot be set from the UI yet (filtering by it works).
+- Stock adjustment UI/function (a `manual_adjustment` ledger movement), archive/unarchive, saved views (R23), retrying a failed derivation, S3 storage, range requests.
+- Workspace settings (default currency, SKU prefix, time zone): the workspace has no default currency until settings exist, so the create form must ask for one.
+
+## Frontend phase notes (gaps found while building the screens; no server behaviour changed)
+
+- Photo `alt` text is not in `ProductImageDto`. The gallery writes alt text from the product title and the photo position.
+- `ProductImageDto.state === 'derivatives_failed'` has no retry call. The UI says so and shows the original.
+- `listProducts` has no time-zone or currency conversion; the Products list shows each product in its own currency (one currency per product, so this is exact).
+- `getWorkspaceInfo.defaultCurrency` is `null` for every workspace until settings exist, so the Add product form requires a currency choice.
+- Audit actors of user changes carry `name: null` in the current data, so History shows "You" for the signed-in owner.
+- `updateProduct` `editImpact` is shown before save as a preview (`previewEditImpact` in `src/lib/product-form.ts`, the same domain classifier), so the owner sees material edits before they happen.

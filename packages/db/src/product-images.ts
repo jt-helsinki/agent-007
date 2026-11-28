@@ -1,0 +1,199 @@
+// Product image rows (task I05). The FILES are written by the caller (apps/web) BEFORE `addProductImage`, per docs/storage.md: a
+// crash between the two leaves an orphan file, never a row pointing at nothing. Order and primary image are material content
+// (`classifyEdit(['images'])`), so every function here bumps `products.version` once and records one audit event, all in the
+// caller-visible transaction. Removing an image deletes the ROW only; originals and derivatives stay on disk (never deleted
+// automatically; the explicit orphan cleanup of docs/storage.md handles them later). Locks: the product row first, always.
+import { and, asc, eq, sql } from 'drizzle-orm'
+import { classifyEdit } from '@marketplace/domain'
+import type { DbOrTx } from './client.ts'
+import { inTransaction } from './tx.ts'
+import { recordAudit, type AuditSource } from './audit.ts'
+import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
+import { pgErrorOf, ProductError } from './products.ts'
+import { productImages, products } from './schema/index.ts'
+
+export type ProductImageRow = typeof productImages.$inferSelect
+export const MAX_IMAGES_PER_PRODUCT = 24 // the largest channel limit (eBay); Etsy takes 10
+
+type Actor = { workspaceId: string; actorUserId: string; correlationId?: string; source?: AuditSource }
+
+export async function listProductImages(db: DbOrTx, workspaceId: string, productId: string): Promise<ProductImageRow[]> {
+  return db
+    .select()
+    .from(productImages)
+    .where(and(eq(productImages.workspaceId, workspaceId), eq(productImages.productId, productId)))
+    .orderBy(asc(productImages.position), asc(productImages.createdAt), asc(productImages.id))
+}
+
+/** One image by id AND workspace: the lookup of the serve route. Null for another workspace's row (same answer as unknown). */
+export async function getProductImage(db: DbOrTx, workspaceId: string, imageId: string): Promise<ProductImageRow | null> {
+  const [row] = await db.select().from(productImages).where(and(eq(productImages.id, imageId), eq(productImages.workspaceId, workspaceId)))
+  return row ?? null
+}
+
+async function lockProduct(tx: DbOrTx, workspaceId: string, productId: string) {
+  const [row] = await tx
+    .select({ id: products.id, version: products.version })
+    .from(products)
+    .where(and(eq(products.id, productId), eq(products.workspaceId, workspaceId)))
+    .for('update')
+  if (!row) throw new ProductError('not_found')
+  return row
+}
+
+/** Material edit: bumps the version once (image order and the primary image are part of the listing payload). */
+async function bumpVersion(tx: DbOrTx, workspaceId: string, productId: string): Promise<number> {
+  if (!classifyEdit(['images']).bumpsVersion) throw new Error('images must be a version-bumping field')
+  const [row] = await tx
+    .update(products)
+    .set({ version: sql`${products.version} + 1` })
+    .where(and(eq(products.id, productId), eq(products.workspaceId, workspaceId)))
+    .returning({ version: products.version })
+  return row!.version
+}
+
+export type AddImageInput = Actor & {
+  productId: string
+  /** The id chosen before the file was written: it is part of the storage keys. */
+  imageId: string
+  storageKey: string
+  sha256: string
+  mime: string
+  bytes: number
+  /**
+   * `pending` = original stored, derivatives not made yet (finish with `setImageDerivatives`); `uploaded` = derivatives made;
+   * `failed` = original stored, derivatives failed (the UI shows it).
+   */
+  uploadState: 'pending' | 'uploaded' | 'failed'
+  variants: readonly ImageVariant[]
+  maxImages?: number
+}
+
+/** Appends an image (last position; primary when the product has none), bumps the version, audits. */
+export async function addProductImage(db: DbOrTx, input: AddImageInput): Promise<{ image: ProductImageRow; productVersion: number }> {
+  return inTransaction(db, async (tx) => {
+    await lockProduct(tx, input.workspaceId, input.productId)
+    const existing = await tx
+      .select({ position: productImages.position, isPrimary: productImages.isPrimary })
+      .from(productImages)
+      .where(eq(productImages.productId, input.productId))
+    if (existing.length >= (input.maxImages ?? MAX_IMAGES_PER_PRODUCT)) throw new ProductError('too_many_images')
+    const position = existing.reduce((max, r) => Math.max(max, r.position + 1), 0)
+    const [image] = await tx
+      .insert(productImages)
+      .values({
+        id: input.imageId, workspaceId: input.workspaceId, productId: input.productId, storageKey: input.storageKey, sha256: input.sha256,
+        mime: input.mime, bytes: input.bytes, position, isPrimary: !existing.some((r) => r.isPrimary), uploadState: input.uploadState,
+        variants: [...input.variants],
+      })
+      .returning()
+    const productVersion = await bumpVersion(tx, input.workspaceId, input.productId)
+    await recordAudit(tx, {
+      workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.add',
+      targetType: 'product', targetId: input.productId,
+      change: { imageId: input.imageId, mime: input.mime, bytes: input.bytes, sha256: input.sha256, position, primary: image!.isPrimary, derivatives: input.uploadState === 'uploaded' ? 'ok' : input.uploadState === 'pending' ? 'pending' : 'failed', productVersion },
+    })
+    return { image: image!, productVersion }
+  })
+}
+
+/** Makes one image the primary one (two statements: the partial unique index allows only one primary at any moment). */
+export async function setPrimaryImage(db: DbOrTx, input: Actor & { productId: string; imageId: string }): Promise<{ images: ProductImageRow[]; productVersion: number }> {
+  return inTransaction(db, async (tx) => {
+    await lockProduct(tx, input.workspaceId, input.productId)
+    const images = await listProductImages(tx, input.workspaceId, input.productId)
+    const target = images.find((i) => i.id === input.imageId)
+    if (!target) throw new ProductError('not_found')
+    if (!target.isPrimary) {
+      const previous = images.find((i) => i.isPrimary)
+      await tx.update(productImages).set({ isPrimary: false }).where(and(eq(productImages.productId, input.productId), eq(productImages.isPrimary, true)))
+      await tx.update(productImages).set({ isPrimary: true }).where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId)))
+      const productVersion = await bumpVersion(tx, input.workspaceId, input.productId)
+      await recordAudit(tx, {
+        workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.set_primary',
+        targetType: 'product', targetId: input.productId, change: { imageId: input.imageId, previousPrimaryImageId: previous?.id ?? null, productVersion },
+      })
+    }
+    return { images: await listProductImages(tx, input.workspaceId, input.productId), productVersion: (await lockProduct(tx, input.workspaceId, input.productId)).version }
+  })
+}
+
+/**
+ * Sets the display order. `orderedImageIds` must be EXACTLY the product's current image ids (a stale view that would drop or
+ * invent an image is refused with `image_set_mismatch`). The primary image is unchanged.
+ */
+export async function reorderProductImages(db: DbOrTx, input: Actor & { productId: string; orderedImageIds: readonly string[] }): Promise<{ images: ProductImageRow[]; productVersion: number }> {
+  return inTransaction(db, async (tx) => {
+    await lockProduct(tx, input.workspaceId, input.productId)
+    const images = await listProductImages(tx, input.workspaceId, input.productId)
+    const wanted = input.orderedImageIds
+    const same = wanted.length === images.length && new Set(wanted).size === wanted.length && images.every((i) => wanted.includes(i.id))
+    if (!same) throw new ProductError('image_set_mismatch')
+    const unchanged = images.every((image, index) => image.id === wanted[index])
+    let productVersion = (await lockProduct(tx, input.workspaceId, input.productId)).version
+    if (!unchanged) {
+      for (const [position, id] of wanted.entries()) {
+        await tx.update(productImages).set({ position }).where(and(eq(productImages.id, id), eq(productImages.workspaceId, input.workspaceId)))
+      }
+      productVersion = await bumpVersion(tx, input.workspaceId, input.productId)
+      await recordAudit(tx, {
+        workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.reorder',
+        targetType: 'product', targetId: input.productId, change: { before: images.map((i) => i.id), after: [...wanted], productVersion },
+      })
+    }
+    return { images: await listProductImages(tx, input.workspaceId, input.productId), productVersion }
+  })
+}
+
+/**
+ * Deletes the image ROW (never the files). When it was the primary image the first remaining image becomes primary; positions are
+ * renumbered 0..n-1. A row still referenced elsewhere (a Telegram file points at it) is refused with `image_in_use`.
+ */
+export async function deleteProductImage(db: DbOrTx, input: Actor & { productId: string; imageId: string }): Promise<{ removed: ProductImageRow; images: ProductImageRow[]; productVersion: number }> {
+  return inTransaction(db, async (tx) => {
+    await lockProduct(tx, input.workspaceId, input.productId)
+    const images = await listProductImages(tx, input.workspaceId, input.productId)
+    const removed = images.find((i) => i.id === input.imageId)
+    if (!removed) throw new ProductError('not_found')
+    try {
+      await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.id, removed.id), eq(productImages.workspaceId, input.workspaceId))))
+    } catch (error) {
+      if (pgErrorOf(error).code === '23503') throw new ProductError('image_in_use')
+      throw error
+    }
+    const rest = images.filter((i) => i.id !== removed.id)
+    for (const [position, image] of rest.entries()) {
+      const primary = removed.isPrimary ? position === 0 : image.isPrimary
+      if (image.position !== position || image.isPrimary !== primary) {
+        await tx.update(productImages).set({ position, isPrimary: primary }).where(eq(productImages.id, image.id))
+      }
+    }
+    const productVersion = await bumpVersion(tx, input.workspaceId, input.productId)
+    await recordAudit(tx, {
+      workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.delete',
+      targetType: 'product', targetId: input.productId,
+      change: { imageId: removed.id, mime: removed.mime, bytes: removed.bytes, sha256: removed.sha256, wasPrimary: removed.isPrimary, filesKept: true, productVersion },
+    })
+    return { removed, images: await listProductImages(tx, input.workspaceId, input.productId), productVersion }
+  })
+}
+
+
+/**
+ * Records the outcome of derivation for an image (the web upload path when it derives after the insert, and the C03 worker): sets
+ * `variants` and `upload_state` (`uploaded` or `failed`). Derivatives are NOT content: no version bump and no audit event. Scoped by
+ * workspace (another workspace's id changes nothing and returns null). The immutable columns (storage key, hash, mime, size) stay
+ * protected by the `product_images_guard` trigger. `variants` is validated against the schema before it is written.
+ */
+export async function setImageDerivatives(
+  db: DbOrTx,
+  input: { workspaceId: string; imageId: string; variants: readonly ImageVariant[]; uploadState: 'uploaded' | 'failed' },
+): Promise<ProductImageRow | null> {
+  const variants = imageVariantsSchema.parse(input.variants)
+  const [row] = await db
+    .update(productImages)
+    .set({ variants, uploadState: input.uploadState })
+    .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId)))
+    .returning()
+  return row ?? null
+}

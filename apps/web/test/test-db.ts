@@ -4,5 +4,5 @@ import { schema } from '@marketplace/db'
 
 export function openTestDb() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL })
-  return { db: drizzle(pool, { schema }), close: () => pool.end() }
+  return { db: drizzle(pool, { schema }), pool, close: () => pool.end() }
 }

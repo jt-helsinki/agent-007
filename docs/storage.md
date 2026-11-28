@@ -12,7 +12,7 @@ Code: `packages/storage` (`@marketplace/storage`). It imports neither `@marketpl
 | Image header inspection (`inspectImage`: type by magic bytes, dimensions, pixel limit, truncation, SVG rejection) | built, tested |
 | Response header helper for the image route (`imageResponseHeaders`) | built, tested |
 | Derivative generation (`deriveImage`: thumbnail and web variant, EXIF/GPS stripping, orientation applied) | built, tested on fixtures; memory limit open (below) |
-| The authenticated image route, upload/finalise server functions, the cleanup job | NOT built (I05, C03; no worker task was added) |
+| The authenticated image route and the web upload route (`apps/web`: `POST /api/products/<id>/images`, `GET /api/images/<id>/<variant>`), web-side derivation (mutex of 1, 12.5 MP cap) | built in I05 (`docs/ui-data-contract.md`); the Telegram path, worker derivation and the cleanup job are C03 and later (no worker task was added) |
 | S3 adapter | not built, optional later |
 
 ## S3 adapter notes (not built)
@@ -86,13 +86,15 @@ Storage is never served directly: no static mount, no directory listing, Caddy h
 3. reads `storage_key`, `mime`, `bytes`, `sha256` from the ROW only, never a key or path from the request;
 4. streams `storage.get(key)` and sets the headers from `imageResponseHeaders(row)`: `Content-Type` from the stored mime, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` (no client file name is ever echoed), `Cache-Control: private`, a strict `Content-Security-Policy`, `ETag` from sha256. The helper returns null for any mime outside jpeg/png/webp (so SVG is never served); the route answers 404 then.
 
-The route was left to I05 because it needs the workspace-scoped data functions that do not exist yet.
+The route exists since I05 (`apps/web/src/routes/api.images.$id.$variant.ts`, logic in `src/server/images.core.ts`); it also requires the derivative key to lie under the image's own prefix.
+
+Web upload (I05): same limits as above except `maxPixels` is 12.5 million on the web path and `maxBytes` is 20 MiB (the web container has 768m; a 12.2 MP JPEG measured 342 MB peak, see AGENTS.md *Product data layer*); the upload route admits 3 uploads in flight and answers 503 `busy` before reading a body; the file is written before the row, and when derivation fails the original and row are kept with `upload_state = 'failed'`.
 
 ## Uploads and image processing rules (for I05 and C03)
 
 - Validate with `inspectImage(bytes, limits, declaredExt?)` before storing: type from magic bytes (JPEG, PNG, WebP only; SVG, GIF, HTML and animated WebP refused), complete file, `maxBytes` 25 MiB, 12000 px per side, 24 million pixels (`DEFAULT_IMAGE_LIMITS`, the same set `deriveImage` uses, so nothing is accepted on upload that cannot be processed). The stored `mime` and `ext` come from the detected type.
 - Accepted strictness: the JPEG EOI or PNG IEND marker must be the last bytes of the file (only zero padding after a JPEG EOI is tolerated). Files with trailing data (some cameras and editors append a second image or vendor data) are refused as `truncated`; re-saving the photo fixes it. Revisit if real uploads hit this.
-- Originals are stored unchanged (privately, EXIF kept). Derivatives must be re-encoded with metadata dropped (no EXIF, GPS or ICC; `deriveImage` does this); derivative keys use `derivativeKey` with the variant name (`thumb-320`, `web-1600`). Each derivative is one element of `product_images.variants` (jsonb array). Shape (the Zod schema comes with I05):
+- Originals are stored unchanged (privately, EXIF kept). Derivatives must be re-encoded with metadata dropped (no EXIF, GPS or ICC; `deriveImage` does this); derivative keys use `derivativeKey` with the variant name (`thumb-320`, `web-1600`). Each derivative is one element of `product_images.variants` (jsonb array). Shape (Zod schema `imageVariantsSchema` in `packages/db/src/image-variants.ts`, built in I05; an invalid stored value is treated as no variants):
 
   ```json
   { "variant": "thumb-320", "key": "derivatives/<ws>/<product>/<imageId>/thumb-320.jpg", "mime": "image/jpeg",
@@ -119,3 +121,11 @@ The `app_storage` volume must be in the Restic backup together with the database
 - Restore together: restore the database dump and the volume snapshot from the SAME backup run, never one without the other. Then: run the orphan listing (report only), `stat` every `storage_key` and derivative key from the rows (and `get(..., { verifySha256 })` for a sample or all) and fix or report missing files before turning the worker and any marketplace sync back on.
 
 Status: Restic skeleton only (`pnpm backup:version`); no backup of this volume has run and no restore has been verified. Nothing in this task is verified on Linux or Intel (H01).
+
+## Ownership of `variants` and `upload_state` (decision, I05 fix pass)
+
+`product_images.variants` and `upload_state` are written by exactly two parties: the web upload path (I05) and the derivative worker (C03). Both use `storeDerivatives` / `deriveAndStore` (`@marketplace/storage/derive`, storage is a parameter) to write the files and `setImageDerivatives` (`packages/db`, no version bump, no audit: derivatives are not content) to record them; an upload may insert the row as `pending` with no variants first. `packages/db` owns the value shape (`imageVariantsSchema`, validated on every write; an invalid stored value reads as no variants) because the domain package may not depend on Zod and storage must not import the database. `upload_state = 'failed'` means derivation failed (original kept).
+
+## Accepted risk: image cache headers
+
+Images are served with `Cache-Control: private, max-age=0, must-revalidate` (from `imageResponseHeaders`). `private` keeps shared caches out, but the browser may keep the bytes after sign-out on a shared machine. Accepted for a single-owner tool; revisit (`no-store`) if the app is ever used on shared devices.

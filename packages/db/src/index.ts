@@ -6,3 +6,20 @@ export * from './schema/index.ts'
 export { applyInventoryMovement, applyInventoryMovements, inventoryLedgerSum, transitionProductStatus, InventoryError } from './inventory.ts'
 export type { ApplyMovementInput, InventoryResult, MovementCommand, MovementRow, ProductStock } from './inventory.ts'
 export * from './jobs/index.ts'
+export { ensureWorkspaceForOwner, findWorkspaceForUser } from './workspace.ts'
+export type { WorkspaceInfo } from './workspace.ts'
+export { recordAudit, listAudit, redactChange, isSecretKey, REDACTED, AUDIT_MAX_PAGE_SIZE } from './audit.ts'
+export type { AuditEntry, AuditInput, AuditActor, AuditSource } from './audit.ts'
+export {
+  listProducts, listProductFacets, getProduct, createProduct, updateProduct, nextSku, escapeLike, ProductError, pgErrorOf,
+  PRODUCT_SORTS, PRODUCT_MAX_PAGE_SIZE, SEARCH_MAX_TOKENS, SKU_PREFIX, SKU_SEQUENCE_KEY, PATCH_FIELDS,
+} from './products.ts'
+export type { ProductRow, ProductListItem, ProductSort, ListProductsQuery, CreateProductInput, ProductPatch, PatchField, UpdateProductInput, UpdateProductResult, ProductErrorCode } from './products.ts'
+export {
+  listProductImages, getProductImage, addProductImage, setImageDerivatives, setPrimaryImage, reorderProductImages, deleteProductImage, MAX_IMAGES_PER_PRODUCT,
+} from './product-images.ts'
+export type { ProductImageRow, AddImageInput } from './product-images.ts'
+export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './image-variants.ts'
+export type { ImageVariant } from './image-variants.ts'
+export { inTransaction } from './tx.ts'
+export { ADVISORY_LOCKS } from './locks.ts'

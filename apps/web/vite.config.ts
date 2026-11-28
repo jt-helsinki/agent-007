@@ -14,6 +14,13 @@ export default defineConfig(({ mode }) => {
     server: { port: 3000 },
     resolve: { tsconfigPaths: true },
     // The react plugin goes after Start (TanStack Start requirement).
-    plugins: [tailwindcss(), tanstackStart(), nitro(), viteReact()],
+    plugins: [
+      tailwindcss(),
+      tanstackStart(),
+      // The codecs of @marketplace/storage/derive read their .wasm files from the installed packages at run time
+      // (createRequire + readFile), so the packages must exist next to the server bundle: the web image copies only .output.
+      nitro({ traceDeps: ['@jsquash/jpeg*', '@jsquash/png*', '@jsquash/webp*'] }),
+      viteReact(),
+    ],
   }
 })

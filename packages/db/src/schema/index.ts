@@ -7,4 +7,3 @@ export * from './catalog.ts'
 export * from './marketplace.ts'
 export * from './sales.ts'
 export * from './operations.ts'
-export * from './spike.ts' // spike_draft: dropped by task I05
