@@ -1,0 +1,35 @@
+# AGENTS.md — Marketplace Manager (repo: agent-007)
+
+Single-seller inventory, marketplace-listing, sales and reporting workspace for eBay and Etsy, with Telegram photo capture. Full scope is in the four specs under `docs/`.
+
+## Sources of truth
+
+`docs/requirements.md` is authoritative, then `docs/architecture.md`, `docs/product-design.md` and `docs/implementation-plan.md` (the four specs). Read all four and record any conflict before coding. Preserve all four and update them together when approved scope changes. Tasks, milestones and decisions are **GitHub Issues/Milestones** in this repo (`jt-helsinki/agent-007`), not markdown files; the workflow is in `.claude/workflows/WORKFLOW_POLICY.md`.
+
+## Current state
+
+The repository still holds the default Vite + React template (npm). Nothing from the specs is built or tested yet. The target layout and stack are in `docs/architecture.md` §2 and §4 and the first tasks are P0 in `docs/implementation-plan.md`. Library versions are pinned only after the F01 compatibility spike; do not assume any listed library works on Apple Silicon or the current Node until verified.
+
+## Target stack (from `docs/architecture.md`, not yet installed)
+
+TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Better Auth (or equivalent, verified in F01), Telegram bot, Sharp, Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
+
+Excluded: Appsmith, n8n, FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI agents.
+
+## Hard rules
+
+- No live marketplace write (publish, update, delist, purchase) without explicit owner authorisation. Use mock adapters and sandbox by default; production write gate stays off.
+- Never fabricate API support, test results or verification. Provider-dependent features must say mocked, sandbox-tested or live-tested.
+- AI only suggests text and attributes, one structured call per unchanged input. Pricing, stock, eligibility, publishing, reporting and recovery are deterministic code. The app must work with AI disabled.
+- Money is exact decimal or integer minor units with an ISO currency. Never floating point. No silent currency conversion.
+- Stock changes only through the inventory ledger with a reason and idempotency key; never a plain product PATCH. Stock is never negative; excess orders are kept as conflicts.
+- Secrets stay server-only and out of client payloads, logs and fixtures. Marketplace tokens are stored encrypted. Use placeholders for secrets and record blockers; do not stop unrelated work for missing credentials.
+- No destructive migration, production data access, deployment or credential change without approval (see the policy's gates).
+
+## Working rules
+
+- Work in thin vertical slices with executable tests; inspect files and group coherent work rather than speculative rewrites.
+- Task IDs are the plan's (F01, I01, C01, M01, S01, E01, RPT01, OPS01, H01…). Milestones are the plan's phases P0–P7. Wherever the policy says `T-XXX` or `M<n>`, read these.
+- The task inventory, status and evidence are GitHub Issues (label `task`) attached to GitHub Milestones (`P0`–`P7`); decisions are issues labelled `decision` (see `.claude/workflows/WORKFLOW_POLICY.md` for the exact labels and state machine). `gh issue list --label task --state open` and `gh issue list --label decision --state open` are the starting points each session; the Kanban board is https://github.com/users/jt-helsinki/projects/1. Evidence (commands run, results, commit hashes) goes in issue comments, not in a file.
+- Package manager is pnpm (installed). Until F02 lands, the template's npm scripts (`dev`, `build`, `lint`) are all that exist.
+- Check the kit with `bash scripts/check-agentic-kit.sh`.
