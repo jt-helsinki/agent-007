@@ -1,6 +1,7 @@
 // Test support shared by packages/db and apps/web. Imported only from tests, never from application code.
 import { Pool } from 'pg'
 import { ensureAppRole } from './app-role.ts'
+import { GRAPHILE_SCHEMA, installGraphileSchema } from './graphile.ts'
 import { runMigrations } from './migrations.ts'
 
 /** Tests never touch the development database: they run in a database named marketplace_test. */
@@ -75,8 +76,59 @@ export async function truncateAllPublicTables(pool: Pool): Promise<void> {
 }
 
 /**
+ * Empties Graphile Worker's job data (jobs, tasks, queues, known crontabs) but keeps its `migrations` bookkeeping, so a test run
+ * starts with no queued, locked or failed job from an earlier run (a leftover job would be picked up by the next worker test).
+ * Same test-database guard as above. `truncateAllPublicTables` deliberately stays public-only: the graphile schema is not ours.
+ */
+export async function truncateGraphileTables(pool: Pool): Promise<void> {
+  const current = (await pool.query('select current_database() as name')).rows[0].name as string
+  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
+    throw new Error(`Refusing to truncate the graphile schema in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  }
+  const { rows } = await pool.query<{ name: string }>(
+    `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname = $1 and tablename <> 'migrations' order by tablename`,
+    [GRAPHILE_SCHEMA],
+  )
+  if (rows.length > 0) await pool.query(`truncate table ${rows.map((r) => r.name).join(', ')} restart identity cascade`)
+}
+
+/**
+ * Idempotent cleanup of leftovers from an aborted test run: fixture tables and functions named zz_* (or `evil`) in public and
+ * graphile_worker, ANY table owned by the test app role (a widened-grant run can leave some), and the zz_* roles. Same test-database
+ * guard as above. (It never uses DROP OWNED BY: that would also revoke the role's grants.)
+ */
+export async function dropStrayTestObjects(pool: Pool): Promise<void> {
+  const current = (await pool.query('select current_database() as name')).rows[0].name as string
+  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
+    throw new Error(`Refusing to drop fixtures in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  }
+  const tables = await pool.query<{ name: string }>(
+    `select format('%I.%I', n.nspname, c.relname) as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where c.relkind = 'r' and n.nspname in ('public', $1)
+       and (c.relname like 'zz!_%' escape '!' or c.relname = 'evil' or c.relowner = (select oid from pg_roles where rolname = $2))`,
+    [GRAPHILE_SCHEMA, TEST_APP_ROLE],
+  )
+  for (const t of tables.rows) await pool.query(`drop table if exists ${t.name} cascade`)
+  const fns = await pool.query<{ sig: string }>(
+    `select p.oid::regprocedure::text as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname in ('public', $1) and (p.proname like 'zz!_%' escape '!' or p.proname = 'evil')`,
+    [GRAPHILE_SCHEMA],
+  )
+  for (const f of fns.rows) await pool.query(`drop function if exists ${f.sig} cascade`)
+  for (const role of ['zz_extra_role', 'zz_nopolicy']) {
+    const exists = await pool.query('select 1 from pg_roles where rolname = $1', [role])
+    if (exists.rowCount) {
+      await pool.query(`drop owned by ${role}`)
+      await pool.query(`drop role if exists ${role}`)
+    }
+  }
+}
+
+/**
  * A comparable description of everything the migrations create: columns (type, default, nullability), constraints, indexes,
  * triggers, enum labels and function bodies/settings. Two databases migrated from the same files have equal fingerprints.
+ * Covers the `public` schema only, DELIBERATELY: graphile_worker is installed and versioned by graphile-worker itself (its own
+ * migrations table), and the scratch database used for the comparison is migrated with the drizzle files alone.
  */
 export async function schemaFingerprint(pool: Pool): Promise<string[]> {
   const q = async (sql: string) => (await pool.query(sql)).rows.map((r) => String(r.line))
@@ -123,7 +175,8 @@ const PREPARE_LOCK_KEY = 7_403_002
 /**
  * Creates the test database if needed, applies the committed migrations, fails fast if marketplace_test drifted from them (a
  * database-level change such as a dropped constraint would otherwise persist, because migrations are applied only once),
- * (re)creates the test app role and empties every public table, so each run starts with no owner and no rows. Refuses anything
+ * installs the Graphile Worker schema, (re)creates the test app role and empties every public table and Graphile's job tables, so
+ * each run starts with no owner, no rows and no jobs. Refuses anything
  * that is not a local marketplace_test. Serialised by an advisory lock; one test run at a time is supported.
  */
 export async function prepareTestDatabase(ownerTestUrl: string | undefined): Promise<void> {
@@ -140,8 +193,11 @@ export async function prepareTestDatabase(ownerTestUrl: string | undefined): Pro
       if (drift.length > 0) {
         throw new DriftError(`${TEST_DATABASE_NAME} drifted: drop it and rerun.\n${drift.slice(0, 8).join('\n')}${drift.length > 8 ? `\n... ${drift.length - 8} more` : ''}`)
       }
+      await dropStrayTestObjects(pool)
+      await installGraphileSchema(pool) // owner connection: Graphile's migrations need DDL rights; lets db tests enqueue and run jobs
       await ensureAppRole(pool, TEST_APP_PASSWORD, TEST_APP_ROLE)
       await truncateAllPublicTables(pool)
+      await truncateGraphileTables(pool)
     } finally {
       await pool.end()
     }

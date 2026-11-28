@@ -17,7 +17,9 @@
   "dependencies": {
     "@marketplace/domain": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "pg": "8.23.1"
+    "graphile-worker": "0.18.0",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

@@ -73,6 +73,25 @@ out="$(app_psql 'create table app_role_ddl_probe (id int)')"; [[ "$out" == *"per
 out="$(app_psql 'truncate workspaces')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot TRUNCATE" || bad "app role can truncate ($out)"
 out="$(app_psql 'drop table workspaces')"; [[ "$out" == *"must be owner"* ]] && ok "app role cannot drop tables" || bad "app role can drop tables ($out)"
 [[ "$(psql "select rolsuper from pg_roles where rolname = 'marketplace_app'")" == f ]] && ok "app role is not a superuser" || bad "app role superuser"
+# Graphile Worker (task I04): the migrate service installed its schema as the owner; the app role works the queue but cannot change it.
+[[ "$(psql "select count(*) > 10 from graphile_worker.migrations")" == t ]] && ok "graphile_worker schema installed by migrate" || bad "graphile_worker schema missing"
+out="$(app_psql 'create table graphile_worker.app_role_ddl_probe (id int)')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot create tables in graphile_worker" || bad "app role can create in graphile_worker ($out)"
+out="$(app_psql 'truncate graphile_worker._private_jobs')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot TRUNCATE the job tables" || bad "app role can truncate jobs ($out)"
+out="$(app_psql 'drop table graphile_worker._private_jobs')"; [[ "$out" == *"must be owner"* ]] && ok "app role cannot drop the job tables" || bad "app role can drop job tables ($out)"
+[[ "$(psql "select count(*) > 0 from pg_stat_activity where application_name = 'worker' and usename = 'marketplace_app'")" == t ]] && ok "worker connections: application_name worker, as marketplace_app" || bad "worker application_name or role"
+"${BASE[@]}" exec -T worker sh -c 'test -f dist/index.js && ! test -e src && ! test -e node_modules/better-auth && ! test -e node_modules/@marketplace' && ok "worker image: bundle only, no TypeScript sources, no better-auth, no workspace packages" || bad "worker image layout"
+# End to end: enqueue as the APP role in one transaction (add_job + job_records, what web does), the worker runs it.
+psql "insert into workspaces (name) values ('smoke workspace')" >/dev/null 2>&1
+jid="$(app_psql "with w as (select id from workspaces limit 1), j as (select id from graphile_worker.add_job('system.ping', '{}'::json, max_attempts => 3, priority => 10)), r as (insert into job_records (workspace_id, job_type, queue_job_id, status, priority, max_attempts) select w.id, 'system.ping', j.id::text, 'queued', 10, 3 from w, j returning queue_job_id) select queue_job_id from r" | head -1)"
+[[ "$jid" =~ ^[0-9]+$ ]] && ok "app role enqueued a ping (add_job + ledger row in one statement)" || bad "enqueue as app role ($jid)"
+st=""; for _ in $(seq 1 30); do st="$(psql "select status from job_records where queue_job_id = '$jid'" 2>/dev/null)"; [[ "$st" == succeeded ]] && break; sleep 1; done
+[[ "$st" == succeeded ]] && ok "worker ran the ping job end to end (ledger: succeeded)" || bad "ping job status ($st)"
+[[ "$(psql "select count(*) from graphile_worker.jobs")" == 0 ]] && ok "finished job removed from the queue; the ledger keeps the history" || bad "queue not empty"
+hb=0; for _ in $(seq 1 50); do hb="$(psql "select count(*) from settings where key = 'worker.heartbeat'" 2>/dev/null)"; [[ "$hb" == 1 ]] && break; sleep 1; done
+[[ "$hb" == 1 ]] && ok "worker wrote its database heartbeat (settings worker.heartbeat)" || bad "database heartbeat ($hb)"
+"${BASE[@]}" logs worker 2>&1 | grep -qE 'postgres://|smoke-fake-app-password|smoke-fake-password' && bad "a credential appeared in the worker log" || ok "worker log has no connection string or password"
+psql "delete from job_records; delete from settings; delete from workspaces" >/dev/null 2>&1
+
 # Re-running migrate (a restart of the stack) must be idempotent, including the role step.
 "${BASE[@]}" run --rm migrate >"$T/migrate2.log" 2>&1 && ok "migrate re-run is idempotent" || { bad "migrate re-run"; tail -5 "$T/migrate2.log"; }
 grep -q smoke-fake-app-password "$T/migrate2.log" "$T/up.log" && bad "APP_DB_PASSWORD leaked into a log" || ok "APP_DB_PASSWORD not in migrate or compose logs"

@@ -115,8 +115,12 @@ services:
       target: worker
     restart: unless-stopped
     init: true
+    # Graceful stop waits for in-flight jobs up to WORKER_SHUTDOWN_TIMEOUT_MS (default 20 s); give Docker longer than that.
+    stop_grace_period: 30s
     mem_limit: 256m
     pids_limit: 256
+    # EXACTLY ONE replica (task I04): the process takes a database advisory lock and refuses to start beside another worker; its
+    # crash recovery assumes it is the only one. Never scale this service. No auth variables: the worker never imports auth code.
     environment:
       DATABASE_URL: *app-db-url
       HEARTBEAT_FILE: /tmp/worker-heartbeat

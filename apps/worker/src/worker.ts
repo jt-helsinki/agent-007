@@ -1,0 +1,209 @@
+import { closeSync, openSync, utimesSync } from 'node:fs'
+import { run, type Runner } from 'graphile-worker'
+import { createHash } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { Client, Pool } from 'pg'
+import { dbFromPool, describeError, enabledTaskNames, reconcileJobLedger, releaseOrphanedLocks, writeWorkerHeartbeat, type Db } from '@marketplace/db'
+import type { WorkerSettings } from './config.ts'
+import { makeGraphileLogger } from './logger.ts'
+import { handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
+import { buildTaskList } from './wrap.ts'
+
+/**
+ * The key of the session-level advisory lock held for the whole life of the process (exactly one worker may run). A stable bigint
+ * derived from a label and the database PASSWORD of this deployment, so another application or tenant on the same cluster cannot
+ * collide with it by accident or take it on purpose without knowing the password. Residual risk: anything connecting as the SAME
+ * role (web shares it) can still compute the key or take any advisory lock; see docs/worker.md.
+ */
+export function workerLockKey(databaseUrl: string): string {
+  let password = ''
+  try {
+    password = decodeURIComponent(new URL(databaseUrl).password)
+  } catch {
+    // an unparsable URL fails at connect time anyway
+  }
+  return createHash('sha256').update(`marketplace-worker-lock:v1:${password}`).digest().readBigInt64BE(0).toString()
+}
+
+export type StartOptions = {
+  settings: WorkerSettings
+  /** Version written to the database heartbeat. */
+  version: string
+  /** Tests substitute handlers; production uses the registry. */
+  handlers?: TaskHandlers
+  log?: (line: string) => void
+  /** Called once if the single-instance lock connection errors or ends: the lock is gone, so the caller must stop and exit 1. */
+  onLockLost?: () => void
+}
+
+export type RunningWorker = {
+  db: Db
+  pool: Pool
+  /** Graphile's worker ids are internal; this is the runner's promise: it rejects if the queue loop dies. */
+  done: Promise<void>
+  /** Graceful stop: no new jobs, waits for in-flight jobs up to `shutdownTimeoutMs`, then forces. `clean` is false if it had to force. */
+  stop(): Promise<{ clean: boolean }>
+}
+
+/**
+ * Starts the worker: bounded pool (application_name `worker`) -> single-instance lock -> release the locks of a crashed predecessor
+ * -> reconcile the ledger -> heartbeat -> Graphile Worker. Throws (and closes everything) if any step before the queue loop fails.
+ * The pool carries Graphile's LISTEN client, its job queries and the handlers' ledger and business queries.
+ */
+export async function startWorker(options: StartOptions): Promise<RunningWorker> {
+  const { settings, version } = options
+  const log = options.log ?? ((line: string) => console.log(line))
+  const secrets = secretsOf(settings.databaseUrl)
+  const describe = (error: unknown) => describeError(error, secrets)
+
+  const pool = new Pool({ connectionString: settings.databaseUrl, application_name: 'worker', max: settings.poolMax })
+  // An idle client can error (for example when Postgres restarts); without a handler that would crash the process.
+  pool.on('error', (error) => log(`worker: idle database client error: ${describe(error)}`))
+  // Graphile checks that every checked-out client has an error listener too.
+  pool.on('connect', (client) => client.on('error', (error) => log(`worker: database client error: ${describe(error)}`)))
+  const db = dbFromPool(pool)
+
+  let lock: Client | undefined
+  let closing = false
+  const lockKey = workerLockKey(settings.databaseUrl)
+  let timer: NodeJS.Timeout | undefined
+  let runner: Runner | undefined
+  const closeAll = async () => {
+    closing = true
+    if (timer) clearInterval(timer)
+    if (lock) {
+      await lock.query('select pg_advisory_unlock($1::bigint)', [lockKey]).catch(() => undefined)
+      await lock.end().catch(() => undefined)
+      lock = undefined
+    }
+    await Promise.race([pool.end().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000).unref())])
+  }
+
+  try {
+    await pool.query('select 1')
+    lock = await acquireSingleInstanceLock(settings, lockKey)
+    // The lock lives and dies with this connection. If it errors or ends (network drop, pg_terminate_backend, server restart) the
+    // lock is gone and a second worker could start: stop taking work and exit (index.ts), the restart policy brings a clean one.
+    const lost = (why: string) => (error?: unknown) => {
+      if (closing) return
+      closing = true
+      log(`worker: single-instance lock connection ${why}${error ? `: ${describe(error)}` : ''}; stopping`)
+      options.onLockLost?.()
+    }
+    lock.on('error', lost('error'))
+    lock.on('end', lost('ended'))
+    // Everything still locked in the queue belongs to a dead predecessor (we hold the lock): release it so those jobs run again now
+    // instead of after Graphile's hard-coded 4 hours.
+    const released = await releaseOrphanedLocks(db)
+    if (released.jobs > 0) log(`worker: released ${released.jobs} job lock(s) left by a crashed worker`)
+    const repaired = await reconcileJobLedger(db)
+    const changed = repaired.lost.length + repaired.failedFromQueue.length + repaired.requeued.length + repaired.adopted.length + repaired.untracked.length
+    if (changed > 0) {
+      log(
+        `worker: ledger reconciled: ${repaired.lost.length} lost, ${repaired.failedFromQueue.length} failed, ${repaired.requeued.length} requeued, ${repaired.adopted.length} adopted, ${repaired.untracked.length} untracked`,
+      )
+    }
+
+    const beat = (): void => {
+      touch(settings.heartbeatFile)
+      writeWorkerHeartbeat(db, version).catch((error) => log(`worker: database heartbeat failed: ${describe(error)}`))
+    }
+    beat()
+
+    // Task identifiers already in the queue that this worker does not register would wait forever (Graphile only fetches registered
+    // tasks): give each a fallback that fails it in one attempt, ledgered.
+    const enabled = enabledTaskNames()
+    const queued = await db.execute<{ task_identifier: string }>(sql`select distinct task_identifier from graphile_worker.jobs`)
+    const unknown = queued.rows.map((r) => r.task_identifier).filter((name) => !(enabled as string[]).includes(name))
+    runner = await run({
+      pgPool: pool,
+      taskList: buildTaskList(options.handlers ?? realHandlers, db, { enabled, unknown, secrets, log }),
+      concurrency: settings.concurrency,
+      pollInterval: settings.pollIntervalMs,
+      noHandleSignals: true, // index.ts owns SIGTERM/SIGINT
+      parsedCronItems: [], // no schedules yet (they arrive with later tasks); also stops Graphile looking for a crontab file
+      // Jobs are told to stop shortly before the shutdown bound ends; Graphile's default (5 s) would cut jobs short of it.
+      gracefulShutdownAbortTimeout: Math.max(500, settings.shutdownTimeoutMs - 2000),
+      logger: makeGraphileLogger(secrets, log),
+    })
+    log('worker: started, database reachable')
+    timer = setInterval(() => {
+      beat()
+      log('worker: heartbeat')
+    }, settings.heartbeatIntervalMs)
+  } catch (error) {
+    await runner?.kill().catch(() => undefined)
+    await closeAll()
+    throw error
+  }
+
+  const active = runner
+  let stopping: Promise<{ clean: boolean }> | undefined
+  return {
+    db,
+    pool,
+    done: active.promise,
+    stop: () => {
+      stopping ??= (async () => {
+        if (timer) clearInterval(timer)
+        let clean = true
+        const graceful = active.stop().then(() => true)
+        const bound = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), settings.shutdownTimeoutMs).unref())
+        if (!(await Promise.race([graceful, bound]))) {
+          clean = false
+          log('worker: in-flight jobs did not finish in time; forcing shutdown (they will be retried)')
+          await Promise.race([active.kill('shutdown bound exceeded').catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000).unref())])
+          // Graphile's forceful shutdown does not always release what it was running (verified: the job stayed locked). We hold the
+          // single-instance lock and are about to exit, so every remaining lock is ours: release it now (the attempt still counts)
+          // so a restart retries the job at once. The ledger row stays `running` until the next start's reconciliation requeues it.
+          await Promise.race([releaseOrphanedLocks(db).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000).unref())])
+        }
+        await closeAll()
+        return { clean }
+      })()
+      return stopping
+    },
+  }
+}
+
+/**
+ * Takes the process-wide advisory lock on a DEDICATED connection (a plain `pg.Client` with TCP keep-alive, not a pool member, so a
+ * pool recycling can never drop it). While it is held no other worker is alive (a dead process's session ends and releases it),
+ * which is what makes `releaseOrphanedLocks` safe. Retries for `lockWaitMs` (a killed predecessor's connection can linger), then throws.
+ */
+async function acquireSingleInstanceLock(settings: WorkerSettings, key: string): Promise<Client> {
+  const client = new Client({ connectionString: settings.databaseUrl, application_name: 'worker', keepAlive: true })
+  client.on('error', () => undefined) // replaced by the lost-lock handler once the lock is held; a connect-time error is thrown below
+  await client.connect()
+  const deadline = Date.now() + settings.lockWaitMs
+  for (;;) {
+    const { rows } = await client.query<{ ok: boolean }>('select pg_try_advisory_lock($1::bigint) as ok', [key])
+    if (rows[0]?.ok) return client
+    if (Date.now() >= deadline) {
+      await client.end().catch(() => undefined)
+      throw new Error('another worker instance is running (single-instance lock is held); run exactly one worker replica')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+}
+
+function touch(file: string): void {
+  const now = new Date()
+  try {
+    utimesSync(file, now, now)
+  } catch {
+    closeSync(openSync(file, 'w'))
+  }
+}
+
+/** Literal values to strip from anything printed: the whole connection string and its password. */
+export function secretsOf(databaseUrl: string): string[] {
+  const secrets = [databaseUrl]
+  try {
+    const password = decodeURIComponent(new URL(databaseUrl).password)
+    if (password) secrets.push(password)
+  } catch {
+    // an unparsable URL is still removed whole
+  }
+  return secrets
+}
