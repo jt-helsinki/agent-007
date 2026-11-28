@@ -481,4 +481,12 @@ if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    COMMANDS[sys.argv[1]](sys.argv[2:])
+    try:
+        COMMANDS[sys.argv[1]](sys.argv[2:])
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Downstream (e.g. `| head`) closed the pipe early; this is not a real failure.
+        # Redirect stdout to /dev/null before exit so Python doesn't print a shutdown
+        # warning while flushing the now-closed stream.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)
