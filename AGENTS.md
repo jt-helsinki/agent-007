@@ -14,7 +14,7 @@ Known spike shortcuts, each owned by a task (details in that task's issue): the 
 
 ## Target stack (from `docs/architecture.md`, not yet installed)
 
-TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Better Auth (or equivalent, verified in F01), Telegram bot, Sharp, Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
+TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Better Auth (or equivalent, verified in F01), Telegram bot, jSquash (WebAssembly image codecs; Sharp is excluded, LGPL binaries, decision #85), Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
 
 Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI agents.
 
@@ -59,6 +59,13 @@ Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI 
 - SOLD only when a committed sale leaves `on_hand = 0` (decision A19); units on hand but all reserved are unavailable, not sold.
 - Stock changes only through `applyInventoryMovement` / `applyInventoryMovements` (`packages/db/src/inventory.ts`: row lock, idempotency key, immutable ledger row, same transaction). Multi-product transactions lock in ascending product id order (use `applyInventoryMovements`); on a deadlock (`40P01`) retry the OUTERMOST transaction. A conflict with nothing allocated writes no ledger row, so callers (S02) must check `order_conflicts` by order line before calling again.
 - Migration `0007` adds the stock guard trigger: a plain UPDATE of `products.on_hand`/`reserved` is refused unless `app.stock_write = 'on'`. It is an ACCIDENT guard, not a security boundary (any session can set the flag); never write stock directly.
+
+## Storage (task I03)
+
+- `packages/storage` (`@marketplace/storage`): a small `Storage` interface and a private filesystem adapter rooted at `STORAGE_ROOT` (`/data/storage` in Docker, the `app_storage` volume mounted on web AND worker, read-write, owned by `node`). It imports neither `@marketplace/db` nor `better-auth`. Full detail: `docs/storage.md`.
+- Keys are immutable and unguessable (`originals/<ws>/<product>/<randomUUID>.<ext>`, `derivatives/<ws>/<product>/<imageId>/<variant>.<ext>`), strictly validated, symlinks refused. `put` writes to `tmp/` on the same filesystem, fsyncs, hashes while streaming, enforces a size cap and links into place without ever overwriting. Never log file contents or full paths.
+- Files are never served directly: only an authenticated route that looks up `product_images` by id and workspace and streams the stored key, with headers from `imageResponseHeaders` (route comes with I05). Originals are never deleted automatically; the tmp sweep and orphan deletion are explicit calls, and `deleteOrphans` requires `olderThanMs` (an upload writes its file before its row). `list()` returns `{key, bytes, mtimeMs}`. Duplicate images are allowed (no unique on `product_id, sha256`). Leaf files open with `O_NOFOLLOW`; a directory-swap race needs code execution in a container sharing the volume (accepted, `docs/storage.md`). The volume must support hard links (`assertHardLinkSupport`).
+- `inspectImage` validates type by magic bytes, size and pixel limits; `deriveImage` (import from `@marketplace/storage/derive`, never the package root, which stays free of WebAssembly and globals; pure, buffer in, variants out, each with a `recipe`; write results with `putIfAbsentVerified`) makes `thumb-320` and `web-1600` with jSquash (WebAssembly, Apache-2.0; Sharp is out because its libvips binaries are LGPL, decision #85), re-encoding so EXIF/GPS/ICC are dropped after applying JPEG orientation. Memory is about 96 MB plus 16 to 19 bytes per input pixel, which does not fit the worker's 256m for 12 MP photos: raise the limit before C03 (`docs/storage.md`).
 
 ## Docker stack (task F03)
 

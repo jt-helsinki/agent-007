@@ -128,8 +128,20 @@ docker = open(f"{root}/infrastructure/docker/web.Dockerfile").read()
 migrate_stage = docker.split("AS migrate", 1)[1].split("\nFROM ", 1)[0] if "AS migrate" in docker else ""
 chk("--ensure-app-role" in migrate_stage, "Dockerfile: the migrate target must run `--ensure-app-role`")
 install_at = docker.find("pnpm install --frozen-lockfile")
-for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json", "packages/domain/package.json"):
+for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json", "packages/domain/package.json", "packages/storage/package.json"):
     chk(0 <= docker.find(f"COPY {pkg} ") < install_at, f"Dockerfile: COPY {pkg} must precede pnpm install")
+
+# Storage (task I03): web and worker share the one app_storage volume at /data/storage; nothing else mounts it. The root
+# filesystem stays read-only, so the volume is the only writable place besides /tmp.
+worker_stage = docker.split("AS worker\n", 1)[1].split("\nFROM ", 1)[0] if "AS worker\n" in docker else ""
+chk("/data/storage" in worker_stage and "chown node:node /data/storage" in worker_stage, "Dockerfile: worker target must create /data/storage owned by node")
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
+    for s, v in cfg["services"].items():
+        mounts = [(m.get("source"), m.get("target")) for m in v.get("volumes", []) or []]
+        has = ("app_storage", "/data/storage") in mounts
+        chk(has == (s in ("web", "worker")), f"{name}: app_storage mount {'present on' if has else 'missing from'} {s}")
+        if s in ("web", "worker"): chk(v["environment"].get("STORAGE_ROOT") == "/data/storage", f"{name}: {s} STORAGE_ROOT")
+        chk(not any(m.get("source") == "app_storage" and m.get("read_only") for m in v.get("volumes", []) or []), f"{name}: {s} mounts app_storage read-only")
 
 # Healthchecks: every long-running service has one in compose or in its Dockerfile target.
 web_stage = docker.split("AS web", 1)[1] if "AS web" in docker else ""

@@ -35,7 +35,7 @@ FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app and AI agents 
 | Data | PostgreSQL, Drizzle, SQL migrations |
 | Jobs | Graphile Worker; job ledger owned by application |
 | Telegram | Telegraf or official Bot API client, adapter boundary |
-| Images | Sharp; private originals, processed variants, thumbnails |
+| Images | jSquash (WebAssembly codecs, Apache-2.0; not Sharp, whose libvips binaries are LGPL, decision #85); private originals, processed variants, thumbnails |
 | Reports | SQL views/queries, Recharts, CSV writer, ExcelJS; PDF print template / Playwright if compatible |
 | Deployment | Docker Compose, Caddy, Restic, pg_dump/pg_restore |
 | Testing | Vitest, PostgreSQL integration tests, Playwright, adapter contract tests |
@@ -80,7 +80,8 @@ marketplace-manager/
   apps/worker/              # task registry, schedules, Telegram polling
   packages/domain/          # pure rules, state machine, money, contracts
   packages/db/              # Drizzle schema, repositories, migrations, SQL
-  packages/integrations/    # marketplace, messaging, AI and storage adapters
+  packages/integrations/    # marketplace, messaging and AI adapters
+  packages/storage/         # file storage interface, filesystem adapter, image checks (storage adapters live here, not in integrations)
   packages/reporting/       # metric definitions and exports
   packages/ui/              # Untitled UI components, tokens, shared patterns
   packages/config/          # validated environment and settings
