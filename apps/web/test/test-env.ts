@@ -1,7 +1,9 @@
 import { loadEnv } from 'vite'
 
-/** Tests never touch the development database: they run in a database named marketplace_test. */
-export const TEST_DATABASE_NAME = 'marketplace_test'
+import { TEST_DATABASE_NAME } from '@marketplace/db/testing'
+
+// Tests never touch the development database: they run in a database named marketplace_test (the guard lives in
+// packages/db/src/testing.ts and refuses anything else).
 
 export function testEnv(mode = 'test'): Record<string, string> {
   // Fixed, obviously fake auth settings: tests never depend on (or read) the real secret in apps/web/.env.

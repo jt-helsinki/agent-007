@@ -15,6 +15,7 @@ PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print
 T="$(mktemp -d)"
 cat > "$T/env" <<E
 POSTGRES_PASSWORD=smoke-fake-password
+APP_DB_PASSWORD=smoke-fake-app-password-0123456789
 BETTER_AUTH_SECRET=smoke-fake-secret-0123456789abcdef0123456789
 BETTER_AUTH_URL=http://127.0.0.1:$PORT
 PROXY_PORT=$PORT
@@ -59,11 +60,27 @@ for s in web worker proxy postgres; do [[ "$(status $s)" == healthy ]] && ok "$s
 if [[ "${SMOKE_NO_BUILD:-}" == "1" ]]; then echo "skip web storage writable (needs an image built from the current Dockerfile)"
 else "${BASE[@]}" exec -T web sh -c 'touch /data/storage/x && rm /data/storage/x' && ok "web storage writable" || bad "web storage writable"; fi
 
+psql() { "${BASE[@]}" exec -T postgres psql -U marketplace -d marketplace_dev -tA -c "$1"; }
+# Least-privilege database role (task I01): web and worker connect as marketplace_app, the owner is used only by migrate.
+for s in web worker; do
+  u="$("${BASE[@]}" exec -T "$s" node -e "console.log(new URL(process.env.DATABASE_URL).username)" 2>/dev/null)"
+  [[ "$u" == marketplace_app ]] && ok "$s connects as marketplace_app" || bad "$s database user ($u)"
+done
+[[ "$(psql "select count(*) > 0 from pg_stat_activity where usename = 'marketplace_app'" 2>/dev/null)" == t ]] && ok "marketplace_app has live connections (web/health used it)" || bad "no marketplace_app connection"
+app_psql() { "${BASE[@]}" exec -T -e PGPASSWORD=smoke-fake-app-password-0123456789 postgres psql -h 127.0.0.1 -U marketplace_app -d marketplace_dev -tA -c "$1" 2>&1; }
+[[ "$(app_psql 'select count(*) from workspaces')" == 0 ]] && ok "app role can read the migrated schema" || bad "app role read"
+out="$(app_psql 'create table app_role_ddl_probe (id int)')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot create tables" || bad "app role can create tables ($out)"
+out="$(app_psql 'truncate workspaces')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot TRUNCATE" || bad "app role can truncate ($out)"
+out="$(app_psql 'drop table workspaces')"; [[ "$out" == *"must be owner"* ]] && ok "app role cannot drop tables" || bad "app role can drop tables ($out)"
+[[ "$(psql "select rolsuper from pg_roles where rolname = 'marketplace_app'")" == f ]] && ok "app role is not a superuser" || bad "app role superuser"
+# Re-running migrate (a restart of the stack) must be idempotent, including the role step.
+"${BASE[@]}" run --rm migrate >"$T/migrate2.log" 2>&1 && ok "migrate re-run is idempotent" || { bad "migrate re-run"; tail -5 "$T/migrate2.log"; }
+grep -q smoke-fake-app-password "$T/migrate2.log" "$T/up.log" && bad "APP_DB_PASSWORD leaked into a log" || ok "APP_DB_PASSWORD not in migrate or compose logs"
+
 # Postgres is not reachable from the host without the dev override: it must have no published port.
 # (`compose port` prints ":0" for an unpublished port, so ask Docker for the container's real port bindings.)
 [[ "$(docker inspect -f '{{json .NetworkSettings.Ports}}' "$("${BASE[@]}" ps -q postgres)")" == '{"5432/tcp":null}' ]] && ok "postgres has no published port in base" || bad "postgres published"
 
-psql() { "${BASE[@]}" exec -T postgres psql -U marketplace -d marketplace_dev -tA -c "$1"; }
 psql 'create table smoke_persist(v text); insert into smoke_persist values ($$kept$$)' >/dev/null 2>&1 && ok "row written" || bad "row write"
 "${BASE[@]}" down >/dev/null 2>&1; "${BASE[@]}" up -d --wait >"$T/up2.log" 2>&1 || bad "second up"
 [[ "$(psql 'select v from smoke_persist' 2>/dev/null)" == kept ]] && ok "data persisted across down/up" || bad "persistence"

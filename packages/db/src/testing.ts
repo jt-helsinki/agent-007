@@ -1,0 +1,156 @@
+// Test support shared by packages/db and apps/web. Imported only from tests, never from application code.
+import { Pool } from 'pg'
+import { ensureAppRole } from './app-role.ts'
+import { runMigrations } from './migrations.ts'
+
+/** Tests never touch the development database: they run in a database named marketplace_test. */
+export const TEST_DATABASE_NAME = 'marketplace_test'
+/** Scratch database for the "migrations apply from an empty database" test. */
+export const TEST_EMPTY_DATABASE_NAME = 'marketplace_test_empty'
+/**
+ * The app role used by tests. Roles are cluster-wide, so tests use their own name and a FAKE password: they must never
+ * touch the real `marketplace_app` role (and its password) that the Docker dev stack uses on the same cluster.
+ */
+export const TEST_APP_ROLE = 'marketplace_app_test'
+export const TEST_APP_PASSWORD = 'test-only-app-role-password-0123456789'
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+
+/** Safety guard: setup truncates every table, so it only ever runs against a local database named for tests. */
+export function assertTestDatabaseUrl(url: string, expectedName: string = TEST_DATABASE_NAME): URL {
+  const target = new URL(url)
+  if (!LOCAL_HOSTS.has(target.hostname) || target.pathname !== `/${expectedName}`) {
+    throw new Error(`Refusing to run tests against ${target.hostname}${target.pathname}: expected a local ${expectedName} database.`)
+  }
+  return target
+}
+
+export function databaseUrlFor(ownerUrl: string, database: string, role?: { name: string; password: string }): string {
+  const url = new URL(ownerUrl)
+  url.pathname = `/${database}`
+  if (role) {
+    url.username = role.name
+    url.password = role.password
+  }
+  return url.toString()
+}
+
+export const testAppRoleUrl = (ownerTestUrl: string) =>
+  databaseUrlFor(ownerTestUrl, TEST_DATABASE_NAME, { name: TEST_APP_ROLE, password: TEST_APP_PASSWORD })
+
+async function withAdminPool<T>(ownerUrl: string, fn: (pool: Pool) => Promise<T>): Promise<T> {
+  const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, 'postgres') })
+  try {
+    return await fn(pool)
+  } finally {
+    await pool.end()
+  }
+}
+
+export async function createDatabaseIfMissing(ownerUrl: string, name: string): Promise<void> {
+  await withAdminPool(ownerUrl, async (admin) => {
+    const found = await admin.query('select 1 from pg_database where datname = $1', [name])
+    if (found.rowCount === 0) await admin.query(`create database "${name}"`)
+  })
+}
+
+export async function dropDatabase(ownerUrl: string, name: string): Promise<void> {
+  if (name !== TEST_EMPTY_DATABASE_NAME) throw new Error(`Refusing to drop ${name}: only ${TEST_EMPTY_DATABASE_NAME} may be dropped.`)
+  await withAdminPool(ownerUrl, (admin) => admin.query(`drop database if exists "${name}" with (force)`))
+}
+
+/**
+ * Empties EVERY table in the public schema in one statement. Migration bookkeeping lives in the `drizzle` schema, so it stays.
+ * Guarded on its own (not only by the URL check in setup): it refuses to run on any database that is not a test database.
+ */
+export async function truncateAllPublicTables(pool: Pool): Promise<void> {
+  const current = (await pool.query('select current_database() as name')).rows[0].name as string
+  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
+    throw new Error(`Refusing to truncate every table in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  }
+  const { rows } = await pool.query<{ name: string }>(
+    `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname = 'public' order by tablename`,
+  )
+  if (rows.length > 0) await pool.query(`truncate table ${rows.map((r) => r.name).join(', ')} restart identity cascade`)
+}
+
+/**
+ * A comparable description of everything the migrations create: columns (type, default, nullability), constraints, indexes,
+ * triggers, enum labels and function bodies/settings. Two databases migrated from the same files have equal fingerprints.
+ */
+export async function schemaFingerprint(pool: Pool): Promise<string[]> {
+  const q = async (sql: string) => (await pool.query(sql)).rows.map((r) => String(r.line))
+  const lines = [
+    ...(await q(`select 'column ' || table_name || '.' || column_name || ' ' || udt_name || ' default=' || coalesce(column_default, '-') || ' null=' || is_nullable as line
+      from information_schema.columns where table_schema = 'public'`)),
+    ...(await q(`select 'constraint ' || conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) as line
+      from pg_constraint where connamespace = 'public'::regnamespace`)),
+    ...(await q(`select 'index ' || indexdef as line from pg_indexes where schemaname = 'public'`)),
+    ...(await q(`select 'trigger ' || pg_get_triggerdef(t.oid) as line from pg_trigger t
+      join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relnamespace = 'public'::regnamespace`)),
+    ...(await q(`select 'enum ' || t.typname || ' ' || e.enumlabel as line from pg_enum e join pg_type t on t.oid = e.enumtypid
+      where t.typnamespace = 'public'::regnamespace`)),
+    ...(await q(`select 'function ' || proname || ' ' || md5(prosrc) || ' ' || coalesce(proconfig::text, '-') as line
+      from pg_proc where pronamespace = 'public'::regnamespace`)),
+  ]
+  return lines.sort()
+}
+
+/** Lines present in only one of the two fingerprints (prefixed - for expected-only, + for actual-only). */
+export function diffFingerprints(expected: string[], actual: string[]): string[] {
+  const e = new Set(expected)
+  const a = new Set(actual)
+  return [...expected.filter((l) => !a.has(l)).map((l) => `- ${l}`), ...actual.filter((l) => !e.has(l)).map((l) => `+ ${l}`)]
+}
+
+/** Migrates a fresh scratch database and compares it with `pool`'s database. Returns the differences (empty when equal). */
+export async function driftAgainstFreshMigration(ownerUrl: string, pool: Pool): Promise<string[]> {
+  await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
+  await createDatabaseIfMissing(ownerUrl, TEST_EMPTY_DATABASE_NAME)
+  const scratch = new Pool({ connectionString: databaseUrlFor(ownerUrl, TEST_EMPTY_DATABASE_NAME) })
+  try {
+    await runMigrations(scratch)
+    return diffFingerprints(await schemaFingerprint(scratch), await schemaFingerprint(pool))
+  } finally {
+    await scratch.end()
+    await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
+  }
+}
+
+/** Fixed advisory lock key: one test run at a time is supported; this only makes the check-then-create steps safe. */
+const PREPARE_LOCK_KEY = 7_403_002
+
+/**
+ * Creates the test database if needed, applies the committed migrations, fails fast if marketplace_test drifted from them (a
+ * database-level change such as a dropped constraint would otherwise persist, because migrations are applied only once),
+ * (re)creates the test app role and empties every public table, so each run starts with no owner and no rows. Refuses anything
+ * that is not a local marketplace_test. Serialised by an advisory lock; one test run at a time is supported.
+ */
+export async function prepareTestDatabase(ownerTestUrl: string | undefined): Promise<void> {
+  if (!ownerTestUrl) throw new Error('DATABASE_URL is not set. Copy apps/web/.env.example to apps/web/.env.')
+  assertTestDatabaseUrl(ownerTestUrl)
+  const adminPool = new Pool({ connectionString: databaseUrlFor(ownerTestUrl, 'postgres'), max: 1 })
+  try {
+    await adminPool.query('select pg_advisory_lock($1)', [PREPARE_LOCK_KEY])
+    await createDatabaseIfMissing(ownerTestUrl, TEST_DATABASE_NAME)
+    const pool = new Pool({ connectionString: ownerTestUrl })
+    try {
+      await runMigrations(pool)
+      const drift = await driftAgainstFreshMigration(ownerTestUrl, pool)
+      if (drift.length > 0) {
+        throw new DriftError(`${TEST_DATABASE_NAME} drifted: drop it and rerun.\n${drift.slice(0, 8).join('\n')}${drift.length > 8 ? `\n... ${drift.length - 8} more` : ''}`)
+      }
+      await ensureAppRole(pool, TEST_APP_PASSWORD, TEST_APP_ROLE)
+      await truncateAllPublicTables(pool)
+    } finally {
+      await pool.end()
+    }
+  } catch (error) {
+    if (error instanceof DriftError) throw error
+    throw new Error(`Cannot prepare the test database. Run \`pnpm db:up\` from the repo root. ${String(error)}`)
+  } finally {
+    await adminPool.end() // closing the session releases the advisory lock
+  }
+}
+
+class DriftError extends Error {}

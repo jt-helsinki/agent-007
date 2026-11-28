@@ -9,12 +9,11 @@
     "start": "node --env-file-if-exists=.env .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:smoke": "vite build && vitest run -c vitest.smoke.config.ts",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs migrate"
+    "test:smoke": "vite build && vitest run -c vitest.smoke.config.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.28",
+    "@marketplace/db": "workspace:*",
     "@tanstack/db": "1.0.0-rc.1.6",
     "@tanstack/query-core": "5.108.4",
     "@tanstack/query-db-collection": "1.5.3",
@@ -42,7 +41,6 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "auth": "1.7.28",
-    "drizzle-kit": "0.31.11",
     "seroval": "1.8.2",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",

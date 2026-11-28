@@ -12,7 +12,13 @@
 
 name: marketplace-manager
 
+# Two database identities (task I01, F03 review M1). The OWNER (`marketplace`, POSTGRES_PASSWORD) owns the schema and is used
+# ONLY by postgres itself and the one-shot migrate service. web and worker connect as the least-privilege role
+# `marketplace_app` (DML only: no DDL, no TRUNCATE, not a superuser), whose password APP_DB_PASSWORD is applied by migrate.
+# `pnpm stack:init` generates APP_DB_PASSWORD (URL-safe: it is embedded in the URL). It is only `:-` here so `stack:down`
+# works on an older stack.env; migrate refuses to run without it, so the stack cannot start without it.
 x-db-url: &db-url postgres://marketplace:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack env file}@postgres:5432/${POSTGRES_DB:-marketplace_dev}
+x-app-db-url: &app-db-url postgres://marketplace_app:${APP_DB_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-marketplace_dev}
 
 # Log rotation for every service (default json-file driver has no size limit).
 x-logging: &logging
@@ -66,6 +72,7 @@ services:
     pids_limit: 256
     environment:
       DATABASE_URL: *db-url
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
     networks: [internal]
     depends_on:
       postgres:
@@ -82,7 +89,7 @@ services:
     mem_limit: 512m
     pids_limit: 512
     environment:
-      DATABASE_URL: *db-url
+      DATABASE_URL: *app-db-url
       # Auth (task F04, decision #74): web only, never the worker. An empty secret makes the app refuse to start
       # (src/config.ts fails fast); compose.prod.yaml also refuses to render without one. BETTER_AUTH_URL is the ONE
       # origin the browser uses (trusted origin and cookie scheme follow it): open http://127.0.0.1:8088, not localhost.
@@ -111,7 +118,7 @@ services:
     mem_limit: 256m
     pids_limit: 256
     environment:
-      DATABASE_URL: *db-url
+      DATABASE_URL: *app-db-url
       HEARTBEAT_FILE: /tmp/worker-heartbeat
     networks: [internal]
     depends_on:

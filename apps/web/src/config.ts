@@ -1,14 +1,5 @@
 import { isIP } from 'node:net'
 
-/** Fails fast when required configuration is missing (implementation plan §3). */
-export function databaseUrl(): string {
-  const url = process.env.DATABASE_URL
-  if (!url) {
-    throw new Error('DATABASE_URL is not set. Copy apps/web/.env.example to apps/web/.env and run `pnpm db:up`.')
-  }
-  return url
-}
-
 /** Better Auth only warns about a missing or weak secret outside production, so the app enforces it everywhere. */
 export function authSecret(): string {
   // Better Auth prefers BETTER_AUTH_SECRETS (plural, key rotation) over options.secret. Refuse it so the checked secret is the one used.

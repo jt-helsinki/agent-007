@@ -4,13 +4,20 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 EX="$T/example"
-printf 'POSTGRES_PASSWORD=dev_only_password\nBETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://127.0.0.1:8088\n' > "$EX"
+printf 'POSTGRES_PASSWORD=dev_only_password\nAPP_DB_PASSWORD=\nBETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://127.0.0.1:8088\n' > "$EX"
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails+1)); }
 mode() { stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"; }
 run() { STACK_ENV_FILE="$F" STACK_ENV_EXAMPLE="$EX" STACK_INIT_SKIP_GIT_CHECK=1 bash "$ROOT/scripts/stack-init.sh" >"$T/out" 2>&1; }
 secret_of() { grep -E '^BETTER_AUTH_SECRET=' "$1" | head -1 | cut -d= -f2-; }
+app_of() { grep -E '^APP_DB_PASSWORD=' "$1" | head -1 | cut -d= -f2-; }
+# APP_DB_PASSWORD must be generated: URL-safe (it is embedded in DATABASE_URL), long, not the auth secret, never printed.
+check_app_generated() { # name
+  a="$(app_of "$F")"
+  if [[ "$a" =~ ^[A-Za-z0-9._~-]{16,}$ && "$a" != "$(secret_of "$F")" && $(grep -c '^APP_DB_PASSWORD=' "$F") -eq 1 ]] \
+     && ! grep -qF "$a" "$T/out" && [[ "$(mode "$F")" == "600" ]]; then ok "$1"; else bad "$1"; fi
+}
 leaked() { s="$(secret_of "$F")"; [[ -n "$s" ]] && grep -qF "$s" "$T/out"; }
 check_generated() { # name
   s="$(secret_of "$F")"
@@ -18,11 +25,21 @@ check_generated() { # name
 }
 
 F="$T/none.env"; run; check_generated "no file: created, secret generated, mode 600, not printed"
+check_app_generated "no file: APP_DB_PASSWORD generated, URL-safe, distinct, not printed"
 before="$(cat "$F")"; run; [[ "$(cat "$F")" == "$before" ]] && ok "idempotent: second run byte-identical" || bad "idempotent second run"
 
 F="$T/real.env"; printf 'POSTGRES_PASSWORD=x\nBETTER_AUTH_SECRET=real-existing-secret-value\nBETTER_AUTH_URL=u\n' > "$F"; chmod 644 "$F"; run
 [[ "$(secret_of "$F")" == "real-existing-secret-value" && "$(mode "$F")" == "600" ]] && ok "existing secret unchanged, mode fixed to 600" || bad "existing secret"
 
+F="$T/appkeep.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=existing-app-password-value\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\n' > "$F"; run
+[[ "$(app_of "$F")" == "existing-app-password-value" ]] && ok "existing APP_DB_PASSWORD unchanged" || bad "existing APP_DB_PASSWORD"
+F="$T/appempty.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\n' > "$F"; run; check_app_generated "empty APP_DB_PASSWORD replaced"
+F="$T/appquoted.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=""\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\n' > "$F"; run; check_app_generated "quoted-empty APP_DB_PASSWORD replaced"
+F="$T/appstale.env"; printf 'POSTGRES_PASSWORD=x\nBETTER_AUTH_SECRET=real-existing-secret-value\nBETTER_AUTH_URL=u\n' > "$F"; run
+check_app_generated "stack.env from before I01 (no APP_DB_PASSWORD): key added and generated"
+[[ "$(secret_of "$F")" == "real-existing-secret-value" ]] && ok "... and the existing auth secret is untouched" || bad "auth secret changed"
+before="$(cat "$F")"; run; [[ "$(cat "$F")" == "$before" ]] && ok "idempotent: APP_DB_PASSWORD kept on re-run" || bad "idempotent app password"
+F="$T/appcrlf.env"; printf 'POSTGRES_PASSWORD=x\r\nAPP_DB_PASSWORD=\r\nBETTER_AUTH_SECRET=\r\nBETTER_AUTH_URL=u\r\n' > "$F"; run; check_app_generated "CRLF file: APP_DB_PASSWORD generated"
 F="$T/empty.env"; printf 'POSTGRES_PASSWORD=x\nBETTER_AUTH_SECRET=\nBETTER_AUTH_URL=u\n' > "$F"; run; check_generated "empty secret replaced"
 F="$T/quoted.env"; printf 'POSTGRES_PASSWORD=x\nBETTER_AUTH_SECRET=""\nBETTER_AUTH_URL=u\n' > "$F"; run; check_generated "quoted-empty secret replaced"
 F="$T/nonl.env"; printf 'POSTGRES_PASSWORD=x\nBETTER_AUTH_URL=u' > "$F"; run; check_generated "no trailing newline: key appended on its own line"

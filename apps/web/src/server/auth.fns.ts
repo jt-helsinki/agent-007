@@ -3,7 +3,7 @@ import { getRequestHeaders, setResponseStatus } from '@tanstack/react-start/serv
 import { count } from 'drizzle-orm'
 import { z } from 'zod'
 import { createAuth } from '../auth'
-import { getDb, schema } from '../db/client'
+import { getDb, schema } from '@marketplace/db'
 import { MAX_PASSWORD_LENGTH, passwordProblem } from '../password-policy'
 import { PublicError, toPublicError } from './public-errors'
 import { getSessionUser } from './session-user'

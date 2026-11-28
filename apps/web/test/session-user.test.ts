@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createAuth } from '../src/auth'
-import { getDb, schema } from '../src/db/client'
+import { getDb, schema } from '@marketplace/db'
 import { ABSOLUTE_SESSION_LIFETIME_MS, getSessionUser } from '../src/server/session-user'
 import { bootstrapAuth, owner, resetAuthTables, sessionCookie } from './auth-test-helpers'
 

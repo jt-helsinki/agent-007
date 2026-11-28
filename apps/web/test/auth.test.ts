@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { auth, createAuth, DISABLED_AUTH_PATHS } from '../src/auth'
 import { authSecret, authUrl, trustedProxyCidrs } from '../src/config'
-import { getDb, schema } from '../src/db/client'
+import { getDb, schema } from '@marketplace/db'
 import { bootstrapAuth, owner, resetAuthTables, sessionCookie, uniqueIp } from './auth-test-helpers'
 
 const base = process.env.BETTER_AUTH_URL!

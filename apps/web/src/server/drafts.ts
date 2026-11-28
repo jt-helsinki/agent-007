@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
-import { getDb } from '../db/client'
+import { getDb } from '@marketplace/db'
 import { requireAuth } from './auth-middleware'
 import { createDraft as createDraftRow, listDrafts as listDraftRows, updateDraft as updateDraftRow } from './drafts.core'
 
