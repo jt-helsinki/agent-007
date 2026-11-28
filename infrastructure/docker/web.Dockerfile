@@ -16,25 +16,31 @@ COPY apps apps
 COPY packages packages
 RUN pnpm --filter @marketplace/web build
 
-# One-shot migration runner (packages/db): applies the SQL migrations with the OWNER DATABASE_URL, then creates or updates
-# the least-privilege app role from APP_DB_PASSWORD (both from the environment; neither is printed). Node strips the types.
+# One-shot migration runner (packages/db): applies the drizzle SQL migrations with the OWNER DATABASE_URL, installs/upgrades
+# Graphile Worker's own schema (graphile_worker, owner rights needed), then creates or updates the least-privilege app role and its
+# grants on both schemas from APP_DB_PASSWORD (both from the environment; neither is printed). Node strips the types.
 FROM build AS migrate
 USER node
 WORKDIR /repo/packages/db
 CMD ["node", "src/migrate.ts", "--ensure-app-role"]
 
-# Worker: production dependencies only; runs TypeScript directly with Node's type stripping.
-FROM build AS worker-deploy
+# Worker (task I04). IMAGE LAYOUT: the worker is BUNDLED (vite build, apps/worker/vite.config.ts) into one file, dist/index.js, with
+# @marketplace/db and @marketplace/domain inlined. They are raw TypeScript workspace packages and `pnpm deploy --prod` puts them under
+# node_modules, where Node refuses to strip types, so running `node src/index.ts` from the deployed tree cannot work. Real npm
+# dependencies (pg, graphile-worker, drizzle-orm, zod) stay external and are installed from the lockfile (production only; the
+# workspace packages are devDependencies of the worker, so they are not copied). The image has no better-auth and no TypeScript.
+FROM build AS worker-build
+RUN pnpm --filter @marketplace/worker build
 RUN pnpm --filter @marketplace/worker deploy --prod /out
 
 FROM node:26.13.1-slim AS worker
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=worker-deploy /out /app
+COPY --from=worker-build /out /app
 # Same ownership trick as the web target: the shared app_storage volume inherits node ownership on first use.
 RUN mkdir -p /data/storage && chown node:node /data/storage
 USER node
-CMD ["node", "src/index.ts"]
+CMD ["node", "dist/index.js"]
 
 FROM node:26.13.1-slim AS web
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0

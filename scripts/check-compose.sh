@@ -131,6 +131,24 @@ install_at = docker.find("pnpm install --frozen-lockfile")
 for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json", "packages/domain/package.json", "packages/storage/package.json"):
     chk(0 <= docker.find(f"COPY {pkg} ") < install_at, f"Dockerfile: COPY {pkg} must precede pnpm install")
 
+# Worker (task I04): runs the BUNDLED entry, never raw TypeScript from a deployed tree; one replica; no auth variables or code.
+worker_stage = docker.split("AS worker\n", 1)[1].split("\nFROM ", 1)[0] if "AS worker\n" in docker else ""
+chk('CMD ["node", "dist/index.js"]' in worker_stage, "Dockerfile: the worker target must run the bundle (node dist/index.js)")
+chk("src/index.ts" not in worker_stage, "Dockerfile: the worker target must not run raw TypeScript (src/index.ts)")
+chk("better-auth" not in worker_stage and "apps/web" not in worker_stage, "Dockerfile: the worker target must not contain web or auth code")
+chk("pnpm --filter @marketplace/worker build" in docker, "Dockerfile: the worker bundle must be built (pnpm --filter @marketplace/worker build)")
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
+    w = cfg["services"]["worker"]
+    chk(not any(k.startswith("BETTER_AUTH") or k == "TRUSTED_PROXY_CIDRS" for k in w["environment"]), f"{name}: worker must not get auth variables")
+    chk("WORKER_ENABLE_TEST_TASKS" not in w["environment"] and "WORKER_ENABLE_TEST_TASKS" not in worker_stage, f"{name}: the worker must not enable the test-aid tasks")
+    chk(not (w.get("deploy") or {}).get("replicas") or w["deploy"]["replicas"] == 1, f"{name}: worker must run exactly one replica")
+    chk(not w.get("scale") or w["scale"] == 1, f"{name}: worker must run exactly one replica (scale)")
+    chk(w.get("stop_grace_period") in ("30s", "30000000000"), f"{name}: worker stop_grace_period must exceed WORKER_SHUTDOWN_TIMEOUT_MS (30s)")
+import os
+for dirpath, _dirs, files in os.walk(f"{root}/apps/worker/src"):
+    for f in files:
+        text = open(os.path.join(dirpath, f)).read()
+        chk("better-auth" not in text and "apps/web" not in text and "BETTER_AUTH" not in text, f"apps/worker/src/{f}: must not reference better-auth, apps/web or BETTER_AUTH")
 # Storage (task I03): web and worker share the one app_storage volume at /data/storage; nothing else mounts it. The root
 # filesystem stays read-only, so the volume is the only writable place besides /tmp.
 worker_stage = docker.split("AS worker\n", 1)[1].split("\nFROM ", 1)[0] if "AS worker\n" in docker else ""

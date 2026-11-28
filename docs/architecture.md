@@ -139,7 +139,7 @@ erDiagram
 | category_mappings, shipping_profiles | account-specific taxonomy IDs, rules, versions, required fields, refresh timestamp |
 | telegram_submissions, telegram_messages | sender/chat/media_group, submission state, message/update unique keys, caption, file IDs, timestamps, finalisation key |
 | incoming_events, sync_cursors | source/account/event key, verified payload or redacted subset, processing status; cursor and overlap window |
-| operation_intents, job_records, outbox | operation key, target, revision, attempts, status, errors, timestamps, queue reference; outbox durable transaction handoff if needed |
+| operation_intents, job_records, outbox | operation key, target, revision, attempts, status, errors, timestamps, queue reference; outbox durable transaction handoff if needed (I04: not used; `job_records` is written with Graphile's `add_job` in the same transaction) |
 | report_definitions, report_runs | filters, metric version, schedule, result key, checksum, status, owner, data_as_of |
 | audit_logs, notifications, settings | actor/action/target, redacted change, correlation ID, delivery state, typed settings |
 
@@ -165,7 +165,7 @@ Listing dimensions: desired (active/inactive), observed (unknown/draft/active/in
 
 1. Verify and normalise order event; upsert order/line using account-scoped IDs. Determine stock commitment according to adapter-specific verified order status, not merely webhook receipt. Pending qualifying orders may reserve stock; paid/committed order converts reservation to sale once.
 2. Lock product row (`SELECT FOR UPDATE`); deduplicate movement by source line and transition; update on_hand/reserved. If insufficient stock, retain entire order, create conflict, allocate only available units and alert. Do not silently discard second sale.
-3. Recalculate availability/status, persist audit, mark desired listing quantity or inactive on all relevant accounts, enqueue priority delist/update intents in the same transaction using supported Graphile SQL enqueue or transactional outbox.
+3. Recalculate availability/status, persist audit, mark desired listing quantity or inactive on all relevant accounts, enqueue priority delist/update intents in the same transaction using supported Graphile SQL enqueue or transactional outbox. (Decided in I04: Graphile SQL `add_job` plus the `job_records` ledger row in the same transaction, through `enqueueJob`; the outbox is not used. See `docs/worker.md`.)
 4. Commit before external calls. Workers recheck current product version, stock, desired state and account health before side effects; use per-product/account serialisation or fenced operations. Late publish completion must be reconciled and immediately withdrawn if sold.
 5. Confirm remote result through API; retry temporary failures; mark uncertain timeouts for reconciliation before any create retry. Notify and expose failures. Cancellation/refund updates finance and order state; explicit restock approval required.
 

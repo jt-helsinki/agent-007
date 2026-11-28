@@ -18,6 +18,14 @@ export type DbOptions = {
 let instance: Db | undefined
 
 /**
+ * Wraps a pool the caller owns (the worker shares one bounded pool between Graphile Worker and its handlers). The caller is
+ * responsible for the pool's `error` listener, `application_name` and closing it.
+ */
+export function dbFromPool(pool: Pool): Db {
+  return drizzle(pool, { schema })
+}
+
+/**
  * Lazy, so importing this module (for example during a build) never needs a database. The first call fixes the options.
  * Statement and idle-transaction timeouts are NOT set here: they are role settings of marketplace_app (ensure-app-role).
  */
@@ -33,7 +41,7 @@ export function getDb(options: DbOptions = {}): Db {
     pool.on('error', (error: Error & { code?: string }) => {
       console.error(`database pool error (${error.code ?? error.name})`)
     })
-    instance = drizzle(pool, { schema })
+    instance = dbFromPool(pool)
   }
   return instance
 }

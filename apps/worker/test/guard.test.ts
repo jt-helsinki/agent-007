@@ -1,0 +1,70 @@
+// Static guards. No database needed.
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { enabledTaskNames, TASK_NAMES } from '@marketplace/db'
+import { readSettings } from '../src/config.ts'
+import { handlers } from '../src/tasks/index.ts'
+
+const root = resolve(import.meta.dirname, '../../..')
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    ['node_modules', 'dist', '.output'].includes(e.name) ? [] : e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
+  )
+const importsOf = (text: string): string[] =>
+  [...text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/g)].map((m) => m[1] as string)
+// (packages/db/src/schema/auth.ts is Better Auth's table definitions in plain drizzle, not the library: allowed.)
+const FORBIDDEN = /better-auth|@better-auth|apps\/web|\.\.\/web\/|^@marketplace\/web|^@marketplace\/db\/testing$|packages\/db\/src\/testing/
+
+test('nothing the worker runs imports better-auth, apps/web or the auth module (worker source, vite config, db and domain sources)', () => {
+  const dirs = [join(root, 'apps/worker/src'), join(root, 'packages/db/src'), join(root, 'packages/domain/src')]
+  const files = [...dirs.flatMap(walk), join(root, 'apps/worker/vite.config.ts')].filter((f) => /\.(ts|tsx|mts|js|mjs)$/.test(f))
+  assert.ok(files.length > 30, 'the guard scans something')
+  const offenders: string[] = []
+  for (const file of files) {
+    for (const specifier of importsOf(readFileSync(file, 'utf8'))) {
+      if (FORBIDDEN.test(specifier)) offenders.push(`${file.replace(root + '/', '')} -> ${specifier}`)
+    }
+  }
+  assert.deepEqual(offenders, [])
+})
+
+test('the worker package does not depend on an auth library or on the web app', () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'apps/worker/package.json'), 'utf8')) as Record<string, Record<string, string>>
+  const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })
+  assert.deepEqual(names.filter((n) => /auth|@marketplace\/web/.test(n)), [])
+  for (const version of Object.values({ ...pkg.dependencies, ...pkg.devDependencies })) {
+    assert.doesNotMatch(version, /^[\^~]/, 'exact pins only (decision #71)')
+  }
+})
+
+test('the worker needs no BETTER_AUTH_* variable and reads none', () => {
+  const sources = walk(join(root, 'apps/worker/src')).map((f) => readFileSync(f, 'utf8')).join('\n')
+  assert.doesNotMatch(sources, /BETTER_AUTH/)
+  const settings = readSettings({ DATABASE_URL: 'postgres://u:p@127.0.0.1:1/x' })
+  assert.equal(settings.databaseUrl, 'postgres://u:p@127.0.0.1:1/x')
+})
+
+test('the handler registry matches the task catalogue exactly (no task without a handler, no handler without a task)', () => {
+  assert.deepEqual(Object.keys(handlers).sort(), [...TASK_NAMES].sort())
+  for (const handler of Object.values(handlers)) assert.equal(typeof handler, 'function')
+})
+
+test('settings are validated: bad numbers are refused by name, defaults are bounded', () => {
+  const base = { DATABASE_URL: 'postgres://u:p@h/x' }
+  assert.throws(() => readSettings({ ...base, WORKER_CONCURRENCY: '0' }), /WORKER_CONCURRENCY/)
+  assert.throws(() => readSettings({ ...base, WORKER_CONCURRENCY: 'abc' }), /WORKER_CONCURRENCY/)
+  assert.throws(() => readSettings({ ...base, WORKER_POLL_INTERVAL_MS: '5' }), /WORKER_POLL_INTERVAL_MS/)
+  assert.throws(() => readSettings({ ...base, WORKER_SHUTDOWN_TIMEOUT_MS: '999999999' }), /WORKER_SHUTDOWN_TIMEOUT_MS/)
+  assert.throws(() => readSettings({ ...base, WORKER_POOL_MAX: '2' }), /WORKER_POOL_MAX/)
+  assert.throws(() => readSettings({}), /DATABASE_URL is not set/)
+  const d = readSettings(base)
+  assert.deepEqual([d.concurrency, d.pollIntervalMs, d.shutdownTimeoutMs, d.poolMax, d.heartbeatIntervalMs], [2, 2000, 20_000, 6, 30_000])
+})
+
+test('the production registry has no test aids: they are enabled only by WORKER_ENABLE_TEST_TASKS=1', () => {
+  assert.deepEqual(enabledTaskNames({}), ['system.ping'])
+  assert.deepEqual(enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '0' }), ['system.ping'])
+  assert.deepEqual([...enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '1' })].sort(), [...TASK_NAMES].sort())
+})

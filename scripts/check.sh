@@ -55,9 +55,14 @@ for s in "${steps[@]}"; do
   CI=1 "$pm" run "$s" >"$log" 2>&1; code=$?
   secs=$((SECONDS - start))
   if [[ $code -eq 0 ]]; then
+    counts=""
+    if [[ "$s" == test ]]; then
+      # Test and skip counts (vitest "Tests  N passed | M skipped", node:test "ℹ pass/fail/skipped N"): a skip is never a silent pass.
+      counts="$( { grep -E '^ +Tests +[0-9]' "$log" | sed -E 's/^ +//; s/ +/ /g'; grep -E '^ℹ (pass|fail|skipped) ' "$log" | sed -E 's/^ℹ //; s/ +/ /g'; } | paste -sd ';' - | sed 's/;/; /g')"
+    fi
     extra=""; [[ "$s" == licenses:check ]] && extra="  $(grep -oE 'denied: [0-9]+' "$log" | head -1)"
-    echo "PASS  $s  (${secs}s)$extra"
-    summary+="- PASS \`$pm run $s\` (exit 0, ${secs}s)"$'\n'
+    echo "PASS  $s  (${secs}s)${counts:+  [$counts]}$extra"
+    summary+="- PASS \`$pm run $s\` (exit 0, ${secs}s)${counts:+ - $counts}"$'\n'
   else
     failed=1
     echo "FAIL  $s  (exit $code, ${secs}s)  full log: $log"
