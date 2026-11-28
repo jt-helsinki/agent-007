@@ -193,7 +193,7 @@ Document operator commands, with final actual scripts in repo: compose build/up,
 | eBay developer and seller account permissions | eBay integration pilot | Mock adapter/sandbox where accessible |
 | Etsy developer and shop permissions, product eligibility | Etsy integration pilot | Mock adapter, no live publication |
 | Seller site, currency, policies, tax/fee basis | Production listing/report configuration | Configurable EUR/timezone defaults and fixture reports |
-| Reachable callback/webhook URL if provider requires | Relevant OAuth/events | Polling where supported; document actual limits |
+| Reachable callback/webhook URL if provider requires | Relevant OAuth/events | Polling where supported; document actual limits. eBay's account-deletion endpoint has no polling fallback (`docs/feasibility.md` §3) |
 | Separate backup disk/NAS, off-site storage and keys | Production readiness | Local test repositories; no claim of off-site protection |
 | Target Mac Intel/ARM hardware or CI runners | Full compatibility sign-off | Build representative images, label unverified platform |
 
