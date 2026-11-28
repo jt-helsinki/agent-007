@@ -8,15 +8,18 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
+COPY packages/db/package.json packages/db/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps apps
+COPY packages packages
 RUN pnpm --filter @marketplace/web build
 
-# One-shot migration runner: drizzle-kit and the SQL migrations. Reads DATABASE_URL from the environment.
+# One-shot migration runner (packages/db): applies the SQL migrations with the OWNER DATABASE_URL, then creates or updates
+# the least-privilege app role from APP_DB_PASSWORD (both from the environment; neither is printed). Node strips the types.
 FROM build AS migrate
 USER node
-WORKDIR /repo/apps/web
-CMD ["node", "node_modules/drizzle-kit/bin.cjs", "migrate"]
+WORKDIR /repo/packages/db
+CMD ["node", "src/migrate.ts", "--ensure-app-role"]
 
 # Worker: production dependencies only; runs TypeScript directly with Node's type stripping.
 FROM build AS worker-deploy

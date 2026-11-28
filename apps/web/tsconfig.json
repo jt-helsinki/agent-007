@@ -6,6 +6,7 @@
     "target": "ES2022",
     "skipLibCheck": true,
     "strict": true,
+    "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"] }

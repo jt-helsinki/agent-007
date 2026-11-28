@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { createAuth } from '../src/auth'
-import { getDb } from '../src/db/client'
+import { getDb } from '@marketplace/db'
 
 export const owner = { email: 'owner@example.com', name: 'Owner', password: 'correct horse battery' }
 

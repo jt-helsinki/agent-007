@@ -1,6 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
-import type { Db } from '../db/client'
-import { spikeDraft } from '../db/schema'
+import { spikeDraft, type Db } from '@marketplace/db'
 
 export type DraftRow = typeof spikeDraft.$inferSelect
 export type UpdateResult = { ok: true; row: DraftRow } | { ok: false; reason: 'stale_version' | 'not_found' }

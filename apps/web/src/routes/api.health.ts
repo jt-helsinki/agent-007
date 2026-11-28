@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { sql } from 'drizzle-orm'
-import { getDb } from '../db/client'
+import { getDb } from '@marketplace/db'
 
 export const Route = createFileRoute('/api/health')({
   server: {

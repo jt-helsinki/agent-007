@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Prepares infrastructure/docker/stack.env for the Docker stack (task F03): creates it from the example if missing and
-# generates BETTER_AUTH_SECRET when it is empty. The secret is written straight into the git-ignored file and is never
-# printed or placed in a process argument list. Safe to re-run: an existing secret is left alone.
+# Prepares infrastructure/docker/stack.env for the Docker stack (task F03, I01): creates it from the example if missing and
+# generates BETTER_AUTH_SECRET and APP_DB_PASSWORD (the least-privilege database role's password; URL-safe hex) when they
+# are empty. Secrets are written straight into the git-ignored file and are never printed or placed in a process argument
+# list. Safe to re-run: an existing value is left alone.
 # Test seam: STACK_ENV_FILE and STACK_ENV_EXAMPLE override the paths; STACK_INIT_SKIP_GIT_CHECK=1 skips the
 # git-ignore check (only for tests that run in a temp directory).
 set -euo pipefail
@@ -19,7 +20,7 @@ if [[ "${STACK_INIT_SKIP_GIT_CHECK:-}" != "1" ]]; then
     *) echo "refusing: cannot check git-ignore status (git exit $rc; is $ROOT a git repository?)" >&2; exit 1 ;;
   esac
 fi
-command -v openssl >/dev/null 2>&1 || { echo "openssl is required to generate BETTER_AUTH_SECRET but was not found" >&2; exit 1; }
+command -v openssl >/dev/null 2>&1 || { echo "openssl is required to generate secrets but was not found" >&2; exit 1; }
 [[ -f "$EXAMPLE" ]] || { echo "example file not found: $EXAMPLE" >&2; exit 1; }
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -40,13 +41,21 @@ while IFS= read -r key; do
   grep -q "^$key=" "$ENV_FILE" || { grep "^$key=" "$EXAMPLE" >> "$ENV_FILE"; echo "added missing $key"; }
 done < <(grep -oE '^[A-Z_]+=' "$EXAMPLE" | tr -d '=')
 
-if grep -Eq '^BETTER_AUTH_SECRET=("")?$' "$ENV_FILE"; then
+# fill_empty KEY NEW_VALUE: replaces an empty (or "") KEY line. The value travels through awk's environment only.
+fill_empty() {
+  local key="$1" value="$2" tmp
   tmp="$(mktemp "$ENV_FILE.XXXXXX")"
-  # The secret travels through the environment of awk only, not its argument list.
-  BETTER_AUTH_SECRET_NEW="$(openssl rand -base64 48 | tr -d '\n')" \
-    awk '/^BETTER_AUTH_SECRET=("")?$/ { print "BETTER_AUTH_SECRET=" ENVIRON["BETTER_AUTH_SECRET_NEW"]; next } { print }' "$ENV_FILE" > "$tmp"
+  FILL_VALUE="$value" FILL_KEY="$key" \
+    awk 'BEGIN { k = ENVIRON["FILL_KEY"] } $0 == k "=" || $0 == k "=\"\"" { print k "=" ENVIRON["FILL_VALUE"]; next } { print }' "$ENV_FILE" > "$tmp"
   chmod 600 "$tmp"
   mv "$tmp" "$ENV_FILE"
-  echo "generated BETTER_AUTH_SECRET in stack.env (not shown)"
+  echo "generated $key in stack.env (not shown)"
+}
+if grep -Eq '^BETTER_AUTH_SECRET=("")?$' "$ENV_FILE"; then
+  fill_empty BETTER_AUTH_SECRET "$(openssl rand -base64 48 | tr -d '\n')"
+fi
+# Hex is URL-safe (it is embedded in DATABASE_URL) and 48 characters long.
+if grep -Eq '^APP_DB_PASSWORD=("")?$' "$ENV_FILE"; then
+  fill_empty APP_DB_PASSWORD "$(openssl rand -hex 24)"
 fi
 chmod 600 "$ENV_FILE"

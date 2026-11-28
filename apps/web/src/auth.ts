@@ -3,7 +3,7 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { authSecret, authUrl, trustedProxyCidrs } from './config'
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from './password-policy'
-import { getDb, schema } from './db/client'
+import { getDb, schema } from '@marketplace/db'
 
 /**
  * Better Auth endpoints that are NOT served over HTTP (the router answers 404 "Not Found"). Only /sign-in/email,

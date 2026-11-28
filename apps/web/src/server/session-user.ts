@@ -1,4 +1,4 @@
-import { getDb, schema } from '../db/client'
+import { getDb, schema } from '@marketplace/db'
 import { auth } from '../auth'
 import { eq } from 'drizzle-orm'
 

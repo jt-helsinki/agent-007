@@ -10,11 +10,13 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 command -v docker >/dev/null 2>&1 || { echo "docker CLI not found" >&2; exit 1; }
 cat > "$T/dev.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
+APP_DB_PASSWORD=fake-app-db-password-0123456789ab
 BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
 BETTER_AUTH_URL=http://127.0.0.1:8088
 E
 cat > "$T/prod.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
+APP_DB_PASSWORD=fake-app-db-password-0123456789ab
 POSTGRES_DB=fake_prod_db
 BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
 BETTER_AUTH_URL=https://example.test
@@ -35,7 +37,7 @@ dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T
 dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
 
 # Required values: prod must refuse to render without each of them.
-for key in POSTGRES_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL; do
+for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL; do
   grep -v "^$key=" "$T/prod.env" > "$T/prod-missing.env"
   if dc "$T/prod-missing.env" -f compose.yaml -f compose.prod.yaml config -q >/dev/null 2>&1; then note "prod renders without $key"; fi
 done
@@ -86,6 +88,19 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     for s, v in cfg["services"].items():
         has = secret in json.dumps(v)
         chk(has == (s == "web"), f"{name}: BETTER_AUTH_SECRET {'present in' if has else 'missing from'} {s}")
+# Two database identities (task I01). The owner password reaches only postgres and migrate; the app role's password only
+# migrate (which applies it), web and worker (which connect with it). web and worker never get the owner credentials.
+owner_pw, app_pw = "fake-pg-password", "fake-app-db-password-0123456789ab"
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
+    for s, v in cfg["services"].items():
+        chk((owner_pw in json.dumps(v)) == (s in ("postgres", "migrate")), f"{name}: owner password {'present in' if owner_pw in json.dumps(v) else 'missing from'} {s}")
+        chk((app_pw in json.dumps(v)) == (s in ("migrate", "web", "worker")), f"{name}: APP_DB_PASSWORD {'present in' if app_pw in json.dumps(v) else 'missing from'} {s}")
+    env = lambda svc: cfg["services"][svc]["environment"]
+    chk(env("migrate")["DATABASE_URL"].startswith("postgres://marketplace:"), f"{name}: migrate must connect as the owner")
+    chk(env("migrate").get("APP_DB_PASSWORD") == app_pw, f"{name}: migrate does not get APP_DB_PASSWORD")
+    for svc in ("web", "worker"):
+        chk(env(svc)["DATABASE_URL"].startswith("postgres://marketplace_app:" + app_pw + "@"), f"{name}: {svc} DATABASE_URL must use the marketplace_app role")
+        chk("APP_DB_PASSWORD" not in env(svc), f"{name}: {svc} must not receive APP_DB_PASSWORD as a variable")
 chk("RESTIC_REPOSITORY" in backup["services"]["backup"]["environment"], "backup: RESTIC_REPOSITORY not passed")
 
 # Prod uses POSTGRES_DB in every DATABASE_URL; the dev database name is not hard-coded there.
@@ -108,8 +123,15 @@ chk(px.get("cap_drop") == ["ALL"] and px.get("read_only") is True and px.get("us
 for s, v in base["services"].items():
     chk(v.get("logging", {}).get("options", {}).get("max-size"), f"base: {s} has no log rotation")
 
-# Healthchecks: every long-running service has one in compose or in its Dockerfile target.
 docker = open(f"{root}/infrastructure/docker/web.Dockerfile").read()
+# The migrate target creates the app role; every package.json that pnpm needs is copied before the frozen install.
+migrate_stage = docker.split("AS migrate", 1)[1].split("\nFROM ", 1)[0] if "AS migrate" in docker else ""
+chk("--ensure-app-role" in migrate_stage, "Dockerfile: the migrate target must run `--ensure-app-role`")
+install_at = docker.find("pnpm install --frozen-lockfile")
+for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json"):
+    chk(0 <= docker.find(f"COPY {pkg} ") < install_at, f"Dockerfile: COPY {pkg} must precede pnpm install")
+
+# Healthchecks: every long-running service has one in compose or in its Dockerfile target.
 web_stage = docker.split("AS web", 1)[1] if "AS web" in docker else ""
 for s, v in base["services"].items():
     if v.get("restart") == "no": continue

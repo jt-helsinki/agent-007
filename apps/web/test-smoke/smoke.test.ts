@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { toJSON } from 'seroval'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { TEST_APP_PASSWORD, TEST_APP_ROLE, testAppRoleUrl } from '@marketplace/db/testing'
 import { testEnv } from '../test/test-env'
 
 // Runs the PRODUCTION build (.output, created by `vite build`) as a real Node process against the test database.
@@ -204,7 +205,9 @@ describe('production build (Node server from .output)', () => {
 
   beforeAll(async () => {
     if (!existsSync(entry)) throw new Error(`${entry} not found: run \`vite build\` first (pnpm test:smoke does).`)
-    base = await startServer(process.env.DATABASE_URL!)
+    // F04 under least privilege: the production server connects as the DML-only app role (created by the test setup), so setup,
+    // sign-in, sessions and every server function run without owner rights. The owner URL stays for the database setup only.
+    base = await startServer(testAppRoleUrl(process.env.DATABASE_URL!))
     pub = await discoverPublic(base)
     expect(pub.setup && pub.setupState && pub.session, 'could not identify the public server functions').toBeTruthy()
     indexBeforeSetup = await fetch(`${base}/`, { redirect: 'manual' })
@@ -382,6 +385,8 @@ describe('production build (Node server from .output)', () => {
       'node-postgres',
       'pg-pool',
       'dev_only_password',
+      TEST_APP_PASSWORD,
+      TEST_APP_ROLE,
       'setResponseStatus',
       'BETTER_AUTH_SECRET',
       'bootstrapAuth',

@@ -4,8 +4,11 @@
 # repository's dev stack.env; rendering fails if one is missing. Run `pnpm stack:prod-preflight <env file>` first.
 # No published database port. The proxy still uses the dev Caddyfile (plain HTTP, 127.0.0.1 Host check) until #69.
 # POSTGRES_PASSWORD is applied only when the data volume is first initialised; it must be URL-safe
-# (A-Z a-z 0-9 . _ ~ -) because it is embedded in DATABASE_URL.
+# (A-Z a-z 0-9 . _ ~ -) because it is embedded in DATABASE_URL. It is the OWNER password: only postgres and migrate get it.
+# APP_DB_PASSWORD is the password of the least-privilege role `marketplace_app` that web and worker use (migrate applies it
+# to the role on every run). It must be URL-safe, 16+ characters, and different from the owner password.
 x-prod-db-url: &prod-db-url postgres://marketplace:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set to a real secret for production}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB must be set for production}
+x-prod-app-db-url: &prod-app-db-url postgres://marketplace_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set to a real secret for production}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB must be set for production}
 
 services:
   postgres:
@@ -15,11 +18,12 @@ services:
   migrate:
     environment:
       DATABASE_URL: *prod-db-url
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set to a real secret for production}
   web:
     environment:
-      DATABASE_URL: *prod-db-url
+      DATABASE_URL: *prod-app-db-url
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set (at least 32 characters, generated, never reused) for production}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL must be the public https origin for production}
   worker:
     environment:
-      DATABASE_URL: *prod-db-url
+      DATABASE_URL: *prod-app-db-url
