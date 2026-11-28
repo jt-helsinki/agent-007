@@ -120,7 +120,7 @@ The `app_storage` volume must be in the Restic backup together with the database
 - Files are 0600 and directories 0700, owned by uid 1000 (`node`). The backup container must run as that uid or have read access some other way; verify in I06 (the current restic skeleton has not read this volume).
 - Restore together: restore the database dump and the volume snapshot from the SAME backup run, never one without the other. Then: run the orphan listing (report only), `stat` every `storage_key` and derivative key from the rows (and `get(..., { verifySha256 })` for a sample or all) and fix or report missing files before turning the worker and any marketplace sync back on.
 
-Status: Restic skeleton only (`pnpm backup:version`); no backup of this volume has run and no restore has been verified. Nothing in this task is verified on Linux or Intel (H01).
+Status (I06): the volume is in the local Restic backup (`scripts/backup.sh`, tmp/ excluded, read by uid 1000 in a `cap_drop: ALL` container) and one synthetic restore drill passed (storage reconcile, orphans reported only); see `docs/backup.md`. Nothing in this task is verified on Linux or Intel (H01).
 
 ## Ownership of `variants` and `upload_state` (decision, I05 fix pass)
 

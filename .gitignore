@@ -80,3 +80,7 @@ infrastructure/docker/stack.env
 !.env.example
 infrastructure/docker/stack.env*
 !infrastructure/docker/stack.env.example
+
+# Restic repository settings and password file for scripts/backup.sh (task I06)
+infrastructure/docker/backup.env*
+infrastructure/docker/backup.password
