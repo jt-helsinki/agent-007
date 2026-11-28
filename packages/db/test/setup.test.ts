@@ -1,6 +1,6 @@
 import { Pool } from 'pg'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { truncateAllPublicTables } from '../src/testing.ts'
+import { truncateAllPublicTables, truncateGraphileTables } from '../src/testing.ts'
 import { newGraph, newMovement, openDb } from './helpers.ts'
 
 const { db, pool, close } = openDb()
@@ -35,6 +35,28 @@ describe('generic test cleanup', () => {
     const other = new Pool({ connectionString: url.toString() })
     try {
       await expect(truncateAllPublicTables(other)).rejects.toThrow(/Refusing to truncate/)
+    } finally {
+      await other.end()
+    }
+  })
+
+  it('empties Graphile Worker job data too (but keeps its migration bookkeeping); truncateAllPublicTables deliberately leaves it alone', async () => {
+    await pool.query(`select graphile_worker.add_job('system.ping', '{}'::json, queue_name => 'q1')`)
+    await truncateAllPublicTables(pool)
+    expect((await pool.query('select count(*)::int as n from graphile_worker._private_jobs')).rows[0].n).toBe(1)
+    await truncateGraphileTables(pool)
+    for (const table of ['_private_jobs', '_private_tasks', '_private_job_queues', '_private_known_crontabs']) {
+      expect((await pool.query(`select count(*)::int as n from graphile_worker.${table}`)).rows[0].n, table).toBe(0)
+    }
+    expect((await pool.query('select count(*)::int as n from graphile_worker.migrations')).rows[0].n).toBeGreaterThan(0)
+  })
+
+  it('refuses to truncate the graphile schema of a database that is not a test database', async () => {
+    const url = new URL(process.env.DATABASE_URL!)
+    url.pathname = '/postgres'
+    const other = new Pool({ connectionString: url.toString() })
+    try {
+      await expect(truncateGraphileTables(other)).rejects.toThrow(/Refusing to truncate/)
     } finally {
       await other.end()
     }
