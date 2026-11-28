@@ -128,7 +128,7 @@ docker = open(f"{root}/infrastructure/docker/web.Dockerfile").read()
 migrate_stage = docker.split("AS migrate", 1)[1].split("\nFROM ", 1)[0] if "AS migrate" in docker else ""
 chk("--ensure-app-role" in migrate_stage, "Dockerfile: the migrate target must run `--ensure-app-role`")
 install_at = docker.find("pnpm install --frozen-lockfile")
-for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json"):
+for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/package.json", "packages/domain/package.json"):
     chk(0 <= docker.find(f"COPY {pkg} ") < install_at, f"Dockerfile: COPY {pkg} must precede pnpm install")
 
 # Healthchecks: every long-running service has one in compose or in its Dockerfile target.

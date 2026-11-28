@@ -5,15 +5,7 @@ import { productImages, products } from './catalog.ts'
 import { createdAt, id, nonNegative, oneOf, updatedAt, version, versionCheck } from './columns.ts'
 import { workspaceId } from './workspace.ts'
 import { listingRevisions, listings } from './marketplace.ts'
-
-export const SUBMISSION_STATES = ['collecting', 'finalised', 'product_created', 'failed', 'discarded'] as const
-export const INTENT_STATUSES = ['pending', 'in_progress', 'succeeded', 'failed', 'uncertain', 'cancelled'] as const
-export const JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const
-export const OUTBOX_STATUSES = ['pending', 'dispatched', 'failed'] as const
-export const REPORT_RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const
-export const ACTOR_TYPES = ['user', 'system', 'worker'] as const
-export const SEVERITIES = ['info', 'warning', 'critical'] as const
-export const DELIVERY_STATES = ['pending', 'sent', 'failed', 'suppressed'] as const
+import { ACTOR_TYPES, DELIVERY_STATES, FILE_DOWNLOAD_STATES, INTENT_STATUSES, JOB_STATUSES, OUTBOX_STATUSES, REPORT_RUN_STATUSES, SEVERITIES, SUBMISSION_STATES } from '@marketplace/domain'
 
 export const telegramSubmissions = pgTable(
   'telegram_submissions',
@@ -63,8 +55,6 @@ export const telegramMessages = pgTable(
     index('telegram_messages_submission_idx').on(t.submissionId),
   ],
 )
-
-export const FILE_DOWNLOAD_STATES = ['pending', 'downloaded', 'failed'] as const
 
 /** One row per Telegram file (photo) of a message: download progress and the product image it became. */
 export const telegramFiles = pgTable(

@@ -16,8 +16,8 @@ import {
 
 const ownerUrl = process.env.DATABASE_URL!
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string; when: number }[] }
-// The migrations written by hand (drizzle-kit cannot express them). 0004 and 0006 claim to be idempotent: a test runs them twice.
-const HAND_WRITTEN = ['0004_immutability_triggers', '0006_triggers_and_single_workspace']
+// The migrations written by hand (drizzle-kit cannot express them). 0004, 0006 and 0007 claim to be idempotent: a test runs them twice.
+const HAND_WRITTEN = ['0004_immutability_triggers', '0006_triggers_and_single_workspace', '0007_stock_guard']
 const HISTORY = ['0000_sudden_turbo', '0001_luxuriant_leader', '0002_single_owner'] // applied in the dev database: never changes
 
 // Derived from the Drizzle schema, so a new table cannot be forgotten here.
@@ -69,7 +69,7 @@ describe('migrations', () => {
       const trg = await pool.query(`select tgname from pg_trigger where not tgisinternal and tgname not like '%\\_set\\_updated\\_at' order by tgname`)
       expect(trg.rows.map((r) => r.tgname)).toEqual([
         'audit_logs_immutable', 'financial_entries_immutable', 'inventory_movements_immutable', 'listing_revisions_guard',
-        'listing_revisions_no_delete', 'listing_revisions_set_once', 'product_images_guard',
+        'listing_revisions_no_delete', 'listing_revisions_set_once', 'product_images_guard', 'products_stock_guard',
       ])
       expect((await pool.query(`select 1 from pg_indexes where indexname = 'workspaces_single'`)).rowCount).toBe(1)
       await runMigrations(pool) // re-running is a no-op

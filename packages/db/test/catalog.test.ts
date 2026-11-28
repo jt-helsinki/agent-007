@@ -117,7 +117,7 @@ describe('triggers (catalog)', () => {
   })
   it('has no version-increment trigger (versions are bumped by version-checked UPDATEs)', async () => {
     const { rows } = await pool.query(`select p.proname from pg_trigger t join pg_proc p on p.oid = t.tgfoid where not t.tgisinternal`)
-    expect(new Set(rows.map((r) => r.proname))).toEqual(new Set(['reject_row_mutation', 'reject_immutable_column_change', 'reject_set_once_column_change', 'set_updated_at']))
+    expect(new Set(rows.map((r) => r.proname))).toEqual(new Set(['reject_row_mutation', 'reject_immutable_column_change', 'reject_set_once_column_change', 'set_updated_at', 'products_stock_guard']))
   })
 })
 

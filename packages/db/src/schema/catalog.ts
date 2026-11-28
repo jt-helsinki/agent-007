@@ -4,11 +4,7 @@ import { user } from './auth.ts'
 import { createdAt, currency, currencyCheck, id, minor, nonNegative, oneOf, updatedAt, version, versionCheck, notBlank } from './columns.ts'
 import { productStatus } from './enums.ts'
 import { workspaceId } from './workspace.ts'
-
-export const MEMBERSHIP_ROLES = ['owner', 'operator', 'viewer'] as const
-export const REVIEW_STATUSES = ['draft', 'needs_review', 'approved'] as const
-export const UPLOAD_STATES = ['pending', 'uploaded', 'failed'] as const
-export const AI_STATUSES = ['pending', 'succeeded', 'failed'] as const
+import { AI_STATUSES, MEMBERSHIP_ROLES, REVIEW_STATUSES, UPLOAD_STATES } from '@marketplace/domain'
 
 /** Owner role and unique membership; operator/viewer are future roles. Better Auth owns the user table. */
 export const memberships = pgTable(

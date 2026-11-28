@@ -26,10 +26,19 @@ describe('the least-privilege app role', () => {
   it('can do DML on the business tables (select, insert, update, delete)', async () => {
     const id = await ws()
     await app.query(`insert into products (workspace_id, sku, original_title, currency, on_hand) values ($1, 'A1', 'Lamp', 'EUR', 3)`, [id])
-    await app.query(`update products set on_hand = 2, version = version + 1 where sku = 'A1'`)
-    expect((await app.query(`select on_hand, version from products where sku = 'A1'`)).rows[0]).toEqual({ on_hand: 2, version: 2 })
+    await app.query(`update products set title = 'Lamp 2', version = version + 1 where sku = 'A1'`)
+    expect((await app.query(`select title, version from products where sku = 'A1'`)).rows[0]).toEqual({ title: 'Lamp 2', version: 2 })
     await app.query(`delete from products where sku = 'A1'`)
     expect((await app.query('select count(*)::int as n from products')).rows[0].n).toBe(0)
+  })
+
+  it('is refused a plain UPDATE of products.on_hand or reserved (products_stock_guard), but not other columns', async () => {
+    const id = await ws()
+    await app.query(`insert into products (workspace_id, sku, original_title, currency, on_hand) values ($1, 'G1', 'Lamp', 'EUR', 3)`, [id])
+    await expectDbError(app.query(`update products set on_hand = 2 where sku = 'G1'`), { code: '23001', message: /inventory ledger/ })
+    await expectDbError(app.query(`update products set reserved = 1 where sku = 'G1'`), { code: '23001', message: /inventory ledger/ })
+    await expect(app.query(`update products set status = 'LISTED', location = 'shelf' where sku = 'G1'`)).resolves.toBeDefined()
+    expect((await app.query(`select on_hand from products where sku = 'G1'`)).rows[0].on_hand).toBe(3)
   })
 
   it('can read and write the Better Auth tables and the spike table', async () => {
