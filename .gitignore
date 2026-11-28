@@ -68,3 +68,8 @@ temp/
 **/.impeccable/live/deferred-svelte-component-accepts.json
 **/.impeccable/live/*.png
 # impeccable-ignore-end
+
+# Build output and generated caches (TanStack Start / Nitro / Vitest)
+.output
+.nitro
+.tanstack
