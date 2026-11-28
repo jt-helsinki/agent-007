@@ -17,8 +17,9 @@ export type DraftSource = {
  * onUpdate must refetch after a successful write, otherwise the optimistic value reverts anyway.
  *
  * A factory so tests run the SAME wiring against the real data functions. The app instance below is a
- * module-level singleton, which is only safe because every route that uses it is `ssr: false`. When
- * authentication lands (F04) collections must be created per session and cleared on logout.
+ * module-level singleton, which is only safe because every route that uses it is `ssr: false` and because
+ * sign-in and sign-out end in a full page load (window.location), which discards this module state. Do not
+ * switch those to client-side navigation without creating collections per session (F04).
  */
 export function createDraftCollection({ queryClient, queryKey = ['spike-drafts'], list, update }: DraftSource) {
   return createCollection(

@@ -2,19 +2,24 @@ import { createServerFn } from '@tanstack/react-start'
 import { setResponseStatus } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { getDb } from '../db/client'
+import { requireAuth } from './auth-middleware'
 import { createDraft as createDraftRow, listDrafts as listDraftRows, updateDraft as updateDraftRow } from './drafts.core'
 
-// SPIKE: these server functions are unauthenticated by design. Task F04 must retrofit authentication and
-// ownership checks onto every server function (architecture §11); do not copy this pattern.
-// The error message doubles as a stable code ('stale_version', 'not_found') and the HTTP status is set
+// Every function lists requireAuth (task F04); test/server-fn-guard.test.ts fails when one does not.
+// The spike_draft table has no owner column: per-owner checks arrive with the real schema in task I01 and
+// must use context.user.id. The error message doubles as a stable code ('stale_version', 'not_found') and the HTTP status is set
 // separately; the typed error envelope in architecture §9 will replace this convention.
-export const listDrafts = createServerFn({ method: 'GET' }).handler(async () => listDraftRows(getDb()))
+export const listDrafts = createServerFn({ method: 'GET' })
+  .middleware([requireAuth])
+  .handler(async () => listDraftRows(getDb()))
 
 export const createDraft = createServerFn({ method: 'POST' })
+  .middleware([requireAuth])
   .validator(z.object({ title: z.string().trim().min(1).max(200) }))
   .handler(async ({ data }) => createDraftRow(getDb(), data.title))
 
 export const updateDraft = createServerFn({ method: 'POST' })
+  .middleware([requireAuth])
   .validator(z.object({ id: z.uuid(), title: z.string().trim().min(1).max(200), expectedVersion: z.number().int().positive() }))
   .handler(async ({ data }) => {
     const result = await updateDraftRow(getDb(), data)
