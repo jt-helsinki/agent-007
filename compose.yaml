@@ -1,0 +1,167 @@
+# Base stack (task F03): postgres, one-shot migrate, web, worker, Caddy. Private network; only Caddy is published.
+# Always pass --env-file infrastructure/docker/stack.env (the pnpm stack:* and db:* scripts do): the repo-root
+# .env holds local tooling settings and must never be read by Compose.
+# Project name, service name and volume key are unchanged from F01 so the existing dev data survives.
+#
+# Ports: Caddy is published on 127.0.0.1:${PROXY_PORT:-8088}. BETTER_AUTH_URL must be that same origin
+# (http://127.0.0.1:<PROXY_PORT>), otherwise sign-in is refused (trusted origin) and the Host check in the Caddyfile
+# answers 421 for any other host name.
+#
+# Limits are deliberately modest (web 512m, worker 256m, migrate 256m, postgres 1g, proxy 128m; pids 256 to 512).
+# They stop a runaway container taking the machine; they are not tuned for production load.
+
+name: marketplace-manager
+
+x-db-url: &db-url postgres://marketplace:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack env file}@postgres:5432/${POSTGRES_DB:-marketplace_dev}
+
+# Log rotation for every service (default json-file driver has no size limit).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Application containers: no capabilities, no privilege gain, read-only root filesystem, writable /tmp only.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: marketplace
+      # Applied only when the data volume is first initialised. Changing it later in the env file does NOT change
+      # the database password; change it in Postgres (ALTER USER) as well or recreate the volume.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the stack env file}
+      POSTGRES_DB: ${POSTGRES_DB:-marketplace_dev}
+    volumes:
+      - marketplace_pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    # Keeps the image's default capabilities (its entrypoint drops privileges with gosu), but no privilege gain.
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 512
+    logging: *logging
+    healthcheck:
+      # TCP, not the unix socket: during first-time image initialisation the socket answers before TCP does,
+      # and migrate connects over TCP.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U marketplace -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: migrate
+    restart: "no"
+    mem_limit: 256m
+    pids_limit: 256
+    environment:
+      DATABASE_URL: *db-url
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: web
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    pids_limit: 512
+    environment:
+      DATABASE_URL: *db-url
+      # Auth (task F04, decision #74): web only, never the worker. An empty secret makes the app refuse to start
+      # (src/config.ts fails fast); compose.prod.yaml also refuses to render without one. BETTER_AUTH_URL is the ONE
+      # origin the browser uses (trusted origin and cookie scheme follow it): open http://127.0.0.1:8088, not localhost.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://127.0.0.1:8088}
+      # Optional: set to the proxy network's CIDR only if more than one proxy hop is added. Caddy sets a single
+      # X-Forwarded-For value, which Better Auth accepts without it.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+    volumes:
+      - app_storage:/data/storage
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: worker
+    restart: unless-stopped
+    init: true
+    mem_limit: 256m
+    pids_limit: 256
+    environment:
+      DATABASE_URL: *db-url
+      HEARTBEAT_FILE: /tmp/worker-heartbeat
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Healthy while the heartbeat file was touched within the last 90 s (the worker touches it every 30 s,
+      # HEARTBEAT_INTERVAL_MS overrides that for tests).
+      test: ["CMD", "node", "-e", "process.exit(Date.now()-require('fs').statSync(process.env.HEARTBEAT_FILE).mtimeMs<90000?0:1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    # Non-root on an unprivileged port: no capabilities are needed, so none are kept. Config and data live in tmpfs
+    # (plain HTTP, no certificates to persist).
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/data, /config, /tmp]
+    mem_limit: 128m
+    pids_limit: 256
+    logging: *logging
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-8088}:8080"
+    volumes:
+      - ./infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [internal, edge]
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  # No host access: db, web and worker live here.
+  internal:
+    internal: true
+  # Gives the proxy an outward route so its published port works (an internal-only network cannot publish).
+  edge: {}
+
+volumes:
+  marketplace_pgdata:
+  app_storage:

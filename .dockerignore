@@ -1,0 +1,23 @@
+# Keep the build context small and keep local secrets out of images.
+.git
+.github
+.claude
+.serena
+.idea
+.impeccable
+.vscode
+**/node_modules
+**/.output
+**/.nitro
+**/.tanstack
+**/.vitest
+temp
+docs
+**/.env
+**/.env.*
+!**/.env.example
+infrastructure/docker/stack.env
+*.pem
+*.key
+*.log
+.DS_Store

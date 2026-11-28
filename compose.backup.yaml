@@ -1,0 +1,18 @@
+# Backup skeleton (task F03). Not part of the default stack: use it explicitly with compose.yaml, e.g.
+#   docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.backup.yaml \
+#     run --rm backup version
+# (or pnpm backup:version). Destinations are open decision #70; RESTIC_REPOSITORY and RESTIC_PASSWORD have no
+# defaults and must be set in the environment or env file. No Docker socket is mounted. Real backup jobs
+# (pg_dump, schedule, retention) come later.
+services:
+  backup:
+    image: restic/restic:0.20.0
+    profiles: ["backup"]
+    restart: "no"
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:?set RESTIC_REPOSITORY (destination is open decision 70)}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:?set RESTIC_PASSWORD (destination is open decision 70)}
+    volumes:
+      - app_storage:/data/storage:ro
+    networks: [internal]
+    command: ["version"]
