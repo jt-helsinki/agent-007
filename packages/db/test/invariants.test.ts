@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { schema as s } from '../src/index.ts'
 import {
   allowSeveralWorkspaces, expectDbError, newAccount, newGraph, newLine, newListing, newMovement, newOrder, newProduct, newUser, newWorkspace, openDb, PG,
-  resetTables, restoreSingleWorkspace, unique,
+  resetTables, restoreSingleWorkspace, unique, withStockWrite,
 } from './helpers.ts'
 
 const { db, pool, close } = openDb()
@@ -81,7 +81,7 @@ describe('products and stock', () => {
     const ws = await newWorkspace(db)
     await expectDbError(newProduct(db, ws.id, { onHand: -1 }), { code: PG.check, constraint: 'products_on_hand_nonnegative' })
     const p = await newProduct(db, ws.id)
-    await expectDbError(db.update(s.products).set({ onHand: -1, reserved: 0 }).where(eq(s.products.id, p.id)), {
+    await expectDbError(withStockWrite(db, (tx) => tx.update(s.products).set({ onHand: -1, reserved: 0 }).where(eq(s.products.id, p.id))), {
       code: PG.check, constraint: ['products_on_hand_nonnegative', 'products_reserved_within_on_hand'],
     })
   })
@@ -93,10 +93,10 @@ describe('products and stock', () => {
     const ws = await newWorkspace(db)
     await expectDbError(newProduct(db, ws.id, { onHand: 2, reserved: 3 }), { code: PG.check, constraint: 'products_reserved_within_on_hand' })
     const p = await newProduct(db, ws.id, { onHand: 2 })
-    await expectDbError(db.update(s.products).set({ reserved: 3 }).where(eq(s.products.id, p.id)), {
+    await expectDbError(withStockWrite(db, (tx) => tx.update(s.products).set({ reserved: 3 }).where(eq(s.products.id, p.id))), {
       code: PG.check, constraint: 'products_reserved_within_on_hand',
     })
-    await expectDbError(db.update(s.products).set({ onHand: 1, reserved: 2 }).where(eq(s.products.id, p.id)), {
+    await expectDbError(withStockWrite(db, (tx) => tx.update(s.products).set({ onHand: 1, reserved: 2 }).where(eq(s.products.id, p.id))), {
       code: PG.check, constraint: 'products_reserved_within_on_hand',
     })
   })

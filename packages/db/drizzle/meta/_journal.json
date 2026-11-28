@@ -50,6 +50,13 @@
       "when": 1795882570096,
       "tag": "0006_triggers_and_single_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795885968093,
+      "tag": "0007_stock_guard",
+      "breakpoints": true
     }
   ]
 }

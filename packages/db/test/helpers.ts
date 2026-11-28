@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 import { expect } from 'vitest'
@@ -8,10 +9,20 @@ import { truncateAllPublicTables } from '../src/testing.ts'
 export type TestDb = ReturnType<typeof openDb>['db']
 
 /** OWNER connection to marketplace_test (the URL vitest.config.ts provides). */
-export function openDb(url: string | undefined = process.env.DATABASE_URL) {
-  const pool = new Pool({ connectionString: url })
+export function openDb(url: string | undefined = process.env.DATABASE_URL, max = 10) {
+  const pool = new Pool({ connectionString: url, max })
   return { pool, db: drizzle(pool, { schema }), close: () => pool.end() }
 }
+
+/**
+ * Runs `fn` in a transaction with the stock guard (migration 0007, products_stock_guard) opened, for tests that change
+ * products.on_hand or reserved directly on purpose (for example to prove a CHECK). Application code never does this.
+ */
+export const withStockWrite = <T>(db: TestDb, fn: (tx: Parameters<Parameters<TestDb['transaction']>[0]>[0]) => PromiseLike<T>): Promise<T> =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.stock_write', 'on', true)`)
+    return fn(tx)
+  })
 
 export const resetTables = (pool: Pool) => truncateAllPublicTables(pool)
 

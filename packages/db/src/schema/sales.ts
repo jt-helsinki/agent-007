@@ -4,17 +4,7 @@ import { products } from './catalog.ts'
 import { createdAt, currency, currencyCheck, id, minor, nonNegative, oneOf, updatedAt, version, versionCheck, notBlank } from './columns.ts'
 import { workspaceId } from './workspace.ts'
 import { listings, marketplaceAccounts } from './marketplace.ts'
-
-export const PAYMENT_STATES = ['pending', 'paid', 'partially_refunded', 'refunded', 'failed'] as const
-export const CANCELLATION_STATES = ['none', 'requested', 'cancelled'] as const
-export const FULFILMENT_STATES = ['unfulfilled', 'shipped', 'delivered', 'returned'] as const
-export const MOVEMENT_REASONS = [
-  'initial_stock', 'manual_adjustment', 'reservation', 'reservation_release', 'sale', 'cancellation', 'return_restock', 'correction',
-] as const
-export const FINANCIAL_ENTRY_TYPES = ['revenue', 'fee', 'refund', 'shipping', 'tax', 'adjustment'] as const
-export const COMPLETENESS = ['complete', 'estimated', 'incomplete'] as const
-export const EVENT_STATUSES = ['received', 'processing', 'processed', 'failed', 'ignored'] as const
-export const CONFLICT_STATUSES = ['open', 'resolved', 'dismissed'] as const
+import { CANCELLATION_STATES, COMPLETENESS, CONFLICT_STATUSES, EVENT_STATUSES, FINANCIAL_ENTRY_TYPES, FULFILMENT_STATES, MOVEMENT_REASONS, PAYMENT_STATES } from '@marketplace/domain'
 
 /** Incoming webhook/poll/Telegram events. Dedup key: (workspace, source, account, event key); account may be null. */
 export const incomingEvents = pgTable(

@@ -1,9 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { schema as s } from '../src/index.ts'
-import { newProduct, newWorkspace, openDb, resetTables } from './helpers.ts'
+import { newProduct, newWorkspace, openDb, resetTables, withStockWrite } from './helpers.ts'
 
-const { db, pool, close } = openDb()
+// 12 concurrent callers: the pool is larger than the number of callers, so no caller waits for a connection held by a blocked one.
+const { db, pool, close } = openDb(undefined, 20)
 afterAll(close)
 beforeEach(() => resetTables(pool))
 
@@ -25,7 +26,8 @@ describe('concurrent writers', () => {
     expect(row!.version).toBe(2)
   })
 
-  const decrement = (id: string) => db.update(s.products).set({ onHand: sql`${s.products.onHand} - 1` }).where(eq(s.products.id, id))
+  // The stock guard (migration 0007) is opened on purpose: these tests prove the CHECK constraints, not the guard.
+  const decrement = (id: string) => withStockWrite(db, (tx) => tx.update(s.products).set({ onHand: sql`${s.products.onHand} - 1` }).where(eq(s.products.id, id)))
   const dbError = (r: PromiseRejectedResult) => (r.reason as { cause?: { code?: string; constraint?: string } }).cause ?? (r.reason as { code?: string; constraint?: string })
 
   it('never lets concurrent decrements take stock below zero (a CHECK decides, not the application)', async () => {
@@ -62,6 +64,7 @@ describe('concurrent writers', () => {
     const sell = () =>
       db.transaction(async (tx) => {
         await tx.execute(sql`select id from products where id = ${product.id} for update`)
+        await tx.execute(sql`select set_config('app.stock_write', 'on', true)`)
         await tx.update(s.products).set({ onHand: sql`${s.products.onHand} - 1` }).where(eq(s.products.id, product.id))
       })
     const results = await Promise.allSettled([sell(), sell()])

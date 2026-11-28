@@ -5,9 +5,7 @@ import { products } from './catalog.ts'
 import { createdAt, id, minor, nonNegative, notBlank, oneOf, updatedAt, version, versionCheck } from './columns.ts'
 import { listingDesiredState, listingObservedState, listingOperationState } from './enums.ts'
 import { workspaceId } from './workspace.ts'
-
-export const ACCOUNT_ENVIRONMENTS = ['mock', 'sandbox', 'production'] as const
-export const ACCOUNT_HEALTH = ['unknown', 'healthy', 'degraded', 'failing', 'reauth_required'] as const
+import { ACCOUNT_ENVIRONMENTS, ACCOUNT_HEALTH } from '@marketplace/domain'
 
 /**
  * A connected marketplace account. NEVER store marketplace tokens in Better Auth's `account` table, and never store them in

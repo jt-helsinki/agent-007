@@ -15,6 +15,7 @@
     "db:ensure-app-role": "node --env-file-if-exists=../../apps/web/.env src/migrate.ts --ensure-app-role"
   },
   "dependencies": {
+    "@marketplace/domain": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },
