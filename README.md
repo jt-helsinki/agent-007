@@ -1,32 +1,8 @@
-# React + TypeScript + Vite
+# Marketplace Manager (repo: agent-007)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A single-seller inventory, marketplace-listing, sales and reporting workspace for eBay and Etsy, with Telegram photo capture. Nothing is built yet: the code is still the default Vite + React template.
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+- Specs: `docs/requirements.md`, `docs/architecture.md`, `docs/product-design.md`, `docs/implementation-plan.md`.
+- Working rules for people and agents: `AGENTS.md` and `CLAUDE.md`.
+- Tasks, phases and decisions: GitHub Issues and Milestones, shown on the Kanban board at https://github.com/users/jt-helsinki/projects/1. How to use it: `docs/agentic-kit.md`.
+- Agent workflow (`/x-supervised`, `/x-milestone`, `/x-autonomous`): `.claude/workflows/WORKFLOW_POLICY.md`.

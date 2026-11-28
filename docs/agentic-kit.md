@@ -46,6 +46,25 @@ Run the same command again. Claude continues from the open GitHub issues and mil
 
 `/x-feature-workflow` runs one feature end to end without the backlog modes. Use it for work that is not a tracked task; it still follows the shared policy. Add it as a GitHub issue first if it should be tracked.
 
+## Tracker and Kanban board
+
+Work is tracked on GitHub, not in markdown. Everything is in `jt-helsinki/agent-007` (private).
+
+| Thing | Where | How to see it |
+|---|---|---|
+| Tasks (`F01`…`H07`, 48) | Issues labelled `task`, one per plan ID | `gh issue list --label task --state open` |
+| Phases (`P0`–`P7`) | GitHub Milestones | `gh api repos/jt-helsinki/agent-007/milestones` |
+| Decisions (`A01`–`A12` and open gaps) | Issues labelled `decision` plus one `decision:*` label | `gh issue list --label decision` |
+| Kanban board | Project #1 "Marketplace Manager": https://github.com/users/jt-helsinki/projects/1 | Open the link; tasks only |
+
+**Reading the board.** Columns are the task states: Proposed, Ready, In progress, In review, Blocked, Done. Each card is a task issue; open it for the acceptance text, its `Depends on` and `Decisions` references, and the evidence comments (commands run, results, commit, PR). Group or filter by Milestone to see one phase.
+
+**Who moves cards.** Claude sets the task's `status:*` label and the board Status together as it works (Ready after scope is confirmed, In progress when work starts, In review at the checklist, Blocked with a reason comment). Done happens when the pull request carrying `Closes #<n>` is merged; you merge it, and you should then move the card to Done if it has not moved. Add new cards to the board with `gh project item-add 1 --owner jt-helsinki --url <issue url>`. The `status:*` label is the authority if the two disagree, and the exact commands are in `.claude/workflows/WORKFLOW_POLICY.md` (*Tracker*).
+
+**Decisions.** They are not on the board. Claude asks you each open decision as a selectable question; your answer is recorded as a comment and the label moves to `decision:accepted` or `decision:rejected`. Only you accept a decision.
+
+**Adding work.** Open an issue with the `task` and `status:proposed` labels on the right milestone, add it to the board, and follow the title format `<ID>: <title>`.
+
 ## Agents and skills
 
 The main session coordinates work using the `x-orchestrator` skill and the chosen mode skill.
