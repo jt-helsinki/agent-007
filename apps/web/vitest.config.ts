@@ -9,5 +9,6 @@ export default defineConfig(({ mode }) => ({
     globalSetup: ['test/global-setup.ts'],
     env: testEnv(mode),
     testTimeout: 15000,
+    fileParallelism: false, // test files share one database and truncate the auth tables
   },
 }))
