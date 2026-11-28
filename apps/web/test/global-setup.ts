@@ -5,7 +5,7 @@ import { TEST_DATABASE_NAME, testEnv } from './test-env'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
-/** Creates the test database if needed, applies the committed migrations and empties the spike table. */
+/** Creates the test database if needed, applies the committed migrations and empties the spike and auth tables. */
 export default async function setup() {
   const testUrl = testEnv().DATABASE_URL
   if (!testUrl) throw new Error('DATABASE_URL is not set. Copy apps/web/.env.example to apps/web/.env.')
@@ -27,7 +27,8 @@ export default async function setup() {
     const pool = new Pool({ connectionString: testUrl })
     try {
       await migrate(drizzle(pool), { migrationsFolder: './drizzle' })
-      await pool.query('truncate table spike_draft')
+      // Auth tables too: each run starts with no owner. (Better Auth keeps rate limits in memory, no table.)
+      await pool.query('truncate table spike_draft, "user", session, account, verification cascade')
     } finally {
       await pool.end()
     }

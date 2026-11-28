@@ -108,7 +108,7 @@ In `/x-supervised` and `/x-milestone`, a task becomes `Done` only after the user
 
 ## Task commits
 
-**Not yet confirmed for this project.** This and *Branches, worktrees and pull requests* describe a standing-approval model carried over from the kit this policy was copied from; record the actual date the owner confirms it here before relying on it, especially in `/x-autonomous`. Until then, treat each commit/branch/push as needing an explicit go-ahead. Once confirmed: the owner has given standing approval for one local commit per task, at the point each mode defines, and for the next section's branch/worktree/PR model.
+**Confirmed by the owner on 2026-11-28 (decision #73).** The owner has given standing approval for one local commit per task, at the point each mode defines, and for the next section's branch/worktree/PR model (local branches and worktrees, merging task branches into the run's own milestone branch, pushing the run's own `task/*` and `milestone/*` branches, opening the PR). Pushing to `main`, merging PRs, force-pushing and deleting branches stay gated.
 
 `scripts/gitflow.sh commit <ID> -- <paths>` does the mechanics (stages only those paths, refuses on `main`, writes `<ID>: <title>`, body from the checks); the rules it doesn't enforce:
 
@@ -121,7 +121,7 @@ The main session makes the commit. Subagents never commit.
 
 ## Branches, worktrees and pull requests
 
-Assumes the same not-yet-confirmed owner decision. Every backlog mode works on its own branches and ends with a pull request whose body has `Closes #<task issue>` (a milestone PR closes every task it finishes). A human merges it, which closes the issue(s) and makes the task(s) `Done`. **`scripts/gitflow.sh` (run it with no arguments for the full usage) implements every mechanical step** — branch naming, worktree setup and dependency install, recording the branch's base, staging, merge order and checks, PR body and `Closes #n`, pushing, commenting the PR URL, moving the card — so nothing below should be re-derived by hand.
+Covered by the same standing approval (#73). Every backlog mode works on its own branches and ends with a pull request whose body has `Closes #<task issue>` (a milestone PR closes every task it finishes). A human merges it, which closes the issue(s) and makes the task(s) `Done`. **`scripts/gitflow.sh` (run it with no arguments for the full usage) implements every mechanical step** — branch naming, worktree setup and dependency install, recording the branch's base, staging, merge order and checks, PR body and `Closes #n`, pushing, commenting the PR URL, moving the card — so nothing below should be re-derived by hand.
 
 | Mode | Integration branch | Task work | Pull request |
 |---|---|---|---|
