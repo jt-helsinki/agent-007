@@ -59,7 +59,17 @@ Work is tracked on GitHub, not in markdown. Everything is in `jt-helsinki/agent-
 
 **Reading the board.** Columns are the task states: Proposed, Ready, In progress, In review, Blocked, Done. Each card is a task issue; open it for the acceptance text, its `Depends on` and `Decisions` references, and the evidence comments (commands run, results, commit, PR). Group or filter by Milestone to see one phase.
 
-**Who moves cards.** Claude sets the task's `status:*` label and the board Status together as it works (Ready after scope is confirmed, In progress when work starts, In review at the checklist, Blocked with a reason comment). Done happens when the pull request carrying `Closes #<n>` is merged; you merge it, and you should then move the card to Done if it has not moved. Add new cards to the board with `gh project item-add 1 --owner jt-helsinki --url <issue url>`. The `status:*` label is the authority if the two disagree, and the exact commands are in `.claude/workflows/WORKFLOW_POLICY.md` (*Tracker*).
+**Who moves cards.** The agent workflows manage the board themselves, through one helper, `scripts/board.sh`, which swaps the task's `status:*` label and moves its card together: `status <issue> <state>`, `comment <issue> <file>`, `add <issue>` and `sync`. `/x-supervised`, `/x-milestone` and `/x-autonomous` each run `sync` first, then move cards as work progresses: Ready once scope is confirmed, In progress when work starts, In review at the checklist or when the PR is opened, Blocked with a reason comment. They also post the evidence as issue comments and open a decision issue for any new decision.
+
+**The one thing only you do: merge.** Claude never merges a pull request. Merging the PR that carries `Closes #<n>` closes the task issue, but GitHub cannot move the card, so the next run's `sync` (or `scripts/board.sh sync` run by you) moves it to Done and unlocks dependent tasks. With `/x-autonomous`, tasks whose PRs are open stay In review until you merge them; merge, run it again, and it carries on from there. The `status:*` label is the authority if the label and card ever disagree; `sync` repairs the card. Details: `.claude/workflows/WORKFLOW_POLICY.md` (*Tracker*).
+
+**Permissions for unattended runs.** Each `scripts/board.sh` call is a shell command, so Claude Code will ask before each one unless you allow it. To let `/x-autonomous` run without prompts, add this to `.claude/settings.json` (or `settings.local.json`):
+
+```json
+{ "permissions": { "allow": ["Bash(bash scripts/board.sh:*)", "Bash(scripts/board.sh:*)"] } }
+```
+
+The other commands the workflows use (`gh issue …`, `gh pr create`, `git`) will also prompt unless allowed; the `/fewer-permission-prompts` skill can build that list from your history.
 
 **Decisions.** They are not on the board. Claude asks you each open decision as a selectable question; your answer is recorded as a comment and the label moves to `decision:accepted` or `decision:rejected`. Only you accept a decision.
 

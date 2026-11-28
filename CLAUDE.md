@@ -8,6 +8,10 @@ Use the kit in `.claude/` (see `docs/agentic-kit.md`): `/x-supervised <task ID>`
 
 For substantial UI work use the `impeccable` skill from the main session, with Untitled UI React as the component foundation (`docs/product-design.md` §3).
 
+## Tracker
+
+Change task state only with `scripts/board.sh` (see `docs/agentic-kit.md`); never edit labels or board cards by hand-running `gh`.
+
 ## Commands
 
 Only the template scripts exist today: `npm run dev`, `npm run build`, `npm run lint`. The pnpm workspace scripts replace them in task F02; update this section then. Kit structure check: `bash scripts/check-agentic-kit.sh`.
