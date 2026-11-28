@@ -14,7 +14,7 @@ Use the scripts, not hand-built `gh`/`git` sequences: `scripts/board.sh` (tracke
 
 ## Commands
 
-Only the template scripts exist today: `npm run dev`, `npm run build`, `npm run lint`. The pnpm workspace scripts replace them in task F02; update this section then. Run the checks with `bash scripts/check.sh`; kit structure check: `bash scripts/check-agentic-kit.sh`.
+pnpm workspace (`apps/web`). From the repo root: `pnpm install`, `pnpm db:up` (Postgres in Docker, host port 5433), `pnpm db:migrate`, `pnpm dev`, `pnpm test`, `pnpm build`, `pnpm smoke` (builds and runs the production server). Run all checks with `bash scripts/check.sh`; kit structure check: `bash scripts/check-agentic-kit.sh`. Docker Compose must be given `--env-file apps/web/.env` (the `db:*` scripts do) because the repo-root `.env` is local tooling config that Compose must not read.
 
 ## Local environment
 

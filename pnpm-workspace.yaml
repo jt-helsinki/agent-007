@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+allowBuilds:
+  esbuild: false
+permissions:
+  '@tanstack/db':
+    skills: false
+  '@tanstack/react-db':
+    skills: false
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/react-start':
+    skills: false

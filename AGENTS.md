@@ -8,7 +8,9 @@ Single-seller inventory, marketplace-listing, sales and reporting workspace for 
 
 ## Current state
 
-The repository still holds the default Vite + React template (npm). Nothing from the specs is built or tested yet. The target layout and stack are in `docs/architecture.md` §2 and §4 and the first tasks are P0 in `docs/implementation-plan.md`. Library versions are pinned only after the F01 compatibility spike; do not assume any listed library works on Apple Silicon or the current Node until verified.
+F01 (stack spike) replaced the Vite template with a pnpm workspace: `apps/web` is TanStack Start + Untitled UI + TanStack DB + Drizzle on PostgreSQL, with one throwaway `spike_draft` table that task I01 replaces. Everything else in the specs is still unbuilt. The target layout is `docs/architecture.md` §2 and §4; the plan is `docs/implementation-plan.md`. Verified on one machine only (arm64 macOS, Node 26 LTS, pnpm 12); Intel and Linux remain unverified until H01. Two dependencies are release candidates and are pinned exactly, accepted as exceptions in decision #71 (revisit at stable, at the latest before H01): `@tanstack/db` and `@tanstack/react-db` 1.0.0-rc.1.6, and `nitro` 3.0.261103-rc. The Node line to pin is 26 LTS. pnpm 12 blocks dependency install scripts; the denials (including the AI-agent `skills` that TanStack packages ship) are recorded in `pnpm-workspace.yaml`, and none are approved.
+
+Known spike shortcuts, each owned by a task (details in that task's issue): the schema, db client and data functions live in `apps/web` and move to `packages/db` and `packages/domain` in I01; the server functions are unauthenticated and collections are module-level singletons (safe only because the data routes are `ssr: false`), both fixed in F04; the dev compose file is Postgres only (F03). Tests run in a separate `marketplace_test` database on the same Docker Postgres, never against the dev data.
 
 ## Target stack (from `docs/architecture.md`, not yet installed)
 
@@ -31,5 +33,5 @@ Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI 
 - Work in thin vertical slices with executable tests; inspect files and group coherent work rather than speculative rewrites.
 - Task IDs are the plan's (F01, I01, C01, M01, S01, E01, RPT01, OPS01, H01…). Milestones are the plan's phases P0–P7. Wherever the policy says `T-XXX` or `M<n>`, read these.
 - The task inventory, status and evidence are GitHub Issues (label `task`) attached to GitHub Milestones (`P0`–`P7`); decisions are issues labelled `decision` (see `.claude/workflows/WORKFLOW_POLICY.md` for the exact labels and state machine). `gh issue list --label task --state open` and `gh issue list --label decision --state open` are the starting points each session; the Kanban board is https://github.com/users/jt-helsinki/projects/1. Evidence (commands run, results, commit hashes) goes in issue comments, not in a file.
-- Package manager is pnpm (installed). Until F02 lands, the template's npm scripts (`dev`, `build`, `lint`) are all that exist.
+- Package manager is pnpm. Scripts are in the root `package.json` (see `CLAUDE.md`). Version pinning, CI and lint configuration are task F02.
 - Run checks with `bash scripts/check.sh` (one line per step). Use `scripts/board.sh` and `scripts/gitflow.sh` for tracker and git steps. Check the kit with `bash scripts/check-agentic-kit.sh`.
