@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   addProductImage, createProduct, deleteProductImage, ensureWorkspaceForOwner, getProduct, getProductImage, imageVariantsSchema, inventoryLedgerSum, listAudit,
   listProductFacets, listProductImages, listProducts, nextSku, parseImageVariants, ProductError, recordAudit, redactChange, reorderProductImages,
-  isSecretKey, schema as s, setImageDerivatives, setPrimaryImage, updateProduct, type ProductRow,
+  isSecretKey, schema as s, setImageDerivatives, setPrimaryImage, updateProduct, type CreateProductInput, type ProductRow,
 } from '../src/index.ts'
 import { allowSeveralWorkspaces, newProduct, newUser, newWorkspace, openDb, resetTables, restoreSingleWorkspace } from './helpers.ts'
 
@@ -26,7 +26,7 @@ async function setup() {
   const base = { workspaceId: ws.id, actorUserId: user.id }
   return { ws, user, base }
 }
-const create = (base: { workspaceId: string; actorUserId: string }, over: Partial<Parameters<typeof createProduct>[1]> = {}) =>
+const create = (base: { workspaceId: string; actorUserId: string }, over: Partial<Omit<CreateProductInput, 'actor' | 'actorUserId'>> = {}) =>
   createProduct(db, { ...base, originalTitle: 'Brass candle holder', currency: 'EUR', ...over })
 
 const auditOf = (productId: string) => pool.query(`select action, change, actor_user_id from audit_logs where target_id = $1 order by occurred_at, id`, [productId]).then((r) => r.rows)

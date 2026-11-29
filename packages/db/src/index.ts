@@ -23,3 +23,8 @@ export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './i
 export type { ImageVariant } from './image-variants.ts'
 export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
+export {
+  recordIncomingMessage, requestFinalisation, cancelSubmission, finaliseSubmission, getSubmission, listSubmissionFiles, getCaptureTimings, SubmissionConflictError,
+  setTelegramHooks, FINALISE_TASK, CAPTURE_SETTING_KEY, FILE_ERROR_LATE, FILE_ERROR_CANCELLED,
+} from './telegram-submissions.ts'
+export type { IncomingMessage, IntakeResult, CommandResult, RequestFinalisationResult, CancelResult, FinaliseResult, SubmissionRow, TelegramHooks, FilesPendingEvent, TelegramSubmissionEvent } from './telegram-submissions.ts'

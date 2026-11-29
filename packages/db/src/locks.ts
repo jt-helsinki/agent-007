@@ -7,4 +7,6 @@
 export const ADVISORY_LOCKS = {
   /** `ensureWorkspaceForOwner`: serialises the first creation of the workspace and owner membership (transaction-level). */
   ensureWorkspace: 7_403_101,
+  /** Telegram grouping (C02): serialises one chat's incoming messages and commands (transaction-level, second key = hash of workspace and chat). */
+  telegramChat: 7_403_131,
 } as const

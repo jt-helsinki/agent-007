@@ -59,9 +59,11 @@ const inTx = <T>(fn: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Pr
 
 describe('task catalogue and payload rules', () => {
   it('has the infrastructure tasks only, every schema strict (an unknown key is refused)', () => {
-    expect(TASK_NAMES.sort()).toEqual(['system.fail_n_times', 'system.ping', 'system.sleep'])
+    // Tasks of other areas (telegram.*, ...) are covered by their own test files.
+    const systemTasks = TASK_NAMES.filter((name) => name.startsWith('system.'))
+    expect([...systemTasks].sort()).toEqual(['system.fail_n_times', 'system.ping', 'system.sleep'])
     const samples: Record<string, unknown> = { 'system.ping': { note: 'hi' }, 'system.fail_n_times': { failures: 1 }, 'system.sleep': { ms: 10 } }
-    for (const name of TASK_NAMES) {
+    for (const name of systemTasks) {
       expect(() => parsePayload(name, samples[name])).not.toThrow()
       expect(() => parsePayload(name, { ...(samples[name] as object), extra: 1 })).toThrow(JobError)
       expect(TASKS[name].maxAttempts).toBeGreaterThanOrEqual(1)
