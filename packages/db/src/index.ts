@@ -23,3 +23,8 @@ export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './i
 export type { ImageVariant } from './image-variants.ts'
 export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
+export {
+  imageIdForTelegramFile, uuidV5, loadTelegramFileContext, attachTelegramImage, attachRefusal, recordTelegramFileFailure, telegramPhotoCounts, knownImageKeys, MediaAttachError,
+  enqueueDownload, enqueueFileDownloads, retryTelegramFile, reconcileStrandedMedia, DOWNLOAD_QUEUE, DOWNLOAD_MAX_ATTEMPTS,
+} from './telegram-media.ts'
+export type { TelegramFileContext, AttachInput, AttachRefusal, TelegramPhotoCounts } from './telegram-media.ts'

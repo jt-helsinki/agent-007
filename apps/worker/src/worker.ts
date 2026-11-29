@@ -6,7 +6,12 @@ import { Client, Pool } from 'pg'
 import { dbFromPool, describeError, enabledTaskNames, reconcileJobLedger, releaseOrphanedLocks, writeWorkerHeartbeat, type Db } from '@marketplace/db'
 import type { WorkerSettings } from './config.ts'
 import { makeGraphileLogger } from './logger.ts'
+import { FilesystemStorage } from '@marketplace/storage'
+import { threadDeriver } from './media/derive-pool.ts'
+import type { WorkerServices } from './media/services.ts'
+import { unconfiguredTelegramFileClient } from './telegram/file-client.ts'
 import { handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
+import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
 /**
@@ -31,6 +36,8 @@ export type StartOptions = {
   version: string
   /** Tests substitute handlers; production uses the registry. */
   handlers?: TaskHandlers
+  /** Tests substitute parts of the media services (storage, Telegram client, derivation); the rest comes from the settings. */
+  services?: Partial<WorkerServices>
   log?: (line: string) => void
   /** Called once if the single-instance lock connection errors or ends: the lock is gone, so the caller must stop and exit 1. */
   onLockLost?: () => void
@@ -62,6 +69,14 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   // Graphile checks that every checked-out client has an error listener too.
   pool.on('connect', (client) => client.on('error', (error) => log(`worker: database client error: ${describe(error)}`)))
   const db = dbFromPool(pool)
+  const fsStorage = settings.storageRoot ? new FilesystemStorage(settings.storageRoot) : null
+  const services: WorkerServices = {
+    storage: fsStorage,
+    sweepTmp: fsStorage ? (maxAgeMs) => fsStorage.sweepTmp(maxAgeMs) : null,
+    telegramFiles: unconfiguredTelegramFileClient, // the real client is C01
+    derive: threadDeriver,
+    ...options.services,
+  }
 
   let lock: Client | undefined
   let closing = false
@@ -117,7 +132,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     const unknown = queued.rows.map((r) => r.task_identifier).filter((name) => !(enabled as string[]).includes(name))
     runner = await run({
       pgPool: pool,
-      taskList: buildTaskList(options.handlers ?? realHandlers, db, { enabled, unknown, secrets, log }),
+      taskList: buildTaskList(options.handlers ?? realHandlers, db, { enabled, unknown, secrets, services, log }),
       concurrency: settings.concurrency,
       pollInterval: settings.pollIntervalMs,
       noHandleSignals: true, // index.ts owns SIGTERM/SIGINT
@@ -127,7 +142,19 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
       logger: makeGraphileLogger(secrets, log),
     })
     log('worker: started, database reachable')
+    // The 6-hour tmp sweep is an application schedule (docs/worker.md): seed its self-rescheduling chain, idempotently. Before the
+    // owner exists there is no workspace to attach the job to; the heartbeat tick below tries again until it works.
+    let sweepSeeded = !services.sweepTmp
+    const seedSweep = () => {
+      if (sweepSeeded) return
+      ensureSweepScheduled(db).then(
+        (ok) => void (sweepSeeded = ok),
+        (error) => log(`worker: could not schedule the storage sweep: ${describe(error)}`),
+      )
+    }
+    seedSweep()
     timer = setInterval(() => {
+      seedSweep()
       beat()
       log('worker: heartbeat')
     }, settings.heartbeatIntervalMs)

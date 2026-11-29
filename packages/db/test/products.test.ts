@@ -386,15 +386,17 @@ describe('product images', () => {
     expect(await getProductImage(db, a.base.workspaceId, randomUUID())).toBeNull()
   })
 
-  it('refuses to delete an image a Telegram file still points at', async () => {
+  it('deletes an image a Telegram file points at: the file row is detached and marked failed (image_deleted), never re-downloaded', async () => {
     const { base, ws } = await setup()
     const p = await create(base)
     const img = await add(base, p.id)
     const [sub] = await db.insert(s.telegramSubmissions).values({ workspaceId: ws.id, chatId: 1n, senderId: 2n }).returning()
     const [msg] = await db.insert(s.telegramMessages).values({ workspaceId: ws.id, submissionId: sub!.id, updateId: 1n, chatId: 1n, messageId: 1n }).returning()
     await db.insert(s.telegramFiles).values({ workspaceId: ws.id, messageId: msg!.id, fileId: 'f', productImageId: img.image.id })
-    await expect(deleteProductImage(db, { ...base, productId: p.id, imageId: img.image.id })).rejects.toMatchObject({ code: 'image_in_use' })
-    expect(await listProductImages(db, ws.id, p.id)).toHaveLength(1)
+    await deleteProductImage(db, { ...base, productId: p.id, imageId: img.image.id })
+    expect(await listProductImages(db, ws.id, p.id)).toHaveLength(0)
+    const [file] = await db.select().from(s.telegramFiles).where(eq(s.telegramFiles.workspaceId, ws.id))
+    expect(file).toMatchObject({ productImageId: null, downloadState: 'failed', lastError: 'image_deleted' })
   })
 })
 
