@@ -7,13 +7,14 @@ import { jsonError, routeContext } from '../server/route-auth'
 import { getStorage } from '../server/storage'
 
 // GET /api/images/<imageId>/<variant>: the ONLY way a stored image leaves the server (docs/storage.md, authorisation contract).
+// `?download=1` only changes Content-Disposition to attachment with a generated name (task C08).
 // variant = `original`, `thumb-320`, `web-1600` (whatever the row lists). Authenticated, workspace-scoped, 404 for unknown AND
 // foreign ids, key/mime/size/hash from the database row, no path or key in any answer.
 async function handle({ request, params }: { request: Request; params: { id: string; variant: string } }) {
   const auth = await routeContext(request, { mutating: false })
   if ('response' in auth) return auth.response
   try {
-    const result = await serveImageCore({ db: getDb(), storage: await getStorage() }, auth.ctx, params.id, params.variant, request.headers.get('if-none-match'))
+    const result = await serveImageCore({ db: getDb(), storage: await getStorage() }, auth.ctx, params.id, params.variant, request.headers.get('if-none-match'), { download: new URL(request.url).searchParams.get('download') === '1' })
     if (result.status === 404) return jsonError(404, 'not_found')
     if (result.status === 304) return new Response(null, { status: 304, headers: result.headers })
     return new Response(Readable.toWeb(result.stream) as ReadableStream, { status: 200, headers: result.headers })

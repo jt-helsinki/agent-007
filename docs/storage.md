@@ -88,7 +88,7 @@ Storage is never served directly: no static mount, no directory listing, Caddy h
 1. runs behind `requireAuth` (the route file must be added to the allowlist in `apps/web/test/server-fn-guard.test.ts` with review) and checks the caller's workspace membership;
 2. looks up `product_images` by the id in the URL AND the caller's `workspace_id`; no row means 404 (the same answer as for another workspace's row);
 3. reads `storage_key`, `mime`, `bytes`, `sha256` from the ROW only, never a key or path from the request;
-4. streams `storage.get(key)` and sets the headers from `imageResponseHeaders(row)`: `Content-Type` from the stored mime, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` (no client file name is ever echoed), `Cache-Control: private`, a strict `Content-Security-Policy`, `ETag` from sha256. The helper returns null for any mime outside jpeg/png/webp (so SVG is never served); the route answers 404 then.
+4. streams `storage.get(key)` and sets the headers from `imageResponseHeaders(row)`: `Content-Type` from the stored mime, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` (no client file name is ever echoed; with `?download=1` it is `attachment; filename="yyyy-MM-dd-HHmmss-<product-slug>[-n].<ext>"`, see *Download names* below), `Cache-Control: private`, a strict `Content-Security-Policy`, `ETag` from sha256. The helper returns null for any mime outside jpeg/png/webp (so SVG is never served); the route answers 404 then.
 
 The route exists since I05 (`apps/web/src/routes/api.images.$id.$variant.ts`, logic in `src/server/images.core.ts`); it also requires the derivative key to lie under the image's own prefix.
 
@@ -131,6 +131,15 @@ Status (I06): the volume is in the local Restic backup (`scripts/backup.sh`, tmp
 `product_images.variants` and `upload_state` are written by exactly two parties: the web upload path (I05) and the derivative worker (C03). Both use `storeDerivatives` / `deriveAndStore` (`@marketplace/storage/derive`, storage is a parameter) to write the files and `setImageDerivatives` (`packages/db`, no version bump, no audit: derivatives are not content) to record them; an upload may insert the row as `pending` with no variants first. `packages/db` owns the value shape (`imageVariantsSchema`, validated on every write; an invalid stored value reads as no variants) because the domain package may not depend on Zod and storage must not import the database. `upload_state = 'failed'` means derivation failed (original kept).
 
 ## Accepted risk: image cache headers
+
+### Download names (task C08)
+
+`GET /api/images/<id>/<variant>?download=1` (exactly `1`; anything else is inline) changes only the browser's save name. The name is computed per request from the row and its product, never stored, and no file or key is renamed (keys stay random and immutable). Rules (pure helpers in `@marketplace/domain`, `download-name.ts`):
+
+- Date and time: the image row's `created_at` (upload time) in UTC, `yyyy-MM-dd-HHmmss`.
+- Slug: the product's current `title`, else `original_title`, else SKU (the first that leaves something after sanitising), else `product`. ASCII only: accents folded (NFKD), everything else non-alphanumeric (quotes, CR/LF, slashes, dots, non-Latin scripts, emoji) becomes one hyphen, lower case, at most 60 characters. Because the slug is ASCII there is no RFC 6266 `filename*`; `attachmentDisposition` throws on any name outside `[A-Za-z0-9._-]`.
+- Extension from the served file's mime (`jpg`, `png`, `webp`); the original keeps its type, a derivative its own.
+- Collisions: images of one product whose `created_at` falls in the same UTC second are numbered by `created_at`, then id: the first has no suffix, then `-2`, `-3` before the extension. The number can change if an image is deleted or the product renamed (the name is a save-dialog hint only).
 
 Images are served with `Cache-Control: private, max-age=0, must-revalidate` (from `imageResponseHeaders`). `private` keeps shared caches out, but the browser may keep the bytes after sign-out on a shared machine. Accepted for a single-owner tool; revisit (`no-store`) if the app is ever used on shared devices.
 

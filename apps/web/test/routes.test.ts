@@ -10,7 +10,7 @@ import { MAX_UPLOADS_IN_FLIGHT, tryAcquireUpload, uploadsInFlight } from '../src
 import { createProductCore, type Ctx } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
 import { owner, sessionCookie } from './auth-test-helpers'
-import { fixture, resetAll, seedOwner } from './product-test-helpers'
+import { fixture, resetAll, restoreSingleWorkspace, secondWorkspace, seedOwner } from './product-test-helpers'
 
 // Lets one test make the storage factory fail with a real TypeError; everything else uses the real storage.
 vi.mock('../src/server/storage', async (original) => {
@@ -43,7 +43,10 @@ beforeEach(async () => {
   cookie = sessionCookie(response).pair
   productId = (await createProductCore(getDb(), ctx, createProductInput.parse({ originalTitle: 'Lamp', currency: 'EUR' }))).product.id
 })
-afterAll(cleanStorage)
+afterAll(async () => {
+  await restoreSingleWorkspace()
+  cleanStorage()
+})
 
 function upload(bytes: Uint8Array | null, over: { cookie?: string | null; origin?: string | null; id?: string; filename?: string; field?: string; type?: string } = {}) {
   const form = new FormData()
@@ -57,6 +60,8 @@ function upload(bytes: Uint8Array | null, over: { cookie?: string | null; origin
 }
 const view = (id: string, variant: string, headers: Record<string, string> = {}) =>
   get({ request: new Request(`${ORIGIN}/api/images/${id}/${variant}`, { headers }), params: { id, variant } })
+const download = (id: string, variant: string, headers: Record<string, string> = {}, query = '?download=1') =>
+  get({ request: new Request(`${ORIGIN}/api/images/${id}/${variant}${query}`, { headers }), params: { id, variant } })
 const imageCount = async () => (await getDb().execute(sql`select count(*)::int as n from product_images`)).rows[0]!.n
 
 describe('POST /api/products/<id>/images', () => {
@@ -129,6 +134,87 @@ describe('GET /api/images/<id>/<variant>', () => {
   it('is not CSRF-relevant: a cross-site Origin does not matter for a GET, but the session still does', async () => {
     const { image } = await (await upload(fixture('photo.jpg'))).json()
     expect((await view(image.id, 'original', { cookie, origin: 'https://evil.example' })).status).toBe(200)
+  })
+})
+
+describe('GET /api/images/<id>/<variant>?download=1 (task C08)', () => {
+  const setStamp = (id: string, iso: string) => getDb().execute(sql`update product_images set created_at = ${iso}::timestamptz where id = ${id}`)
+
+  it('sends attachment with <UTC date>-<slug>.<ext> (variant derives the extension), the same hardened headers, and inline without the flag', async () => {
+    const { image } = await (await upload(fixture('photo.png'))).json()
+    await setStamp(image.id, '2026-03-04T23:59:58.250+02:00') // 21:59:58 UTC
+    const original = await download(image.id, 'original', { cookie })
+    expect(original.status).toBe(200)
+    expect(original.headers.get('content-disposition')).toBe('attachment; filename="2026-03-04-215958-lamp.png"')
+    expect(original.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(original.headers.get('content-security-policy')).toContain("default-src 'none'")
+    await original.arrayBuffer()
+    const thumb = await download(image.id, 'thumb-320', { cookie })
+    expect(thumb.headers.get('content-type')).toBe('image/png')
+    expect(thumb.headers.get('content-disposition')).toMatch(/^attachment; filename="2026-03-04-215958-lamp\.png"$/)
+    await thumb.arrayBuffer()
+    for (const query of ['', '?download=0', '?download=true', '?download=', '?download=1x']) {
+      const res = await download(image.id, 'original', { cookie }, query)
+      expect(res.headers.get('content-disposition'), query).toBe('inline')
+      await res.arrayBuffer()
+    }
+  })
+
+  it('uses the CURRENT title, else the original title, else the SKU, and never lets a hostile title into the header', async () => {
+    const { image } = await (await upload(fixture('photo.jpg'))).json()
+    await setStamp(image.id, '2026-01-02T03:04:05Z')
+    const name = async () => { const r = await download(image.id, 'original', { cookie }); await r.arrayBuffer(); return r.headers.get('content-disposition') }
+    expect(await name()).toBe('attachment; filename="2026-01-02-030405-lamp.jpg"')
+    await getDb().execute(sql`update products set title = ${'Crème "brûlée"\r\n/../Set-Cookie: a=b; ü'} where id = ${productId}`)
+    const hostile = (await name())!
+    expect(hostile).toBe('attachment; filename="2026-01-02-030405-creme-brulee-set-cookie-a-b-u.jpg"')
+    expect(hostile).not.toMatch(/[\r\n\\/]|filename\*/)
+    await getDb().execute(sql`update products set title = ${'台灣'}, original_title = ${'🙂'} where id = ${productId}`)
+    expect(await name()).toMatch(/^attachment; filename="2026-01-02-030405-p-\d+\.jpg"$/)
+  })
+
+  it('numbers same-second images of one product -2, -3 by created_at then id, and not across products or seconds', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 3; i++) ids.push((await (await upload(fixture('photo.jpg'))).json()).image.id)
+    const other = (await createProductCore(getDb(), ctx, createProductInput.parse({ originalTitle: 'Lamp', currency: 'EUR' }))).product.id
+    const otherImage = (await (await upload(fixture('photo.jpg'), { id: other })).json()).image.id
+    await setStamp(ids[0]!, '2026-05-06T07:08:09.900Z')
+    await setStamp(ids[1]!, '2026-05-06T07:08:09.100Z')
+    await setStamp(ids[2]!, '2026-05-06T07:08:10.000Z')
+    await setStamp(otherImage, '2026-05-06T07:08:09.500Z')
+    const names = await Promise.all([ids[1]!, ids[0]!, ids[2]!, otherImage].map(async (id) => {
+      const r = await download(id, 'original', { cookie }); await r.arrayBuffer(); return r.headers.get('content-disposition')
+    }))
+    expect(names).toEqual([
+      'attachment; filename="2026-05-06-070809-lamp.jpg"', 'attachment; filename="2026-05-06-070809-lamp-2.jpg"',
+      'attachment; filename="2026-05-06-070810-lamp.jpg"', 'attachment; filename="2026-05-06-070809-lamp.jpg"',
+    ])
+    // A rename of the product changes the name; the stored key does not.
+    const keys = await getDb().execute(sql`select storage_key from product_images where id = ${ids[0]!}`)
+    expect(String(keys.rows[0]!.storage_key)).toMatch(/^originals\/[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f-]{36}\.jpg$/)
+  })
+
+  it('same-second ties on created_at fall back to the id order', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 2; i++) ids.push((await (await upload(fixture('photo.jpg'))).json()).image.id)
+    for (const id of ids) await setStamp(id, '2026-05-06T07:08:09.000Z')
+    const [first, second] = [...ids].sort()
+    const n = async (id: string) => { const r = await download(id, 'original', { cookie }); await r.arrayBuffer(); return r.headers.get('content-disposition') }
+    expect(await n(first!)).toContain('-lamp.jpg')
+    expect(await n(second!)).toContain('-lamp-2.jpg')
+  })
+
+  it('requires a session (401), is 404 for an unknown id or variant, and for another workspace\'s image', async () => {
+    const { image } = await (await upload(fixture('photo.jpg'))).json()
+    expect((await download(image.id, 'original')).status).toBe(401)
+    expect((await download(image.id, 'original', { cookie: 'better-auth.session_token=forged.value' })).status).toBe(401)
+    expect((await download('00000000-0000-4000-8000-000000000000', 'original', { cookie })).status).toBe(404)
+    expect((await download(image.id, 'thumb-999', { cookie })).status).toBe(404)
+    const other = await secondWorkspace()
+    const { serveImageCore } = await import('../src/server/images.core')
+    const { getStorage } = await import('../src/server/storage')
+    const res = await serveImageCore({ db: getDb(), storage: await getStorage() }, { userId: ctx.userId, workspace: other }, image.id, 'original', null, { download: true })
+    expect(res.status).toBe(404)
   })
 })
 
