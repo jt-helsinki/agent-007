@@ -76,3 +76,7 @@ Verified (read from the installed 0.18.0 package and worker.graphile.org docs, a
 - Running on Node 26.13.1 and TypeScript 7.0.2, as a non-owner role with the grants above, with crash, retry, priority and shutdown tests.
 
 Not verified: behaviour behind a connection pooler (none is used); Linux and Intel (one arm64 macOS machine, H01); long-running load or many jobs (a handful per test); Graphile minor upgrades (policies and grants are re-applied by the migrate service but only 0.18.0 was run); `useNodeTime`, cron schedules and batch jobs (unused); the behaviour of `Runner.kill` after `stop` (it did not release a hung job, so the worker releases its locks itself).
+
+## Telegram finalisation task (task C02)
+
+Catalogue entry `telegram.finalise_submission` (payload `{workspaceId, submissionId}`, ids only; normal priority, 5 attempts), handler `apps/worker/src/tasks/telegram-finalise-submission.ts`. It is the persisted completion timer: enqueued with `jobKey` = the submission id and `run_at` = `quiet_until`. Because Graphile does not stop or replace a RUNNING job (a new part then adds a second, pending job), the handler re-checks the submission under a row lock: an early or stale run re-arms the timer, a repeat is `already_created`. See `docs/telegram-grouping.md`.

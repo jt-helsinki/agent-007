@@ -78,6 +78,9 @@ export const TASKS = {
   'system.fail_n_times': task({ schema: z.object({ failures: z.number().int().min(0).max(30) }).strict(), maxAttempts: 5, priority: 'low', testOnly: true }),
   /** Test aid for graceful shutdown and crash recovery: runs for `ms` milliseconds (stops early when the worker aborts). */
   'system.sleep': task({ schema: z.object({ ms: z.number().int().min(0).max(60_000) }).strict(), maxAttempts: 3, priority: 'low', testOnly: true }),
+  // --- Telegram submission grouping (task C02) ---
+  /** The persisted completion timer of a Telegram submission: creates the product exactly once. Ids only (never a caption or chat id). */
+  'telegram.finalise_submission': task({ schema: z.object({ workspaceId: z.uuid(), submissionId: z.uuid() }).strict(), maxAttempts: 5, priority: 'normal' }),
   // --- Media pipeline (task C03): ids only, the bytes never travel through the queue. Worker handlers: apps/worker/src/tasks/media-*.ts, storage-*.ts.
   /** Downloads one Telegram file (a `telegram_files` row), validates it, stores the private original and links a `pending` product image. */
   'media.download_file': task({ schema: z.object({ workspaceId: z.uuid(), fileRowId: z.uuid() }).strict(), maxAttempts: 8, priority: 'low' }),

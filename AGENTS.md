@@ -132,6 +132,12 @@ Details, key custody, drills and the gaps with their owners: `docs/backup.md`. D
 - `bash scripts/restore.sh <run|snapshot|latest> --target mm-restore-<name>` restores into a THROWAWAY project and verifies (row counts incl. Graphile jobs, migrations, role, app role over the network, stale locks released, storage reconcile; orphans reported, never deleted). It refuses the live project. Rolling back the live stack is not scripted (gated, destructive). `pnpm stack:upgrade`: build, stop web+worker, backup, migrate, start; no down migrations, rollback is a restore.
 - Tests: `pnpm test:backup` (offline, in `check.sh`, includes the compose mutation test); `bash scripts/backup-smoke.sh` (manual, Docker). Re-run the smoke after schema changes (I05: migration 0008).
 
+## Telegram grouping (task C02)
+
+- Pure rules in `packages/domain` (`telegram-caption.ts`, `telegram-commands.ts`, `telegram-submission.ts`: caption parser, commands, album and finalisation keys, state machine, timer and late-arrival decisions); persistence in `packages/db/src/telegram-submissions.ts` (`recordIncomingMessage`, `requestFinalisation`, `finaliseSubmission`, `cancelSubmission`, `/add` sessions); handler `apps/worker/src/tasks/telegram-finalise-submission.ts` for task `telegram.finalise_submission` (payload: workspace and submission ids only). Full detail: `docs/telegram-grouping.md`.
+- Idempotent on `(workspace, update_id)` and `(workspace, chat_id, message_id)` (commands too: they store a message row bound to their target first); one chat's intake is serialised by an advisory lock; the product is created exactly once under a row lock and `finalisation_key`. The completion timer is PERSISTED (`quiet_until` plus a Graphile job with `jobKey` = submission id, replaced by every new part, in the same transaction); never an in-memory timer. A running job is not stopped, so the handler re-checks state.
+- Captions, chat ids and sender ids are personal data: never log them, never put them in a job payload or queue name. Not built: ingress and allowlist (C01), file download (C03), notifications and bot replies (C06).
+
 ## Working rules
 
 - Work in thin vertical slices with executable tests; inspect files and group coherent work rather than speculative rewrites.

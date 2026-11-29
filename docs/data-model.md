@@ -118,3 +118,7 @@ Pure rules live in `packages/domain` (`@marketplace/domain`: TypeScript only, no
 ## SKU sequence (task I05)
 
 Generated SKUs are `P-<n>` from the `settings` row `product.sku_sequence` whose value is `{ "last": <n> }` (one atomic upsert per create, inside the create transaction). SKU uniqueness is per workspace and CASE-SENSITIVE (`products_workspace_sku_unique`): `p-1` and `P-1` are different SKUs, and search is case-insensitive.
+
+## Telegram grouping additions (task C02)
+
+No schema change. Setting `telegram.capture` (`settings`, JSON `{quietMs, sessionMs, titleReplyMs, lateCommandMs}`, defaults and limits in `docs/telegram-grouping.md`). `telegram_files.last_error` codes set by C02: `late_needs_confirmation` (late image held back, `download_state = failed`) and `submission_cancelled` (`/cancel`); the column is otherwise C03's. Command messages are stored in `telegram_messages` with a null caption to make replays duplicates.
