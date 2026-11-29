@@ -50,12 +50,13 @@ const start = async (concurrency = 1, over: Partial<typeof handlers> = {}) => {
   running = await startWorker({ settings, version: 'test', handlers: { ...handlers, ...over }, log: (line) => lines.push(line) })
   return running
 }
-const CHAT = 4242n
+// Canaries: unique values that cannot appear in a log line by chance (random ids, timestamps) so the leak assertion below is exact.
+const CHAT = 7100200300n
 let update = 1n
 // Parts "received" a minute ago: their persisted timer is already due when the worker starts.
 const part = (messageId: number, over: Partial<IncomingMessage> = {}): IncomingMessage => ({
   workspaceId, updateId: update++, chatId: CHAT, senderId: 7n, messageId: BigInt(messageId), mediaGroupId: 'album-1', receivedAt: new Date(Date.now() - 60_000),
-  files: [{ fileId: `f-${messageId}` }], ...over,
+  files: [{ fileId: `leak-canary-file-${messageId}` }], ...over,
 })
 const record = (m: IncomingMessage) => recordIncomingMessage(h.appDb, m)
 const products = async () => (await h.owner.query(`select id, original_title, status, review_status, on_hand from products`)).rows
@@ -83,7 +84,8 @@ describe('telegram.finalise_submission', { skip: skipDb }, () => {
     assert.equal(files.length, 3)
     assert.ok(lines.some((l) => l.includes('finalise submission: created')))
     // personal data never reaches the log
-    assert.ok(!lines.some((l) => /Brass|4242|f-1/.test(l)), 'no caption, chat id or file id in the log')
+    const log = lines.join('\n')
+    for (const canary of ['Brass candle holder', '7100200300', 'leak-canary-file-']) assert.ok(!log.includes(canary), `the log leaks ${canary}`)
   })
 
   test('a re-delivered job (same task enqueued again, as after a crash) and duplicate jobs racing at concurrency 3 create no second product', async () => {

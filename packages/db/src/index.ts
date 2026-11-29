@@ -39,6 +39,11 @@ export {
   recordIncomingMessage, requestFinalisation, cancelSubmission, finaliseSubmission, getSubmission, listSubmissionFiles, getCaptureTimings, SubmissionConflictError,
   setTelegramHooks, resetTelegramHooks, telegramHooksAreDefault, DEFAULT_TELEGRAM_HOOKS, FINALISE_TASK, CAPTURE_SETTING_KEY,
 } from './telegram-submissions.ts'
+export {
+  TELEGRAM_OFFSET_KEY, TELEGRAM_SKIPPED_KEY, TELEGRAM_STATUS_KEY, TELEGRAM_SKIPPED_MAX, readTelegramOffset, readTelegramOffsetState, resetTelegramOffset, readTelegramSkipped,
+  persistTelegramUpdate, writeTelegramStatus, seedTelegramNotificationSettings,
+} from './telegram-offset.ts'
+export type { PersistedUpdate, TelegramOffsetState, SkippedEntry } from './telegram-offset.ts'
 export { FILE_ERROR_LATE, FILE_ERROR_CANCELLED, FILE_ERROR_PRODUCT_CLOSED, FILE_ERROR_IMAGE_DELETED, FILE_DECISION_CODES } from './telegram-file-errors.ts'
 export type { FileDecisionCode } from './telegram-file-errors.ts'
 export type { IncomingMessage, IntakeResult, CommandResult, RequestFinalisationResult, CancelResult, FinaliseResult, SubmissionRow, TelegramHooks, FilesPendingEvent, TelegramSubmissionEvent } from './telegram-submissions.ts'

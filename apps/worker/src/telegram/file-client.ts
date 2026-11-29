@@ -1,6 +1,5 @@
-// The seam between the media pipeline and Telegram's Bot API file download (task C03). Only this interface is built here: the real
-// HTTP client (getFile + the file download URL, which carries the bot token) belongs to C01 and decision #14 (token handling) is
-// open, so nothing in this task touches the network.
+// The seam between the media pipeline and Telegram's Bot API file download (task C03). This file holds the interface and the contract;
+// the real HTTP client is `real-file-client.ts` (task C01), which implements every MUST below (tests: apps/worker/test/telegram-file-client.test.ts).
 //
 // CONTRACT FOR THE REAL CLIENT (C01). Every item is a MUST:
 //   1. Never put the bot token, the download URL, the `file_path` or a Telegram file id in an error message, a log line, a metric or a
@@ -20,7 +19,8 @@
 //   8. Do not retry internally (the queue owns retry and backoff) and keep no per-file state.
 import type { Readable } from 'node:stream'
 
-export type TelegramFileErrorCode = 'network' | 'timeout' | 'rate_limited' | 'server_error' | 'not_found' | 'forbidden' | 'too_large'
+/** `unauthorized` (C01): Telegram answered 401 or 403 to a file call: the bot token is wrong or revoked. Permanent for the file and ALERT-WORTHY (the client logs a fixed line once per process). */
+export type TelegramFileErrorCode = 'network' | 'timeout' | 'rate_limited' | 'server_error' | 'not_found' | 'forbidden' | 'unauthorized' | 'too_large'
 
 /** What a client throws. `retryable` decides between "try again with backoff" and "fail the file for good". */
 export class TelegramFileError extends Error {
@@ -47,11 +47,11 @@ export type TelegramFile = {
 export interface TelegramFileClient {
   /** Resolves the file id and opens its byte stream. Throws `TelegramFileError`. See the contract above. */
   getFile(fileId: string, options: { signal?: AbortSignal; maxBytes: number }): Promise<TelegramFile>
-  /** `false` only for the placeholder used until C01 wires the real client; the download job then waits instead of failing. */
+  /** `false` only for the placeholder used when no bot token is configured; the download job then waits instead of failing. */
   readonly configured?: boolean
 }
 
-/** Used until C01 supplies the real client. The download handler recognises it (`configured: false`) and reschedules itself without burning attempts. */
+/** Used while TELEGRAM_BOT_TOKEN is not set. The download handler recognises it (`configured: false`) and reschedules itself without burning attempts. */
 export const unconfiguredTelegramFileClient: TelegramFileClient = {
   configured: false,
   getFile() {

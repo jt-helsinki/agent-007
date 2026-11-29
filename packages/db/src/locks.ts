@@ -9,4 +9,6 @@ export const ADVISORY_LOCKS = {
   ensureWorkspace: 7_403_101,
   /** Telegram grouping (C02): serialises one chat's incoming messages and commands (transaction-level, second key = hash of workspace and chat). */
   telegramChat: 7_403_131,
+  /** Telegram ingress (C01): serialises the persist-and-advance-offset transaction of the poller (transaction-level, single bigint key). The one-poller rule itself is the worker's single-instance lock. */
+  telegramPoller: 7_403_132,
 } as const

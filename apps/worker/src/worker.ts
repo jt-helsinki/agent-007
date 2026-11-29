@@ -10,7 +10,11 @@ import { FilesystemStorage } from '@marketplace/storage'
 import { threadDeriver } from './media/derive-pool.ts'
 import type { WorkerServices } from './media/services.ts'
 import { unconfiguredTelegramFileClient } from './telegram/file-client.ts'
-import { handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
+import { BotApi } from './telegram/api.ts'
+import { startTelegramPoller, type PollerTuning, type RunningPoller } from './telegram/poller.ts'
+import { createTelegramFileClient, type FileClientTimeouts } from './telegram/real-file-client.ts'
+import { createTelegramSender } from './telegram/real-sender.ts'
+import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
@@ -38,6 +42,8 @@ export type StartOptions = {
   handlers?: TaskHandlers
   /** Tests substitute parts of the media services (storage, Telegram client, derivation); the rest comes from the settings. */
   services?: Partial<WorkerServices>
+  /** Tests shorten the poller's timings and the file client's timeouts (production uses the defaults). */
+  telegramTuning?: { poller?: Partial<PollerTuning>; files?: Partial<FileClientTimeouts> }
   log?: (line: string) => void
   /** Called once if the single-instance lock connection errors or ends: the lock is gone, so the caller must stop and exit 1. */
   onLockLost?: () => void
@@ -70,10 +76,16 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   pool.on('connect', (client) => client.on('error', (error) => log(`worker: database client error: ${describe(error)}`)))
   const db = dbFromPool(pool)
   const fsStorage = settings.storageRoot ? new FilesystemStorage(settings.storageRoot) : null
+  // Telegram (task C01): only when a bot token is configured (config.ts). The token lives in `api` and nowhere else; `secrets` (used to scrub every
+  // logged or stored error) includes it so even a library message that quotes it is masked.
+  const telegram = settings.telegram
+  const api = telegram ? new BotApi({ token: telegram.token, apiBase: telegram.apiBase }) : undefined
+  if (telegram) secrets.push(telegram.token)
+  const alertUnauthorized = once(() => log('worker: ALERT Telegram rejected the bot token (telegram_unauthorized); replace the bot token in the worker environment and restart it'))
   const services: WorkerServices = {
     storage: fsStorage,
     sweepTmp: fsStorage ? (maxAgeMs) => fsStorage.sweepTmp(maxAgeMs) : null,
-    telegramFiles: unconfiguredTelegramFileClient, // the real client is C01
+    telegramFiles: api ? createTelegramFileClient(api, { timeouts: options.telegramTuning?.files, onUnauthorized: alertUnauthorized }) : unconfiguredTelegramFileClient,
     derive: threadDeriver,
     ...options.services,
   }
@@ -83,6 +95,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   const lockKey = workerLockKey(settings.databaseUrl)
   let timer: NodeJS.Timeout | undefined
   let runner: Runner | undefined
+  let poller: RunningPoller | undefined
   const closeAll = async () => {
     closing = true
     if (timer) clearInterval(timer)
@@ -132,7 +145,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     const unknown = queued.rows.map((r) => r.task_identifier).filter((name) => !(enabled as string[]).includes(name))
     runner = await run({
       pgPool: pool,
-      taskList: buildTaskList(options.handlers ?? realHandlers, db, { enabled, unknown, secrets, services, log }),
+      taskList: buildTaskList(options.handlers ?? (api ? buildHandlers(createTelegramSender(api, { onUnauthorized: alertUnauthorized })) : realHandlers), db, { enabled, unknown, secrets, services, log }),
       concurrency: settings.concurrency,
       pollInterval: settings.pollIntervalMs,
       noHandleSignals: true, // index.ts owns SIGTERM/SIGINT
@@ -142,6 +155,11 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
       logger: makeGraphileLogger(secrets, log),
     })
     log('worker: started, database reachable')
+    // The Telegram poller is an in-process service of this (single) worker: started after the queue, stopped first (docs/worker.md).
+    if (telegram && api) {
+      poller = startTelegramPoller({ db, api, botId: telegram.botId, allowedUserIds: telegram.allowedUserIds, log, onUnauthorized: alertUnauthorized, tuning: options.telegramTuning?.poller })
+      log('worker: telegram poller started (long polling)')
+    }
     // The 6-hour tmp sweep is an application schedule (docs/worker.md): seed its self-rescheduling chain, idempotently. Before the
     // owner exists there is no workspace to attach the job to; the heartbeat tick below tries again until it works.
     let sweepSeeded = !services.sweepTmp
@@ -159,6 +177,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
       log('worker: heartbeat')
     }, settings.heartbeatIntervalMs)
   } catch (error) {
+    await poller?.stop().catch(() => undefined)
     await runner?.kill().catch(() => undefined)
     await closeAll()
     throw error
@@ -174,6 +193,8 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
       stopping ??= (async () => {
         if (timer) clearInterval(timer)
         let clean = true
+        // The poller first: its long poll is aborted at once, so it cannot hold the shutdown (bounded anyway).
+        const pollerStopped = Promise.race([poller?.stop().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 5000).unref())])
         const graceful = active.stop().then(() => true)
         const bound = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), settings.shutdownTimeoutMs).unref())
         if (!(await Promise.race([graceful, bound]))) {
@@ -185,6 +206,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
           // so a restart retries the job at once. The ledger row stays `running` until the next start's reconciliation requeues it.
           await Promise.race([releaseOrphanedLocks(db).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3000).unref())])
         }
+        await pollerStopped
         await closeAll()
         return { clean }
       })()
@@ -211,6 +233,15 @@ async function acquireSingleInstanceLock(settings: WorkerSettings, key: string):
       throw new Error('another worker instance is running (single-instance lock is held); run exactly one worker replica')
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+}
+
+function once(fn: () => void): () => void {
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    fn()
   }
 }
 
