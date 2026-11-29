@@ -45,6 +45,10 @@ Server side of the Products UI; contract for the frontend in `docs/ui-data-contr
 
 Screens, state and rules: AGENTS.md *Product UI*. Look and tokens as built: `DESIGN.md`. Collections and forms are in `apps/web/src/collections.ts`, `src/lib/` and `src/hooks/`; the components are `src/components/app/`. Use `impeccable` for substantial UI changes, and keep Untitled UI copies unmodified unless `THIRD_PARTY_NOTICES.md` records the change.
 
+## AI suggestion review (task C05)
+
+See AGENTS.md *AI suggestion review* and `docs/ui-data-contract.md`. Server functions in `src/server/suggestions.ts` (cores in `suggestions.core.ts`, tested on real PostgreSQL); UI `src/components/app/suggestion-panel.tsx`; domain rules `packages/domain/src/suggestions.ts`. Never call an AI provider from here; seed `ai_generations` only in tests (`test/ai-test-helpers.ts`).
+
 ## Backup (task I06)
 
 Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.

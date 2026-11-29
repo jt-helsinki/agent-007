@@ -28,3 +28,39 @@ export const audit = (): ProductAuditDto => ({
   ],
   total: 2, page: 1, pageSize: 25, pageCount: 1,
 })
+
+// ---- AI suggestion panel (task C05) ----
+import type { SuggestionFieldDto, SuggestionPanelDto } from '../../src/server/suggestion-dto'
+
+export const suggestionField = (field: SuggestionFieldDto['field'], over: Partial<SuggestionFieldDto> = {}): SuggestionFieldDto => ({
+  field, status: 'same', current: null, suggested: null, after: null, added: [], changed: [], unknown: [], changedSince: false, note: null, ...over,
+})
+
+/** A ready suggestion: title adds, description stale, category replaces, condition unknown, keywords adds, attributes adds (one unknown). */
+export const readyPanel = (over: Partial<SuggestionPanelDto> = {}): SuggestionPanelDto => ({
+  ai: { enabled: true, reason: 'enabled' },
+  productVersion: 3,
+  suggestion: {
+    generationId: '00000000-0000-4000-8000-0000000000aa', provider: 'fixture-provider', model: 'fixture-model', promptVersion: 'p1', createdAt: '2026-11-28T09:00:00.000Z',
+    usage: { inputTokens: 1800, outputTokens: 420 }, cost: { micros: '12300', currency: 'EUR' },
+    fields: [
+      suggestionField('title', { status: 'adds', current: null, suggested: 'Brass candle holder, two arm', after: 'Brass candle holder, two arm' }),
+      suggestionField('description', { status: 'stale', current: 'My own description', suggested: 'Two-arm brass candle holder with a round base.', after: 'Two-arm brass candle holder with a round base.', changedSince: true }),
+      suggestionField('category', { status: 'replaces', current: 'Homeware', suggested: 'Candle holders', after: 'Candle holders' }),
+      suggestionField('condition', { status: 'unavailable', current: 'Used', suggested: null, after: 'Used', note: 'The back of the base is not visible in the photos.' }),
+      suggestionField('keywords', { status: 'adds', current: ['brass'], suggested: ['brass', 'candle', 'holder'], after: ['brass', 'candle', 'holder'], added: ['candle', 'holder'] }),
+      suggestionField('attributes', { status: 'adds', current: {}, suggested: { Material: 'Brass' }, after: { Material: 'Brass' }, added: ['Material'], unknown: ['Year made'] }),
+    ],
+    defects: ['Light tarnish on the base'],
+    verificationItems: ['Age', 'Whether it is solid brass'],
+    appliedFields: [],
+  },
+  attempt: null, dismissedAt: null, requestedAt: null,
+  regenerate: { allowed: false, reason: 'unchanged_input', lastCost: { micros: '12300', currency: 'EUR' } },
+  ...over,
+})
+
+export const emptyPanel = (over: Partial<SuggestionPanelDto> = {}): SuggestionPanelDto => ({
+  ai: { enabled: true, reason: 'enabled' }, productVersion: 3, suggestion: null, attempt: null, dismissedAt: null, requestedAt: null,
+  regenerate: { allowed: true, reason: 'no_suggestion', lastCost: null }, ...over,
+})

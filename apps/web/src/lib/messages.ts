@@ -20,6 +20,8 @@ const MESSAGES: Record<string, string> = {
   image_truncated: 'The file looks incomplete. Export it again and retry.',
   image_corrupt: 'The file could not be read as an image.',
   busy: 'Another photo is being processed. Wait a moment and retry.',
+  suggestion_unavailable: 'This suggestion can no longer be applied: it was dismissed, or it was replaced. Reload the suggestions.',
+  field_not_suggested: 'The suggestion has no value for one of the selected fields. Reload the suggestions.',
   version_conflict: 'This product was changed elsewhere.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',
 }

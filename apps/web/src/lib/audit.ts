@@ -11,6 +11,10 @@ const ACTIONS: Record<string, string> = {
   'product.image.delete': 'Photo removed',
   'product.image.reorder': 'Photos reordered',
   'product.image.set_primary': 'Primary photo changed',
+  'product.ai.apply': 'AI suggestion applied',
+  'product.ai.dismiss': 'AI suggestion dismissed',
+  'product.ai.regenerate_requested': 'New AI suggestion requested',
+  'product.ai.regenerate_withdrawn': 'New AI suggestion request withdrawn',
 }
 
 export const actionLabel = (action: string): string => ACTIONS[action] ?? action.replace(/[._]/g, ' ')
@@ -35,8 +39,8 @@ export function formatAuditValue(value: Json | undefined, locale?: string): stri
 export type AuditDetail = { label: string; from?: string; to?: string; text?: string }
 
 export function describeAudit(entry: ProductAuditEntryDto, locale?: string): { title: string; details: AuditDetail[]; versionText?: string } {
-  const title = actionLabel(entry.action)
   const change = (entry.change ?? {}) as { [key: string]: Json }
+  const title = entry.action === 'product.update' && change.source === 'ai' ? 'Details edited from an AI suggestion' : actionLabel(entry.action)
   const details: AuditDetail[] = []
   let versionText: string | undefined
   if (entry.action === 'product.update' && change.fields && typeof change.fields === 'object' && !Array.isArray(change.fields)) {
@@ -58,6 +62,16 @@ export function describeAudit(entry: ProductAuditEntryDto, locale?: string): { t
     details.push({ label: 'Photo', text: `removed${change.wasPrimary === true ? ' (it was the primary photo)' : ''}; the original file was kept` })
   } else if (entry.action === 'product.image.reorder') {
     details.push({ label: 'Photos', text: Array.isArray(change.after) ? `${change.after.length} photos in a new order` : 'new order' })
+  } else if (entry.action === 'product.ai.apply') {
+    const fields = Array.isArray(change.fields) ? change.fields.map((f) => auditFieldLabel(String(f))).join(', ') : ''
+    details.push({ label: 'Fields applied', text: fields || 'none' })
+    if (Array.isArray(change.replacedStale) && change.replacedStale.length > 0) details.push({ label: 'Replaced your edit of', text: change.replacedStale.map((f) => auditFieldLabel(String(f))).join(', ') })
+  } else if (entry.action === 'product.ai.dismiss') {
+    details.push({ label: 'Suggestion', text: 'dismissed; nothing was applied' })
+  } else if (entry.action === 'product.ai.regenerate_requested') {
+    details.push({ label: 'Request', text: 'recorded; nothing runs until AI generation is switched on' })
+  } else if (entry.action === 'product.ai.regenerate_withdrawn') {
+    details.push({ label: 'Request', text: 'withdrawn' })
   } else if (entry.action === 'product.image.set_primary') {
     details.push({ label: 'Primary photo', text: 'changed' })
   }
