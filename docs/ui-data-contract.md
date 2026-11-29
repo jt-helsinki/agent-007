@@ -60,7 +60,7 @@ SKUs are `P-<n>` from a per-workspace counter (`settings` row `product.sku_seque
 
 ### `ProductImageDto`
 
-`{ id, productId, position, isPrimary, mime, bytes, sha256, state: 'ready'|'derivatives_failed', variants: [{ variant, width, height, bytes, mime }], urls: { original, 'thumb-320'?, 'web-1600'? }, createdAt }`. `derivatives_failed` means the original is stored but thumbnails could not be made: show `urls.original` and a notice (the variants are absent from `urls`). The first image of a product is primary; order and primary changes bump the product version.
+`{ id, productId, position, isPrimary, mime, bytes, sha256, state: 'processing'|'ready'|'derivatives_failed', variants: [{ variant, width, height, bytes, mime }], urls: { original, 'thumb-320'?, 'web-1600'? }, createdAt }`. `derivatives_failed` means the original is stored but thumbnails could not be made: show `urls.original` and a notice (the variants are absent from `urls`). The first image of a product is primary; order and primary changes bump the product version.
 
 ## Raw HTTP routes
 
@@ -92,6 +92,7 @@ The product editor (`ProductEditor`) saves with the `updateProduct` server funct
 ## Frontend phase notes (gaps found while building the screens; no server behaviour changed)
 
 - Photo `alt` text is not in `ProductImageDto`. The gallery writes alt text from the product title and the photo position.
+- READINESS RULE (single definition, task C03): an image is `ready` ONLY when `upload_state = 'uploaded'` AND its `variants` hold at least one valid variant. `pending` (original stored, derivatives not made yet, the Telegram path) and `uploaded` without variants are `processing`: the gallery shows a plain "Processing" state, no thumbnail and no `<img>`. `failed` is `derivatives_failed`. The web upload path inserts rows already `uploaded` with variants, so it is `ready` at once.
 - `ProductImageDto.state === 'derivatives_failed'` has no retry call. The UI says so and shows the original.
 - `listProducts` has no time-zone or currency conversion; the Products list shows each product in its own currency (one currency per product, so this is exact).
 - `getWorkspaceInfo.defaultCurrency` is `null` for every workspace until settings exist, so the Add product form requires a currency choice.

@@ -10,7 +10,7 @@ import { inTransaction } from './tx.ts'
 import { recordAudit, type AuditSource } from './audit.ts'
 import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
 import { pgErrorOf, ProductError } from './products.ts'
-import { productImages, products } from './schema/index.ts'
+import { productImages, products, telegramFiles } from './schema/index.ts'
 
 export type ProductImageRow = typeof productImages.$inferSelect
 export const MAX_IMAGES_PER_PRODUCT = 24 // the largest channel limit (eBay); Etsy takes 10
@@ -147,7 +147,7 @@ export async function reorderProductImages(db: DbOrTx, input: Actor & { productI
 
 /**
  * Deletes the image ROW (never the files). When it was the primary image the first remaining image becomes primary; positions are
- * renumbered 0..n-1. A row still referenced elsewhere (a Telegram file points at it) is refused with `image_in_use`.
+ * renumbered 0..n-1. A Telegram file row that points at the image is detached and marked failed (`image_deleted`) so it is not downloaded again; any other reference still refuses with `image_in_use`.
  */
 export async function deleteProductImage(db: DbOrTx, input: Actor & { productId: string; imageId: string }): Promise<{ removed: ProductImageRow; images: ProductImageRow[]; productVersion: number }> {
   return inTransaction(db, async (tx) => {
@@ -155,6 +155,12 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
     const images = await listProductImages(tx, input.workspaceId, input.productId)
     const removed = images.find((i) => i.id === input.imageId)
     if (!removed) throw new ProductError('not_found')
+    // A Telegram file row points at its image (RESTRICT). Removing the image is the seller's decision: detach the file row and mark it
+    // `failed` / `image_deleted` so a duplicate or late download job cannot bring the photo back (docs/storage.md, Media pipeline).
+    await tx
+      .update(telegramFiles)
+      .set({ productImageId: null, downloadState: 'failed', lastError: 'image_deleted', version: sql`${telegramFiles.version} + 1` })
+      .where(and(eq(telegramFiles.productImageId, removed.id), eq(telegramFiles.workspaceId, input.workspaceId)))
     try {
       await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.id, removed.id), eq(productImages.workspaceId, input.workspaceId))))
     } catch (error) {
@@ -187,13 +193,13 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
  */
 export async function setImageDerivatives(
   db: DbOrTx,
-  input: { workspaceId: string; imageId: string; variants: readonly ImageVariant[]; uploadState: 'uploaded' | 'failed' },
+  input: { workspaceId: string; imageId: string; variants: readonly ImageVariant[]; uploadState: 'uploaded' | 'failed'; /** Never touch an image that is already `uploaded` (the worker's failure path; a null return then means missing OR already uploaded). */ onlyIfNotUploaded?: boolean },
 ): Promise<ProductImageRow | null> {
   const variants = imageVariantsSchema.parse(input.variants)
   const [row] = await db
     .update(productImages)
     .set({ variants, uploadState: input.uploadState })
-    .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId)))
+    .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId), input.onlyIfNotUploaded ? sql`${productImages.uploadState} <> 'uploaded'` : undefined))
     .returning()
   return row ?? null
 }

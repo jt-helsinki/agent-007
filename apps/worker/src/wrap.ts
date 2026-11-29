@@ -11,6 +11,7 @@ import {
   type Db,
   type TaskName,
 } from '@marketplace/db'
+import type { WorkerServices } from './media/services.ts'
 import type { TaskHandlers } from './tasks/index.ts'
 
 export type BuildOptions = {
@@ -19,6 +20,7 @@ export type BuildOptions = {
   /** Task identifiers found in the queue that this worker does not know: each fails in ONE attempt instead of waiting forever. */
   unknown?: readonly string[]
   secrets?: readonly string[]
+  services: WorkerServices
   log?: (line: string) => void
 }
 
@@ -54,6 +56,7 @@ export function buildTaskList(handlers: TaskHandlers, db: Db, options: BuildOpti
         const tag = `worker: ${name} job ${jobId}${correlationId ? ` corr=${describeError(correlationId, secrets).replace(/^Error: /, '')}` : ''}`
         await handler(payload, {
           db,
+          services: options.services,
           jobId,
           attempt,
           maxAttempts: job.max_attempts,

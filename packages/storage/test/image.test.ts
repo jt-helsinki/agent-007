@@ -82,3 +82,46 @@ describe('imageResponseHeaders', () => {
     expect(imageResponseHeaders({ ...ok, sha256: 'x' })).toBeNull()
   })
 })
+
+// Task C03: heavy-decode formats (progressive JPEG, interlaced PNG, lossless WebP) have a lower pixel cap, checked from the header.
+describe('per-format pixel cap (maxPixelsHeavy)', () => {
+  const jpeg = (marker: number, w: number, h: number) => {
+    const b = Buffer.from(fx('photo.jpg'))
+    const sof = b.findIndex((_, i) => b[i] === 0xff && b[i + 1] === 0xc0)
+    b[sof + 1] = marker
+    b.writeUInt16BE(h, sof + 5)
+    b.writeUInt16BE(w, sof + 7)
+    return new Uint8Array(b)
+  }
+  const png = (w: number, h: number, interlace: number) => {
+    const b = Buffer.from(fx('photo.png'))
+    b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); b[28] = interlace
+    return new Uint8Array(b)
+  }
+  const webpLossless = (w: number, h: number) => {
+    const b = Buffer.alloc(30)
+    b.write('RIFF', 0); b.writeUInt32LE(22, 4); b.write('WEBP', 8); b.write('VP8L', 12); b.writeUInt32LE(10, 16)
+    b[20] = 0x2f; b.writeUInt32LE((w - 1) | ((h - 1) << 14), 21)
+    return new Uint8Array(b)
+  }
+  it('the default is 16 MP for heavy formats and 24 MP overall', () => {
+    expect(DEFAULT_IMAGE_LIMITS.maxPixelsHeavy).toBe(16_000_000)
+    expect(DEFAULT_IMAGE_LIMITS.maxPixels).toBe(24_000_000)
+  })
+  it('a 20 MP baseline JPEG (SOF0), non-interlaced PNG and lossy WebP pass; the same size progressive, interlaced or lossless is refused', () => {
+    expect(reason(() => inspectImage(jpeg(0xc0, 5000, 4000)))).toBe('ok')
+    expect(reason(() => inspectImage(jpeg(0xc2, 5000, 4000)))).toBe('dimensions_too_large')
+    expect(reason(() => inspectImage(png(5000, 4000, 0)))).toBe('ok')
+    expect(reason(() => inspectImage(png(5000, 4000, 1)))).toBe('dimensions_too_large')
+    expect(reason(() => inspectImage(webpLossless(5000, 4000)))).toBe('dimensions_too_large')
+  })
+  it('heavy formats at or under the cap are accepted (4000x4000 = 16 MP exactly), one pixel row over is not', () => {
+    expect(reason(() => inspectImage(jpeg(0xc2, 4000, 4000)))).toBe('ok')
+    expect(reason(() => inspectImage(jpeg(0xc2, 4000, 4001)))).toBe('dimensions_too_large')
+    expect(reason(() => inspectImage(png(4000, 4000, 1)))).toBe('ok')
+    expect(reason(() => inspectImage(webpLossless(4000, 4000)))).toBe('ok')
+  })
+  it('the cap can be disabled by limits without it (explicit opt-out)', () => {
+    expect(reason(() => inspectImage(jpeg(0xc2, 5000, 4000), { ...DEFAULT_IMAGE_LIMITS, maxPixelsHeavy: undefined }))).toBe('ok')
+  })
+})

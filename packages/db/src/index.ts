@@ -28,3 +28,13 @@ export {
   readNotificationSettings, readNotificationProduct, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
 } from './notifications.ts'
 export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'
+export {
+  recordIncomingMessage, requestFinalisation, cancelSubmission, finaliseSubmission, getSubmission, listSubmissionFiles, getCaptureTimings, SubmissionConflictError,
+  setTelegramHooks, FINALISE_TASK, CAPTURE_SETTING_KEY, FILE_ERROR_LATE, FILE_ERROR_CANCELLED,
+} from './telegram-submissions.ts'
+export type { IncomingMessage, IntakeResult, CommandResult, RequestFinalisationResult, CancelResult, FinaliseResult, SubmissionRow, TelegramHooks, FilesPendingEvent, TelegramSubmissionEvent } from './telegram-submissions.ts'
+export {
+  imageIdForTelegramFile, uuidV5, loadTelegramFileContext, attachTelegramImage, attachRefusal, recordTelegramFileFailure, telegramPhotoCounts, knownImageKeys, MediaAttachError,
+  enqueueDownload, enqueueFileDownloads, retryTelegramFile, reconcileStrandedMedia, DOWNLOAD_QUEUE, DOWNLOAD_MAX_ATTEMPTS,
+} from './telegram-media.ts'
+export type { TelegramFileContext, AttachInput, AttachRefusal, TelegramPhotoCounts } from './telegram-media.ts'

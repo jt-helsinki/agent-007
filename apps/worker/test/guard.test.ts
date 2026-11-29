@@ -64,11 +64,11 @@ test('settings are validated: bad numbers are refused by name, defaults are boun
 })
 
 test('the production registry has no test aids: they are enabled only by WORKER_ENABLE_TEST_TASKS=1', () => {
-  const aids = ['system.fail_n_times', 'system.sleep']
-  for (const env of [{}, { WORKER_ENABLE_TEST_TASKS: '0' }]) {
-    const names = enabledTaskNames(env)
-    assert.ok(names.includes('system.ping'))
-    assert.deepEqual(names.filter((n) => aids.includes(n)), [])
-  }
+  // Feature tasks (media.*, storage.*, ...) are registered in production; of the system.* tasks only the probe is.
+  const systemOnly = (names: readonly string[]) => names.filter((name) => name.startsWith('system.'))
+  assert.deepEqual(systemOnly(enabledTaskNames({})), ['system.ping'])
+  assert.deepEqual(systemOnly(enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '0' })), ['system.ping'])
+  // The EXACT production set: adding a task is a deliberate edit here (nothing is registered by accident).
+  assert.deepEqual([...enabledTaskNames({})].sort(), ['media.derive_image', 'media.download_file', 'notifications.send', 'storage.report_orphans', 'storage.sweep_tmp', 'system.ping', 'telegram.finalise_submission'])
   assert.deepEqual([...enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '1' })].sort(), [...TASK_NAMES].sort())
 })

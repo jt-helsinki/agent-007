@@ -68,7 +68,7 @@ type Row = { delivery_state: string; attempts: number; external_message_id: stri
 const row = async (id: string) =>
   (await h.owner.query('select delivery_state, attempts, external_message_id, last_error, params, claimed_at from notifications where id = $1', [id])).rows[0] as Row
 const context = (db: Db, over: Partial<TaskContext> = {}): TaskContext => ({
-  db, jobId: '1', attempt: 1, maxAttempts: 6, correlationId: null, abortSignal: new AbortController().signal, log: (m) => lines.push(m), ...over,
+  db, services: {} as TaskContext['services'], jobId: '1', attempt: 1, maxAttempts: 6, correlationId: null, abortSignal: new AbortController().signal, log: (m) => lines.push(m), ...over,
 })
 const handlerFor = (sender: FakeNotificationSender, over: Partial<NotificationsSendDeps> = {}) => createNotificationsSend({ sender, appUrl: () => BASE, writeRetryMs: 0, ...over })
 const run = (handler: ReturnType<typeof handlerFor>, id: string, over: Partial<TaskContext> = {}) => handler({ workspaceId, notificationId: id }, context(h.appDb, over))
