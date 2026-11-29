@@ -4,10 +4,30 @@ import { ensureAppRole } from './app-role.ts'
 import { GRAPHILE_SCHEMA, installGraphileSchema } from './graphile.ts'
 import { runMigrations } from './migrations.ts'
 
-/** Tests never touch the development database: they run in a database named marketplace_test. */
-export const TEST_DATABASE_NAME = 'marketplace_test'
-/** Scratch database for the "migrations apply from an empty database" test. */
-export const TEST_EMPTY_DATABASE_NAME = 'marketplace_test_empty'
+/**
+ * Tests never touch the development database: they run in a database named marketplace_test, or marketplace_test_<suffix> when
+ * MARKETPLACE_TEST_DB is set (one per checkout/worktree, so parallel runs do not collide). Anything else is refused.
+ */
+export const DEFAULT_TEST_DATABASE_NAME = 'marketplace_test'
+export const TEST_DATABASE_NAME_PATTERN = /^marketplace_test(_[a-z0-9]{1,24})?$/
+
+/** Validates a test database name. `marketplace_test_empty` is reserved for the default database's scratch copy. */
+export function assertTestDatabaseName(name: string): string {
+  if (!TEST_DATABASE_NAME_PATTERN.test(name) || name === `${DEFAULT_TEST_DATABASE_NAME}_empty`) {
+    throw new Error(`Invalid MARKETPLACE_TEST_DB "${name}": must be marketplace_test or marketplace_test_<1-24 lowercase letters or digits> (not "empty").`)
+  }
+  return name
+}
+
+/** The test database name for this process: MARKETPLACE_TEST_DB (validated) or the default. Evaluated on every call. */
+export function testDatabaseName(env: Record<string, string | undefined> = process.env): string {
+  const raw = env.MARKETPLACE_TEST_DB
+  return raw === undefined || raw === '' ? DEFAULT_TEST_DATABASE_NAME : assertTestDatabaseName(raw)
+}
+/** Scratch database for the "migrations apply from an empty database" test: `<name>_empty`. */
+export function testEmptyDatabaseName(env: Record<string, string | undefined> = process.env): string {
+  return `${testDatabaseName(env)}_empty`
+}
 /**
  * The app role used by tests. Roles are cluster-wide, so tests use their own name and a FAKE password: they must never
  * touch the real `marketplace_app` role (and its password) that the Docker dev stack uses on the same cluster.
@@ -18,7 +38,7 @@ export const TEST_APP_PASSWORD = 'test-only-app-role-password-0123456789'
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
 /** Safety guard: setup truncates every table, so it only ever runs against a local database named for tests. */
-export function assertTestDatabaseUrl(url: string, expectedName: string = TEST_DATABASE_NAME): URL {
+export function assertTestDatabaseUrl(url: string, expectedName: string = testDatabaseName()): URL {
   const target = new URL(url)
   if (!LOCAL_HOSTS.has(target.hostname) || target.pathname !== `/${expectedName}`) {
     throw new Error(`Refusing to run tests against ${target.hostname}${target.pathname}: expected a local ${expectedName} database.`)
@@ -37,7 +57,7 @@ export function databaseUrlFor(ownerUrl: string, database: string, role?: { name
 }
 
 export const testAppRoleUrl = (ownerTestUrl: string) =>
-  databaseUrlFor(ownerTestUrl, TEST_DATABASE_NAME, { name: TEST_APP_ROLE, password: TEST_APP_PASSWORD })
+  databaseUrlFor(ownerTestUrl, testDatabaseName(), { name: TEST_APP_ROLE, password: TEST_APP_PASSWORD })
 
 async function withAdminPool<T>(ownerUrl: string, fn: (pool: Pool) => Promise<T>): Promise<T> {
   const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, 'postgres') })
@@ -56,8 +76,21 @@ export async function createDatabaseIfMissing(ownerUrl: string, name: string): P
 }
 
 export async function dropDatabase(ownerUrl: string, name: string): Promise<void> {
-  if (name !== TEST_EMPTY_DATABASE_NAME) throw new Error(`Refusing to drop ${name}: only ${TEST_EMPTY_DATABASE_NAME} may be dropped.`)
+  if (name !== testEmptyDatabaseName()) throw new Error(`Refusing to drop ${name}: only ${testEmptyDatabaseName()} may be dropped.`)
   await withAdminPool(ownerUrl, (admin) => admin.query(`drop database if exists "${name}" with (force)`))
+}
+
+/**
+ * Cleanup helper (scripts/drop-test-db.sh): drops a test database and its `_empty` scratch copy. The name must match the test
+ * pattern; the default `marketplace_test` additionally needs `allowDefault`. Local hosts only.
+ */
+export async function dropTestDatabase(ownerUrl: string, name: string, allowDefault = false): Promise<void> {
+  assertTestDatabaseName(name)
+  if (name === DEFAULT_TEST_DATABASE_NAME && !allowDefault) throw new Error(`Refusing to drop the default ${name} without --default.`)
+  if (!LOCAL_HOSTS.has(new URL(ownerUrl).hostname)) throw new Error('Refusing to drop a database on a non-local host.')
+  await withAdminPool(ownerUrl, async (admin) => {
+    for (const db of [name, `${name}_empty`]) await admin.query(`drop database if exists "${db}" with (force)`)
+  })
 }
 
 /**
@@ -66,8 +99,8 @@ export async function dropDatabase(ownerUrl: string, name: string): Promise<void
  */
 export async function truncateAllPublicTables(pool: Pool): Promise<void> {
   const current = (await pool.query('select current_database() as name')).rows[0].name as string
-  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
-    throw new Error(`Refusing to truncate every table in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  if (current !== testDatabaseName() && current !== testEmptyDatabaseName()) {
+    throw new Error(`Refusing to truncate every table in database "${current}": only ${testDatabaseName()} and ${testEmptyDatabaseName()}.`)
   }
   const { rows } = await pool.query<{ name: string }>(
     `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname = 'public' order by tablename`,
@@ -82,8 +115,8 @@ export async function truncateAllPublicTables(pool: Pool): Promise<void> {
  */
 export async function truncateGraphileTables(pool: Pool): Promise<void> {
   const current = (await pool.query('select current_database() as name')).rows[0].name as string
-  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
-    throw new Error(`Refusing to truncate the graphile schema in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  if (current !== testDatabaseName() && current !== testEmptyDatabaseName()) {
+    throw new Error(`Refusing to truncate the graphile schema in database "${current}": only ${testDatabaseName()} and ${testEmptyDatabaseName()}.`)
   }
   const { rows } = await pool.query<{ name: string }>(
     `select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname = $1 and tablename <> 'migrations' order by tablename`,
@@ -99,8 +132,8 @@ export async function truncateGraphileTables(pool: Pool): Promise<void> {
  */
 export async function dropStrayTestObjects(pool: Pool): Promise<void> {
   const current = (await pool.query('select current_database() as name')).rows[0].name as string
-  if (current !== TEST_DATABASE_NAME && current !== TEST_EMPTY_DATABASE_NAME) {
-    throw new Error(`Refusing to drop fixtures in database "${current}": only ${TEST_DATABASE_NAME} and ${TEST_EMPTY_DATABASE_NAME}.`)
+  if (current !== testDatabaseName() && current !== testEmptyDatabaseName()) {
+    throw new Error(`Refusing to drop fixtures in database "${current}": only ${testDatabaseName()} and ${testEmptyDatabaseName()}.`)
   }
   const tables = await pool.query<{ name: string }>(
     `select format('%I.%I', n.nspname, c.relname) as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -157,15 +190,16 @@ export function diffFingerprints(expected: string[], actual: string[]): string[]
 
 /** Migrates a fresh scratch database and compares it with `pool`'s database. Returns the differences (empty when equal). */
 export async function driftAgainstFreshMigration(ownerUrl: string, pool: Pool): Promise<string[]> {
-  await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
-  await createDatabaseIfMissing(ownerUrl, TEST_EMPTY_DATABASE_NAME)
-  const scratch = new Pool({ connectionString: databaseUrlFor(ownerUrl, TEST_EMPTY_DATABASE_NAME) })
+  const emptyName = testEmptyDatabaseName()
+  await dropDatabase(ownerUrl, emptyName)
+  await createDatabaseIfMissing(ownerUrl, emptyName)
+  const scratch = new Pool({ connectionString: databaseUrlFor(ownerUrl, emptyName) })
   try {
     await runMigrations(scratch)
     return diffFingerprints(await schemaFingerprint(scratch), await schemaFingerprint(pool))
   } finally {
     await scratch.end()
-    await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
+    await dropDatabase(ownerUrl, emptyName)
   }
 }
 
@@ -173,11 +207,11 @@ export async function driftAgainstFreshMigration(ownerUrl: string, pool: Pool): 
 const PREPARE_LOCK_KEY = 7_403_002
 
 /**
- * Creates the test database if needed, applies the committed migrations, fails fast if marketplace_test drifted from them (a
+ * Creates the test database if needed, applies the committed migrations, fails fast if the test database drifted from them (a
  * database-level change such as a dropped constraint would otherwise persist, because migrations are applied only once),
  * installs the Graphile Worker schema, (re)creates the test app role and empties every public table and Graphile's job tables, so
  * each run starts with no owner, no rows and no jobs. Refuses anything
- * that is not a local marketplace_test. Serialised by an advisory lock; one test run at a time is supported.
+ * that is not a local test database (marketplace_test or marketplace_test_<suffix>). Serialised by an advisory lock; one test run at a time is supported.
  */
 export async function prepareTestDatabase(ownerTestUrl: string | undefined): Promise<void> {
   if (!ownerTestUrl) throw new Error('DATABASE_URL is not set. Copy apps/web/.env.example to apps/web/.env.')
@@ -185,13 +219,13 @@ export async function prepareTestDatabase(ownerTestUrl: string | undefined): Pro
   const adminPool = new Pool({ connectionString: databaseUrlFor(ownerTestUrl, 'postgres'), max: 1 })
   try {
     await adminPool.query('select pg_advisory_lock($1)', [PREPARE_LOCK_KEY])
-    await createDatabaseIfMissing(ownerTestUrl, TEST_DATABASE_NAME)
+    await createDatabaseIfMissing(ownerTestUrl, testDatabaseName())
     const pool = new Pool({ connectionString: ownerTestUrl })
     try {
       await runMigrations(pool)
       const drift = await driftAgainstFreshMigration(ownerTestUrl, pool)
       if (drift.length > 0) {
-        throw new DriftError(`${TEST_DATABASE_NAME} drifted: drop it and rerun.\n${drift.slice(0, 8).join('\n')}${drift.length > 8 ? `\n... ${drift.length - 8} more` : ''}`)
+        throw new DriftError(`${testDatabaseName()} drifted: drop it and rerun.\n${drift.slice(0, 8).join('\n')}${drift.length > 8 ? `\n... ${drift.length - 8} more` : ''}`)
       }
       await dropStrayTestObjects(pool)
       await installGraphileSchema(pool) // owner connection: Graphile's migrations need DDL rights; lets db tests enqueue and run jobs

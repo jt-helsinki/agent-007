@@ -8,7 +8,7 @@ import { truncateAllPublicTables } from '../src/testing.ts'
 
 export type TestDb = ReturnType<typeof openDb>['db']
 
-/** OWNER connection to marketplace_test (the URL vitest.config.ts provides). */
+/** OWNER connection to the test database (the URL vitest.config.ts provides). */
 export function openDb(url: string | undefined = process.env.DATABASE_URL, max = 10) {
   const pool = new Pool({ connectionString: url, max })
   return { pool, db: drizzle(pool, { schema }), close: () => pool.end() }

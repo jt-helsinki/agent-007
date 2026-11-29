@@ -32,7 +32,8 @@
     "stack:prod-preflight": "bash scripts/prod-preflight.sh",
     "check:stack": "bash scripts/check-compose.sh",
     "test:stack-init": "bash scripts/test-stack-init.sh",
-    "test:backup": "bash scripts/test-backup.sh"
+    "test:backup": "bash scripts/test-backup.sh",
+    "test:drop-test-db": "bash scripts/test-drop-test-db.sh"
   },
   "devDependencies": {
     "oxlint": "1.95.0"

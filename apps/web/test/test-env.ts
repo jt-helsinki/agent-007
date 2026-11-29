@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadEnv } from 'vite'
 
-import { TEST_DATABASE_NAME } from '@marketplace/db/testing'
+import { testDatabaseName } from '@marketplace/db/testing'
 
-// NOTE (shared database): marketplace_test is ONE database on the shared Docker Postgres, used by every worktree and agent. Runs must not
-// overlap, and a "marketplace_test drifted: drop it and rerun" error after switching between branches with different migrations is not
-// a product bug: drop marketplace_test (it is recreated) and rerun.
+// NOTE (shared cluster): by default every checkout uses the one database marketplace_test on the shared Docker Postgres. Parallel
+// worktrees/agents should each `export MARKETPLACE_TEST_DB=marketplace_test_<suffix>` (see docs/agentic-kit.md). A "drifted: drop it
+// and rerun" error after switching branches with different migrations is not a product bug: drop that database (scripts/drop-test-db.sh).
 //
-// Tests never touch the development database: they run in a database named marketplace_test (the guard lives in
-// packages/db/src/testing.ts and refuses anything else).
+// Tests never touch the development database: the guard lives in packages/db/src/testing.ts and refuses any name that is not
+// marketplace_test or marketplace_test_<suffix>.
 
 export function testEnv(mode = 'test'): Record<string, string> {
   // Fixed, obviously fake auth settings: tests never depend on (or read) the real secret in apps/web/.env.
@@ -25,6 +25,6 @@ export function testEnv(mode = 'test'): Record<string, string> {
   const env: Record<string, string> = { ...loadEnv(mode, process.cwd(), ''), ...auth, ...storage }
   if (!env.DATABASE_URL) return env
   const url = new URL(env.DATABASE_URL)
-  url.pathname = `/${TEST_DATABASE_NAME}`
+  url.pathname = `/${testDatabaseName()}`
   return { ...env, DATABASE_URL: url.toString() }
 }

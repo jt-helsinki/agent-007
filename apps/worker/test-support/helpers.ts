@@ -1,4 +1,4 @@
-// Shared helpers for the worker tests. Every database test runs against the guarded marketplace_test database (derived from the
+// Shared helpers for the worker tests. Every database test runs against the guarded test database (marketplace_test, or marketplace_test_<suffix> from MARKETPLACE_TEST_DB) (derived from the
 // OWNER url in apps/web/.env, local hosts only) and connects as the TEST app role, like the container does. Tests are skipped, with a
 // message, when the database is not reachable. One test run at a time: the database is shared and prepared (truncated) per file.
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
 import { dbFromPool, type Db } from '@marketplace/db'
-import { prepareTestDatabase, testAppRoleUrl, truncateAllPublicTables, truncateGraphileTables } from '@marketplace/db/testing'
+import { prepareTestDatabase, testAppRoleUrl, testDatabaseName, truncateAllPublicTables, truncateGraphileTables } from '@marketplace/db/testing'
 
 // The test aids (system.sleep, system.fail_n_times) exist only when this is set; production never sets it.
 process.env.WORKER_ENABLE_TEST_TASKS = '1'
@@ -18,7 +18,7 @@ export const distEntry = join(workerDir, 'dist/index.js')
 const webEnv = new URL('../../web/.env', import.meta.url).pathname
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
-/** The OWNER url pointed at marketplace_test, or undefined (no env file, or a non-local host). Never printed. */
+/** The OWNER url pointed at the test database, or undefined (no env file, or a non-local host). Never printed. */
 export function ownerTestUrl(): string | undefined {
   let raw = process.env.DATABASE_URL
   if (!raw && existsSync(webEnv)) {
@@ -28,7 +28,7 @@ export function ownerTestUrl(): string | undefined {
   if (!raw) return undefined
   const url = new URL(raw)
   if (!LOCAL_HOSTS.has(url.hostname)) return undefined
-  url.pathname = '/marketplace_test'
+  url.pathname = `/${testDatabaseName()}`
   return url.toString()
 }
 
@@ -49,7 +49,7 @@ async function reachable(): Promise<boolean> {
 }
 export const dbReachable = await reachable()
 // Under CI=1 (scripts/check.sh sets it) an unreachable test database is a FAILURE, never a silent skip.
-if (!dbReachable && process.env.CI) throw new Error('CI is set but the marketplace_test database is not reachable: refusing to skip the database tests (run `pnpm db:up`)')
+if (!dbReachable && process.env.CI) throw new Error('CI is set but the test database is not reachable: refusing to skip the database tests (run `pnpm db:up`)')
 export const skipDb: string | false = dbReachable ? false : 'test database not reachable (run `pnpm db:up`, then `pnpm test` once)'
 
 /** Migrates, installs the Graphile schema, (re)creates the test app role and empties tables and jobs. Call in `before`. */
