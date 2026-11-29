@@ -28,6 +28,18 @@ function Host({ initial, actions }: { initial: ProductImageDto[]; actions?: Part
 const three = () => [image('a', 0), image('b', 1), image('c', 2)]
 
 describe('ImageGallery', () => {
+  it('has a keyboard-reachable Download link to the original with ?download=1 that is not client-routed, for the selected photo', async () => {
+    const user = userEvent.setup()
+    await renderInRouter(<Host initial={three()} />)
+    await user.click(await screen.findByRole('button', { name: 'Photo 2 of 3' }))
+    const link = screen.getByRole('link', { name: 'Download photo 2 of 3' })
+    expect(link.getAttribute('href')).toBe('/api/images/b/original?download=1')
+    expect(link.hasAttribute('download')).toBe(true)
+    link.focus()
+    expect(document.activeElement).toBe(link)
+  })
+
+
   it('reorders with the Move buttons and keeps keyboard focus', async () => {
     const user = userEvent.setup()
     await renderInRouter(<Host initial={three()} />)

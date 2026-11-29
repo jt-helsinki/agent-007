@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, Image01, Star01, Trash01, UploadCloud02, XClose } from '@untitledui/icons'
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, Download01, Image01, Star01, Trash01, UploadCloud02, XClose } from '@untitledui/icons'
 import { useEffect, useRef, useState } from 'react'
 import { FileTrigger } from 'react-aria-components'
 import { Badge } from '@/components/base/badges/badges'
@@ -206,6 +206,8 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
             <Button size="sm" color="secondary" iconLeading={Star01} aria-disabled={pending || selected.isPrimary || undefined} onPress={() => { if (!pending && !selected.isPrimary) void run('Primary photo changed.', () => actions.setPrimary(selected.id)) }}>Set as primary</Button>
             <div ref={earlierRef} className="contents"><Button size="sm" color="secondary" iconLeading={ArrowLeft} aria-disabled={unavailable(earlierOk) || undefined} onPress={() => move('earlier')}>Move earlier</Button></div>
             <div ref={laterRef} className="contents"><Button size="sm" color="secondary" iconLeading={ArrowRight} aria-disabled={unavailable(laterOk) || undefined} onPress={() => move('later')}>Move later</Button></div>
+            {/* A real link to the serve route with ?download=1: the server sends Content-Disposition: attachment with the generated name (task C08). `download` keeps the router from treating it as in-app navigation. */}
+            <Button size="sm" color="secondary" iconLeading={Download01} href={`${selected.urls.original}?download=1`} download aria-label={`Download ${positionLabel(images, selected.id).toLowerCase()}`}>Download</Button>
             <Button size="sm" color="secondary-destructive" iconLeading={Trash01} aria-disabled={pending || undefined} onPress={() => { if (!pending) { setConfirmError(undefined); setConfirming(true) } }}>Remove…</Button>
           </div>
           <p className="text-sm text-tertiary">

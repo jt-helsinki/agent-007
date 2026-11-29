@@ -15,6 +15,7 @@ import {
 import {
   imageResponseHeaders, ImageRejectedError, inspectImage, originalKey, StorageError, type ImageRejection, type Storage,
 } from '@marketplace/storage'
+import { attachmentDisposition, downloadCollisionIndex, downloadFileName, productSlugForDownload } from '@marketplace/domain'
 import type { Ctx } from './ctx'
 import { storeDerivatives } from '@marketplace/storage/derive'
 import { deriveForWeb, WEB_IMAGE_LIMITS, type DeriveFn } from './image-derive'
@@ -100,7 +101,7 @@ export type ServeResult =
  * `imageResponseHeaders`. `variant` is `original` or a name present in the row's validated `variants`; the derivative key must lie
  * under this image's own prefix. Nothing about paths or keys is ever in the answer.
  */
-export async function serveImageCore(deps: ImageDeps, ctx: Ctx, imageId: string, variant: string, ifNoneMatch?: string | null): Promise<ServeResult> {
+export async function serveImageCore(deps: ImageDeps, ctx: Ctx, imageId: string, variant: string, ifNoneMatch?: string | null, options: { download?: boolean } = {}): Promise<ServeResult> {
   if (!UUID.test(imageId) || !(variant === 'original' || IMAGE_VARIANT_PARAM.test(variant))) return { status: 404 }
   const row = await getProductImage(deps.db, ctx.workspace.id, imageId)
   if (!row) return { status: 404 }
@@ -114,6 +115,18 @@ export async function serveImageCore(deps: ImageDeps, ctx: Ctx, imageId: string,
   }
   const headers = imageResponseHeaders(meta)
   if (!headers) return { status: 404 }
+  if (options.download) {
+    // Task C08: only the BROWSER'S file name changes (Content-Disposition); the stored key is never renamed. Name from the row and
+    // its product at request time: upload time in UTC, current title (else original title, else SKU), same-second collisions -2, -3.
+    const product = await getProduct(deps.db, ctx.workspace.id, row.productId)
+    if (!product) return { status: 404 }
+    const siblings = await listProductImages(deps.db, ctx.workspace.id, row.productId)
+    const name = downloadFileName({
+      createdAt: row.createdAt, slug: productSlugForDownload(product), mime: meta.mime, index: downloadCollisionIndex(row.id, siblings),
+    })
+    if (!name) return { status: 404 }
+    headers['Content-Disposition'] = attachmentDisposition(name)
+  }
   if (ifNoneMatch && ifNoneMatch.split(',').map((t) => t.trim().replace(/^W\//, '')).includes(headers.ETag!)) {
     const { 'Content-Length': _length, ...notModified } = headers
     return { status: 304, headers: notModified }
