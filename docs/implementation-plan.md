@@ -95,6 +95,7 @@ Exit: manual UNLISTED creation, editing, approval revision and restart persisten
 | C04 AI provider | Configurable multimodal provider interface, strict output schema, hash/cache, durable claim, bounded retries, usage tracking, no tools or operational permissions. |
 | C05 Review UI | Suggested vs manual data, per-field apply, verification warnings, regenerate rules, AI disabled/manual fallback. |
 | C06 Notifications | Templated product received, AI ready/failed, review link; deduplicated and no secrets. |
+| C07 Capture sessions | `/new [title]` session for a new product: several single photos and albums join one product until `/done`, `/cancel`, `/new` or the window lapses (finalises); `/end` ends an `/add` session; tests on real PostgreSQL and the fake Bot API. Added after the first live run. |
 
 Exit: J1 passes, including duplicate album events, restart mid-upload, disabled AI, unchanged-cache and manual edit preservation. First end-to-end usable milestone. (R01–R08, R29, N04)
 
