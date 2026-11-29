@@ -1,0 +1,165 @@
+// Notification domain: kinds, dedup keys, the review deep link and message rendering. PURE: no I/O, no clock, no randomness, no
+// dependencies. Persistence and sending live in packages/db and apps/worker.
+//
+// Message format: Telegram HTML parse mode. Only `&`, `<` and `>` need escaping there (MarkdownV2 would need ~18 characters escaped,
+// and one missed character makes Telegram reject the whole message). Every owner-written value is escaped by `escapeTelegramHtml`
+// and the templates add only `<b>` around the title. The link is printed as plain (escaped) text; Telegram autolinks it.
+//
+// PRIVACY: a stored notification holds ids and counts only. The product title (owner-written text) and SKU are read at send time and
+// rendered here; nothing else from the params is ever printed, so an unexpected param (for example a token) cannot reach a message.
+
+import { PRODUCT_STATUSES } from './values.ts'
+
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed'] as const
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
+
+export const NOTIFICATION_LOCALES = ['en'] as const
+export type NotificationLocale = (typeof NOTIFICATION_LOCALES)[number]
+
+/** Telegram's hard limit for one text message is 4096 characters; stay below it. */
+export const TELEGRAM_MAX_TEXT = 4000
+export const MAX_TITLE_CHARS = 80
+export const MAX_BASE_URL_CHARS = 200
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** A revision is an opaque short label from the producer (an analysis run id or input hash prefix), never free text. */
+const REVISION = /^[A-Za-z0-9._-]{1,64}$/
+
+export type NotificationParams = {
+  productId: string
+  /** product_received: number of photos. */
+  photoCount?: number
+  /** ai_ready / ai_failed: which analysis (so a regeneration notifies again, a redelivery does not). */
+  revision?: string
+}
+
+export class NotificationError extends Error {
+  readonly code: 'invalid_params' | 'invalid_base_url'
+  constructor(code: NotificationError['code'], message: string) {
+    super(message)
+    this.name = 'NotificationError'
+    this.code = code
+  }
+}
+
+/** Validates and NORMALISES params for a kind: only the known fields survive; anything else is dropped (never stored or rendered). */
+export function parseNotificationParams(kind: NotificationKind, input: unknown): NotificationParams {
+  const bad = (why: string): never => {
+    throw new NotificationError('invalid_params', `${kind}: ${why}`)
+  }
+  if (!(NOTIFICATION_KINDS as readonly string[]).includes(kind)) bad('unknown kind')
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return bad('params must be an object')
+  const raw = input as Record<string, unknown>
+  if (typeof raw.productId !== 'string' || !UUID.test(raw.productId)) bad('productId must be a uuid')
+  const params: NotificationParams = { productId: (raw.productId as string).toLowerCase() }
+  if (kind === 'product_received') {
+    const count = raw.photoCount
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 1000) bad('photoCount must be an integer from 0 to 1000')
+    params.photoCount = count as number
+  } else {
+    const revision = raw.revision
+    if (typeof revision !== 'string' || !REVISION.test(revision)) bad('revision must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
+    params.revision = revision as string
+  }
+  return params
+}
+
+/**
+ * The deterministic deduplication key of one LOGICAL event: kind + subject id (+ revision for AI events). The same event always gives
+ * the same key; a different product or analysis revision gives a different one. product_received is once per product; its photo count
+ * is deliberately NOT part of the key (a late photo must not send a second "received").
+ */
+export function notificationDedupKey(kind: NotificationKind, params: NotificationParams): string {
+  const parsed = parseNotificationParams(kind, params)
+  return kind === 'product_received' ? `${kind}:${parsed.productId}` : `${kind}:${parsed.productId}:${parsed.revision}`
+}
+
+/**
+ * The review link: `<base>/products/<productId>`. The base is the configured public URL (origin plus an optional path prefix); it must be
+ * http(s) with no credentials, query or fragment. The link carries no token: opening it requires the owner's browser session.
+ * Returns null when there is no base (the message is then sent without a link).
+ */
+export function buildReviewLink(baseUrl: string | undefined | null, productId: string): string | null {
+  if (!baseUrl) return null
+  if (!UUID.test(productId)) throw new NotificationError('invalid_params', 'productId must be a uuid')
+  if (baseUrl.length > MAX_BASE_URL_CHARS) throw new NotificationError('invalid_base_url', `the public base URL is longer than ${MAX_BASE_URL_CHARS} characters`)
+  let url: URL
+  try {
+    url = new URL(baseUrl)
+  } catch {
+    throw new NotificationError('invalid_base_url', 'the public base URL is not a valid URL')
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
+    throw new NotificationError('invalid_base_url', 'the public base URL must be http(s) without credentials, query or fragment')
+  }
+  const prefix = url.pathname.replace(/\/+$/, '')
+  return `${url.origin}${prefix}/products/${productId.toLowerCase()}`
+}
+
+/** Escapes text for Telegram HTML parse mode (the only three characters that need it). */
+export const escapeTelegramHtml = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+// Token-like runs inside an owner-written title (a pasted key or bot token) are masked rather than echoed into a chat.
+// No leading \b: in `/bot123456789:AAEh...` the `t` and the digit are both word characters, so there is no boundary there.
+const BOT_TOKEN_LIKE = /(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}/g
+const OPAQUE_RUN = /[A-Za-z0-9+/_=-]{32,}/g
+
+/** One-line, bounded, escaped-ready display text for an owner-written title: control characters removed, whitespace collapsed, secrets masked. */
+export function sanitiseTitle(title: string): string {
+  const cleaned = title
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+    .replace(BOT_TOKEN_LIKE, '…')
+    .replace(OPAQUE_RUN, '…')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replaceAll('://', ' ')
+    .replace(/(?<=\w)\.(?=[A-Za-z])/g, '.\u200B') // a domain-like `evil.example` no longer autolinks
+    .replace(/@(?=\w)/g, '@\u200B') // nor does an @mention
+  const chars = [...cleaned]
+  return chars.length > MAX_TITLE_CHARS ? `${chars.slice(0, MAX_TITLE_CHARS - 1).join('')}…` : cleaned
+}
+
+export type RenderContext = {
+  /** Owner-written product title, read from the database at send time. */
+  title: string
+  sku: string
+  /** Configured public base URL (see `buildReviewLink`). */
+  baseUrl?: string | null
+  /** The product's CURRENT status at send time (one of PRODUCT_STATUSES); omitted or unknown means the status is not mentioned. */
+  status?: string
+}
+export type RenderedNotification = { text: string; parseMode: 'HTML' }
+
+type TemplateInput = { params: NotificationParams; title: string; sku: string; link: string | null; status: string | null }
+type Template = (input: TemplateInput) => string
+
+const reviewLine = (link: string | null): string => (link ? `\nReview: ${escapeTelegramHtml(link)}` : '')
+const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
+
+/** Template table: locale -> kind -> function. A new locale is a new entry here (English only for now). Values arrive RAW and are escaped here. */
+export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<NotificationKind, Template>> = {
+  en: {
+    product_received: ({ params, title, sku, link, status }) =>
+      `Product received: <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}), ${photos(params.photoCount ?? 0)}.${status ? ` Status: ${status}.` : ''}${reviewLine(link)}`,
+    ai_ready: ({ title, sku, link }) => `AI suggestions are ready for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}).${reviewLine(link)}`,
+    ai_failed: ({ title, sku, link }) =>
+      `AI analysis failed for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}). Please review it manually.${reviewLine(link)}`,
+  },
+}
+
+/** Renders one notification. Only the validated params fields are used (unknown fields are dropped); the text is bounded to `TELEGRAM_MAX_TEXT`. */
+export function renderNotification(kind: NotificationKind, params: NotificationParams, context: RenderContext, locale: NotificationLocale = 'en'): RenderedNotification {
+  const parsed = parseNotificationParams(kind, params) // drops every unknown field
+  const template = NOTIFICATION_TEMPLATES[locale][kind]
+  // An invalid public base URL must not stop the notification: render without the link.
+  let link: string | null = null
+  try {
+    link = buildReviewLink(context.baseUrl, parsed.productId)
+  } catch (error) {
+    if (!(error instanceof NotificationError) || error.code !== 'invalid_base_url') throw error
+  }
+  const status = (PRODUCT_STATUSES as readonly string[]).includes(context.status ?? '') ? (context.status as string) : null
+  const text = template({ params: parsed, title: sanitiseTitle(context.title) || '(untitled)', sku: sanitiseTitle(context.sku) || '-', link, status })
+  // Titles are capped at 80 characters so templates stay far below the limit; this is a backstop that never cuts inside an HTML tag pair.
+  if (text.length > TELEGRAM_MAX_TEXT) throw new NotificationError('invalid_params', 'rendered message exceeds the Telegram text limit')
+  return { text, parseMode: 'HTML' }
+}

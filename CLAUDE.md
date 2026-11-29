@@ -49,6 +49,14 @@ Screens, state and rules: AGENTS.md *Product UI*. Look and tokens as built: `DES
 
 Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.
 
+## Notifications (task C06)
+
+Details: `docs/notifications.md`.
+
+- Pure templates, dedup keys and the review link are in `packages/domain/src/notifications.ts` (Telegram HTML parse mode; owner text escaped, titles bounded, token-like runs masked). `enqueueNotification(tx, ...)` (`packages/db/src/notifications.ts`) inserts a `notifications` row and the `notifications.send` job in the SAME transaction; the dedup key (kind + product + revision for AI events) is unique per workspace and channel, so a repeat creates nothing.
+- Rows hold ids and counts only (`params`), never a title, chat id, token or rendered text: the worker renders at send time. Delivery states pending / sent / failed / suppressed, every transition conditional on `pending` (the sent-state guard makes a redelivered job a no-op). Suppression comes from settings key `notifications.telegram` (`{enabled, chatId}`; absent means suppressed). The review link needs `APP_URL` (worker env, not yet in compose).
+- The worker handler (`apps/worker/src/notifications/`) talks to a `NotificationSender`; the real Telegram client is C01 (until then `unconfiguredSender` defers: rows stay pending and a follow-up job is queued an hour out). Sends use an exclusive claim lease (`claimed_at`); once the sender returned a row is never marked failed. `resendNotification` (failed or suppressed) and `reconcilePendingNotifications` revive rows (callers: OPS01 and the C06 UI later). Never log chat ids or titles; errors are scrubbed before storage and rethrow.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

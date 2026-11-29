@@ -78,6 +78,10 @@ export const TASKS = {
   'system.fail_n_times': task({ schema: z.object({ failures: z.number().int().min(0).max(30) }).strict(), maxAttempts: 5, priority: 'low', testOnly: true }),
   /** Test aid for graceful shutdown and crash recovery: runs for `ms` milliseconds (stops early when the worker aborts). */
   'system.sleep': task({ schema: z.object({ ms: z.number().int().min(0).max(60_000) }).strict(), maxAttempts: 3, priority: 'low', testOnly: true }),
+  // --- C06 notifications ---
+  /** Sends one stored notification (ids only: the text is rendered at send time). Idempotent through the row's sent state. */
+  'notifications.send': task({ schema: z.object({ workspaceId: z.uuid(), notificationId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),
+  // --- end C06 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

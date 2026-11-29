@@ -7,6 +7,7 @@ const SCRUBBERS: Array<[RegExp, string]> = [
   [/[a-z][a-z0-9+.-]*:\/\/[^\s'"]+/gi, '[url]'], // connection strings and URLs (they can carry credentials)
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
   [/\b(password|passwd|secret|token|api[-_]?key|authorization|cookie|credential)s?\b\s*[:=]\s*\S+/gi, '$1=[redacted]'],
+  [/(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}/g, '[redacted]'], // Telegram bot tokens (<digits>:<35 characters>), also `/bot<token>/method` paths and tokens inside a larger string (no leading \b: `bot` and the digits are both word characters)
   [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, '[redacted]'], // long opaque strings (keys, tokens, blobs)
 ]
 

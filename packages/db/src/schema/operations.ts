@@ -287,6 +287,14 @@ export const notifications = pgTable(
     channel: text('channel'),
     deliveryState: text('delivery_state').notNull().default('pending'),
     attempts: integer('attempts').notNull().default(0),
+    /** Template parameters: ids and counts only (never a title, a token or a rendered message); the text is rendered at send time. */
+    params: jsonb('params').notNull().default(sql`'{}'::jsonb`),
+    /** Telegram message id once sent (the sent-state guard makes a redelivered job a no-op). */
+    externalMessageId: text('external_message_id'),
+    /** Scrubbed `Name: short message` of the last failure or the suppression reason; never a payload, URL or credential. */
+    lastError: text('last_error'),
+    /** Send lease: set when an attempt claims the row; a second claim inside the lease window is refused. Cleared after a transient failure. */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
     readAt: timestamp('read_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -295,6 +303,8 @@ export const notifications = pgTable(
   (t) => [
     index('notifications_workspace_state_idx').on(t.workspaceId, t.deliveryState, t.createdAt),
     index('notifications_dedup_idx').on(t.workspaceId, t.dedupKey),
+    /** One notification per logical event and channel: a second enqueue of the same event inserts nothing. */
+    uniqueIndex('notifications_dedup_unique').on(t.workspaceId, t.channel, t.dedupKey).where(sql`${t.dedupKey} is not null`),
     oneOf('notifications_severity_valid', t.severity, SEVERITIES),
     oneOf('notifications_delivery_state_valid', t.deliveryState, DELIVERY_STATES),
     nonNegative('notifications_attempts_nonnegative', t.attempts),

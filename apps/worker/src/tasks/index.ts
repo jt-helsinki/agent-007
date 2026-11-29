@@ -1,6 +1,11 @@
 import { failNTimes } from './fail-n-times.ts'
 import { ping } from './ping.ts'
 import { sleep } from './sleep.ts'
+// C06 notifications
+import { createNotificationsSend } from '../notifications/send.ts'
+import { createAppUrlProvider } from '../notifications/app-url.ts'
+import { unconfiguredSender } from '../notifications/sender.ts'
+// end C06
 import type { TaskHandlers } from './types.ts'
 
 export type { TaskContext, TaskHandler, TaskHandlers } from './types.ts'
@@ -13,4 +18,6 @@ export const handlers: TaskHandlers = {
   'system.ping': ping,
   'system.fail_n_times': failNTimes,
   'system.sleep': sleep,
+  // C06: the real sender (C01) replaces `unconfiguredSender`; APP_URL is the public base URL of the web app (review link).
+  'notifications.send': createNotificationsSend({ sender: unconfiguredSender, appUrl: createAppUrlProvider(process.env.APP_URL, (line) => console.warn(line)) }),
 }

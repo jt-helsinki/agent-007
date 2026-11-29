@@ -23,3 +23,8 @@ export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './i
 export type { ImageVariant } from './image-variants.ts'
 export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
+export {
+  enqueueNotification, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
+  readNotificationSettings, readNotificationProduct, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
+} from './notifications.ts'
+export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'

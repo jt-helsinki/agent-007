@@ -121,6 +121,14 @@ Details, key custody, drills and the gaps with their owners: `docs/backup.md`. D
 - `bash scripts/restore.sh <run|snapshot|latest> --target mm-restore-<name>` restores into a THROWAWAY project and verifies (row counts incl. Graphile jobs, migrations, role, app role over the network, stale locks released, storage reconcile; orphans reported, never deleted). It refuses the live project. Rolling back the live stack is not scripted (gated, destructive). `pnpm stack:upgrade`: build, stop web+worker, backup, migrate, start; no down migrations, rollback is a restore.
 - Tests: `pnpm test:backup` (offline, in `check.sh`, includes the compose mutation test); `bash scripts/backup-smoke.sh` (manual, Docker). Re-run the smoke after schema changes (I05: migration 0008).
 
+## Notifications (task C06)
+
+Details: `docs/notifications.md`.
+
+- Pure templates, dedup keys and the review link are in `packages/domain/src/notifications.ts` (Telegram HTML parse mode; owner text escaped, titles bounded, token-like runs masked). `enqueueNotification(tx, ...)` (`packages/db/src/notifications.ts`) inserts a `notifications` row and the `notifications.send` job in the SAME transaction; the dedup key (kind + product + revision for AI events) is unique per workspace and channel, so a repeat creates nothing.
+- Rows hold ids and counts only (`params`), never a title, chat id, token or rendered text: the worker renders at send time. Delivery states pending / sent / failed / suppressed, every transition conditional on `pending` (the sent-state guard makes a redelivered job a no-op). Suppression comes from settings key `notifications.telegram` (`{enabled, chatId}`; absent means suppressed). The review link needs `APP_URL` (worker env, not yet in compose).
+- The worker handler (`apps/worker/src/notifications/`) talks to a `NotificationSender`; the real Telegram client is C01 (until then `unconfiguredSender` defers: rows stay pending and a follow-up job is queued an hour out). Sends use an exclusive claim lease (`claimed_at`); once the sender returned a row is never marked failed. `resendNotification` (failed or suppressed) and `reconcilePendingNotifications` revive rows (callers: OPS01 and the C06 UI later). Never log chat ids or titles; errors are scrubbed before storage and rethrow.
+
 ## Working rules
 
 - Work in thin vertical slices with executable tests; inspect files and group coherent work rather than speculative rewrites.

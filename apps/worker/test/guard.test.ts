@@ -64,7 +64,11 @@ test('settings are validated: bad numbers are refused by name, defaults are boun
 })
 
 test('the production registry has no test aids: they are enabled only by WORKER_ENABLE_TEST_TASKS=1', () => {
-  assert.deepEqual(enabledTaskNames({}), ['system.ping'])
-  assert.deepEqual(enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '0' }), ['system.ping'])
+  const aids = ['system.fail_n_times', 'system.sleep']
+  for (const env of [{}, { WORKER_ENABLE_TEST_TASKS: '0' }]) {
+    const names = enabledTaskNames(env)
+    assert.ok(names.includes('system.ping'))
+    assert.deepEqual(names.filter((n) => aids.includes(n)), [])
+  }
   assert.deepEqual([...enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '1' })].sort(), [...TASK_NAMES].sort())
 })

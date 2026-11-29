@@ -1,0 +1,63 @@
+# Notifications (task C06)
+
+Telegram notifications are templated, deduplicated, persisted and sent by the worker. C06 builds the domain, the persistence and the worker task; the real Telegram HTTP client is C01.
+
+## Where things live
+
+| Part | Location |
+|---|---|
+| Kinds, params validation, dedup key, review link, templates, escaping (pure) | `packages/domain/src/notifications.ts` |
+| `enqueueNotification`, delivery state functions, settings read | `packages/db/src/notifications.ts` |
+| Table `notifications` (reused; migration `0009_notifications` adds `params`, `external_message_id`, `last_error`, `claimed_at` (send lease) and the unique dedup index) | `packages/db/src/schema/operations.ts` |
+| Task `notifications.send` (catalogue entry) | `packages/db/src/jobs/catalogue.ts` |
+| Handler and `NotificationSender` interface | `apps/worker/src/notifications/` |
+
+## Kinds and messages
+
+`product_received`, `ai_ready`, `ai_failed` (English only; the template table is `locale -> kind -> function`, ready for i18n). Messages use Telegram HTML parse mode: only `&`, `<`, `>` are escaped, and the templates add only `<b>` around the title. MarkdownV2 was rejected: it needs about 18 characters escaped and one miss makes Telegram refuse the message. Titles and SKUs are one line, at most 80 characters, control and bidi characters removed, token-like runs (bot-token shape including `bot<token>` and `/bot<token>/method` forms, 32+ opaque characters) replaced by an ellipsis, and URL-looking text defanged (`://` dropped, a zero-width space after `word.` before a letter and after `@`) so a pasted `evil.example/login` cannot autolink. The "Status:" part of `product_received` shows the product's CURRENT status at send time. Text is far below Telegram's 4096 limit (`TELEGRAM_MAX_TEXT` = 4000 as a backstop).
+
+The review link is `<APP_URL>/products/<productId>`. It carries no token: opening it needs the owner's browser session. `APP_URL` must be http(s) without credentials, query or fragment. `APP_URL` is validated ONCE at worker start (max 200 characters, a scrubbed warning that never quotes the value, treated as unset when bad); at send time an invalid value renders the message WITHOUT the link instead of failing. Without it the message is sent without the link. It is NOT wired into `compose.yaml` yet (infrastructure change, see "Not done").
+
+Privacy: a notification row holds ids and counts only. The product title and SKU are read at send time; no buyer data, no chat id, no rendered text is stored. Only validated params fields are ever rendered, so an unexpected param (for example a token) cannot reach a message.
+
+## Deduplication
+
+One logical event has one key, unique per workspace and channel (`notifications_dedup_unique`):
+
+| Kind | Dedup key |
+|---|---|
+| `product_received` | `product_received:<productId>` (the photo count is not part of the key: a late photo does not send a second "received") |
+| `ai_ready` | `ai_ready:<productId>:<revision>` |
+| `ai_failed` | `ai_failed:<productId>:<revision>` |
+
+`revision` is an opaque label from the producer (C04: the analysis or input-hash id), so a regeneration notifies again and a redelivery does not. `enqueueNotification(tx, ...)` inserts the row with `ON CONFLICT DO NOTHING`; on conflict it returns the existing row (`created: false`) and queues nothing. Otherwise it calls `enqueueJob` in the same transaction with `jobKey` = dedup key (stored as `notifications.send:<dedup key>`). A rollback leaves no row, no job and no ledger row. The product must belong to the workspace.
+
+## Delivery states
+
+```
+pending -> sent         message id recorded (the sent-state guard)
+pending -> suppressed   owner setting off, or no recipient; reason in last_error
+pending -> failed       non-retryable error, or the last retry failed; scrubbed reason in last_error
+pending -> pending      transient error: attempts + 1, last_error set, queue retries with backoff
+```
+
+All transitions are conditional on `delivery_state = 'pending'`, so a terminal row never changes. `notifications.send` has up to 6 attempts (Graphile backoff `exp(attempts)` seconds). A redelivered job after a successful send finds `sent` and does nothing.
+
+Exclusive claim: an attempt stamps `claimed_at` (a 2 minute lease, `CLAIM_LEASE_MS`); a second concurrent claim is refused (the handler then retries later, never sends). A transient failure clears the lease. Once the sender has returned, the row is NEVER marked `failed`: only the write of the message id is retried (3 tries); if it still fails the job is retried and the lease keeps a redelivery from sending again. Residual window (at-least-once): a crash after Telegram accepted the message and before the `sent` write sends it again once the lease expires (Telegram has no idempotency key). Permanent problems (invalid params, unknown kind, product missing) are `NonRetryableError`: failed in one attempt, no send. No send happens after the worker's abort signal.
+
+Revivable states: `pending` is repaired by `reconcilePendingNotifications(db)` (pending rows with no queued/running job and no live lease get a new job under a `:rec<millis>` key suffix); `failed` and `suppressed` are revived ONLY by `resendNotification(tx, workspaceId, id)` (pending again, attempts and error cleared, new job under a `:resend<millis>` suffix; `sent` and `pending` rows are left alone). A repeat `enqueueNotification` of the same event after `failed` or `suppressed` still returns `created: false` and does not revive. Nothing calls resend or reconcile yet: OPS01 (automation centre, a scheduled repair) and the later C06 UI do.
+
+## Settings
+
+Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<numeric chat id>" }`. Missing, disabled or malformed means suppressed (never a guess). Evaluated at send time, so a change applies to queued notifications. No quiet hours (no document requires them). The setting is written by the settings UI (OPS02) or C01; nothing writes it yet. Trust note (L5): whoever writes `notifications.telegram` chooses where owner data is sent, so the writer must be a `requireAuth` server function applying the same chat-id validation (`^-?\d{1,20}$`), ideally verified through the bot (a confirmation message the owner answers) before it is enabled.
+
+## Sender contract (C01 implements)
+
+`NotificationSender.send(chatId, text, { parseMode }) -> { messageId }`. Throw `NonRetryableError` for final failures (bot blocked, chat not found, message rejected); any other error retries. The bot token (decision #14) belongs to the sender only. Throw `NotificationDeferredError` when nothing can be sent for now. Until C01, the registry uses `unconfiguredSender`, which defers: the row stays `pending` (attempt not counted, `last_error` = `deferred: ...`) and a follow-up job is queued one hour out under the same jobKey, so events before C01 are not lost. The message id may be a number or a string; it is stored as text, truncated to 64 characters. A leaked token in an error message is scrubbed (a bot-token pattern was added to `scrubText`) and the chat id is removed literally before anything is stored, thrown or logged. Chat ids and titles are never logged.
+
+## Not done
+
+- The real Telegram sender and bot token config: C01 (and wiring the sender into `apps/worker/src/tasks/index.ts`).
+- Producers: C01 calls `enqueueNotification` for `product_received` after durable product creation; C04 for `ai_ready` / `ai_failed`.
+- Other R29 kinds (publish result, sale/delist, critical failure, backup failures): their tasks. Add a kind to `NOTIFICATION_KINDS`, a template per locale and a dedup rule. Critical alerting and the external heartbeat are OPS/H.
+- `APP_URL` in `compose.yaml` / `.env.example`, the notification bell (in-app channel, `read_at`) and a settings UI.
