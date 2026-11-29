@@ -145,6 +145,7 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
   const lastReplyAt = new Map<string, number>()
   const lastNoticeAt = new Map<string, number>()
   let workspaceId: string | null = null
+  let seeded = false
   let lastErrorCode: string | null = null
   let lastPollAt: string | null = null
   let published: { state: string; at: number } | null = null
@@ -256,15 +257,27 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
     }
     const updateId = decision.updateId
     const notice = noticeCodeOf(decision)
+    let seededNow = false
     const ringDrop = notice ? (decision.kind === 'drop' ? decision.code : null) : null
     try {
       const outcome = await persistTelegramUpdate(
         deps.db,
         { workspaceId: ws, botId: deps.botId, updateId, now: new Date(tuning.now()) },
-        async (tx) => (decision.kind === 'accept' ? record(tx, { ...decision.message, workspaceId: ws, botUsername }) : null),
+        async (tx) => {
+          if (decision.kind !== 'accept') return null
+          // `notifications.telegram` is seeded from the chat of the FIRST ACCEPTED message (a private chat id is the sender id), in the
+          // same transaction, so it exists before any job the message enqueues can run. Only when the key is missing; never overwritten.
+          if (!seeded) seededNow = await seedTelegramNotificationSettings(tx, ws, String(decision.message.chatId))
+          const result = await record(tx, { ...decision.message, workspaceId: ws, botUsername })
+          return result
+        },
         { ring: (result) => ringDrop ?? (result && result.outcome === 'rejected' ? 'rejected' : null) },
       )
       failures.delete(updateId)
+      if (outcome.applied && decision.kind === 'accept') {
+        seeded = true // only after the commit: a rolled-back first message must seed again with the retry
+        if (seededNow) deps.log('telegram: notifications.telegram created for the first accepted chat (notifications go to that chat only)')
+      }
       if (!outcome.applied) {
         stats.stale++
         fixedLog('stale', 'telegram: an already acknowledged update was delivered again (stale_update)')
@@ -326,7 +339,6 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
     let fetchFailures = 0
     let handleFailures = 0
     let conflicts = 0
-    let seeded = false
     let botUsername: string | undefined
     let identified = false
     let announcedWaiting = false
@@ -340,11 +352,6 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
           setState('waiting_for_workspace')
           await tuning.sleep(tuning.noWorkspaceDelayMs, signal)
           continue
-        }
-        if (!seeded) {
-          const created = await seedTelegramNotificationSettings(deps.db, workspaceId, String(deps.allowedUserIds[0]))
-          if (created) deps.log('telegram: notifications.telegram created for the first allowed user (notifications go to that chat only)')
-          seeded = true
         }
         if (!identified) {
           // getMe validates the token early and gives the bot's username (to ignore `/done@otherbot`); a transient failure is not fatal.

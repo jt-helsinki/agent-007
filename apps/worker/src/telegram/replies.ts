@@ -3,7 +3,7 @@
 // already announce a created product). Sent best effort by the poller after the intake committed; a failed reply never fails ingestion.
 import type { IntakeResult } from '@marketplace/db'
 
-export const HELP_TEXT = 'Send photos (one product per message or album) with a caption: the first line is the title. Commands: /done finish now, /cancel discard, /add SKU add photos to an existing product, /new end an add session.'
+export const HELP_TEXT = 'Send a photo or album with a caption (the first line is the title) to create a product. Commands: /new Title starts one product from several photos (send them, then /done), /done or /end finish now, /cancel discard, /add SKU add photos to an existing product.'
 
 export function replyFor(result: IntakeResult): string | null {
   if (result.outcome !== 'command') return null
@@ -17,9 +17,9 @@ export function replyFor(result: IntakeResult): string | null {
     case 'nothing_open':
       return 'Nothing is open right now.'
     case 'session_started':
-      return 'Adding photos to that product. Send them, then /done.'
-    case 'session_closed':
-      return 'Done adding photos.'
+      return 'Adding photos to that product. Send them, then /done to finish (or /cancel). It also finishes by itself after a few quiet minutes.'
+    case 'capture_started':
+      return 'New product started. Send the photos, then /done to finish (or /cancel to discard). It also finishes by itself after a few quiet minutes. If it has no title yet, send one as a text message.'
     case 'add_needs_sku':
       return 'Usage: /add followed by the SKU.'
     case 'unknown_sku':

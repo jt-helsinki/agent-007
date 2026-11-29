@@ -103,7 +103,7 @@ test('replies: fixed templates, silent where a notification or nothing is due, n
   assert.equal(replyFor({ outcome: 'duplicate', submissionId: 'x' }), null)
   assert.equal(replyFor({ outcome: 'ignored' }), null)
   assert.equal(replyFor({ outcome: 'rejected', reason: 'invalid_media_group' }), null)
-  for (const kind of ['already_done', 'session_started', 'session_closed', 'add_needs_sku', 'unknown_sku', 'help', 'unknown_command']) {
+  for (const kind of ['already_done', 'session_started', 'capture_started', 'add_needs_sku', 'unknown_sku', 'help', 'unknown_command']) {
     const text = r({ kind, submissionId: 's', productId: 'PRODUCT-ID-123' })
     assert.ok(text && !text.includes('PRODUCT-ID-123') && !text.includes('<'), kind)
   }

@@ -58,8 +58,18 @@ export function finalisationKey(input: { readonly submissionId: string; readonly
 }
 
 // ------------------------------------------------------------------------------------------------------------------- timer
-/** `album`: parts of one media group; `single`: one photo message; `session`: an `/add <SKU>` session collecting photos for an existing product. */
+/** `album`: parts of one media group; `single`: one photo message; `session`: an `/add <SKU>` session (names a product) or a `/new` capture session (C07). */
 export type SubmissionKind = 'album' | 'single' | 'session'
+
+/**
+ * The kind is DERIVED, never stored. A media group makes an album; a named product makes an `/add` session. A `/new` capture session
+ * has neither, so it is told apart from a lone photo by its `finalisation_key`, which `/new` sets when it opens the session (a lone
+ * photo gets its key only at finalisation, when the kind no longer matters). Only meaningful while the submission is `collecting`.
+ */
+export function submissionKindOf(row: { readonly mediaGroupId: string | null; readonly productId: string | null; readonly finalisationKey: string | null }): SubmissionKind {
+  if (row.mediaGroupId) return 'album'
+  return row.productId || row.finalisationKey ? 'session' : 'single'
+}
 
 /**
  * `quietMs`: album/single quiet window. `sessionMs`: `/add` session window. `titleReplyMs`: how long after a title-less submission's

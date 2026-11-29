@@ -10,11 +10,11 @@
 //  - Exactly-once product creation: `finaliseSubmission` locks the submission row, rechecks its state and creates the product in the
 //    same transaction that moves it to `product_created` (finalisation_key is unique per workspace as the last line of defence).
 //  - Personal data: captions, chat ids and sender ids are stored but never logged and never put in a job payload (ids only).
-import { createHash } from 'node:crypto'
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { createHash, randomUUID } from 'node:crypto'
+import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import {
   NotificationError, albumKey, decideCompletion, finalisationKey, isCurrency, latePartPolicy, MoneyError, nextQuietUntil, normaliseCaptureTimings, parseAddArgument, parseCaption, parseCommand,
-  parseMoney, transitionSubmission, windowFor, type CaptureTimings, type CommandName, type Money, type ParsedAmount, type SubmissionKind, type SubmissionState,
+  parseMoney, submissionKindOf, transitionSubmission, windowFor, type CaptureTimings, type CommandName, type Money, type ParsedAmount, type SubmissionKind, type SubmissionState,
 } from '@marketplace/domain'
 import type { DbOrTx, Tx } from './client.ts'
 import { enqueueNotification, NotificationStoreError, notifyHeldBack } from './notifications.ts'
@@ -35,7 +35,7 @@ const MAX_TEXT = 4096
 const DEFAULT_CURRENCY = 'EUR'
 
 const queueNameFor = (workspaceId: string, chatId: bigint): string => `tg:${createHash('sha256').update(`${workspaceId}:${chatId}`).digest('hex').slice(0, 16)}`
-const kindOf = (row: Pick<SubmissionRow, 'mediaGroupId' | 'productId'>): SubmissionKind => (row.mediaGroupId ? 'album' : row.productId ? 'session' : 'single')
+const kindOf = (row: Pick<SubmissionRow, 'mediaGroupId' | 'productId' | 'finalisationKey'>): SubmissionKind => submissionKindOf(row)
 
 /** The workspace's capture timings (`settings` key `telegram.capture`: `{ "quietMs": 4000, "sessionMs": 300000 }`), defaults and limits applied. */
 export async function getCaptureTimings(db: DbOrTx, workspaceId: string): Promise<CaptureTimings> {
@@ -208,7 +208,8 @@ export type CommandResult =
   | { kind: 'cancel_too_late'; submissionId: string; productId: string | null }
   | { kind: 'nothing_open' }
   | { kind: 'session_started'; submissionId: string; productId: string }
-  | { kind: 'session_closed'; submissionId: string | null }
+  /** `/new [title]` (C07): a capture session for a new product is open; `closed` = how many open submissions of the chat were finalised first. */
+  | { kind: 'capture_started'; submissionId: string; closed: number; titled: boolean }
   | { kind: 'add_needs_sku' }
   | { kind: 'unknown_sku' }
   | { kind: 'add_needs_confirmation'; productId: string }
@@ -231,20 +232,23 @@ async function latestOpen(tx: DbOrTx, workspaceId: string, chatId: bigint): Prom
   return undefined
 }
 
-/** The open `/add` session of the chat (collecting, names a product, no media group). State re-checked after the lock. */
+/**
+ * The open session of the chat: collecting, no media group, and either an `/add` session (names a product) or a `/new` capture session
+ * (finalisation key set at open, C07). A lone photo (no product, no key) is NOT a session. State re-checked after the lock.
+ */
 async function openSession(tx: DbOrTx, workspaceId: string, chatId: bigint): Promise<SubmissionRow | undefined> {
   const [row] = await tx
     .select({ id: telegramSubmissions.id })
     .from(telegramSubmissions)
     .where(and(
       eq(telegramSubmissions.workspaceId, workspaceId), eq(telegramSubmissions.chatId, chatId), eq(telegramSubmissions.state, 'collecting'),
-      isNull(telegramSubmissions.mediaGroupId), isNotNull(telegramSubmissions.productId),
+      isNull(telegramSubmissions.mediaGroupId), or(isNotNull(telegramSubmissions.productId), isNotNull(telegramSubmissions.finalisationKey)),
     ))
     .orderBy(desc(telegramSubmissions.createdAt), desc(telegramSubmissions.id))
     .limit(1)
   if (!row) return undefined
   const locked = await lockSubmission(tx, workspaceId, row.id)
-  return locked && locked.state === 'collecting' && locked.productId !== null && locked.mediaGroupId === null ? locked : undefined
+  return locked && locked.state === 'collecting' && locked.mediaGroupId === null && kindOf(locked) === 'session' ? locked : undefined
 }
 
 /** Time of the submission's newest message (our receive time), or null. */
@@ -312,7 +316,7 @@ export async function recordIncomingMessage(db: DbOrTx, input: IncomingMessage):
         .where(and(eq(telegramSubmissions.workspaceId, input.workspaceId), eq(telegramSubmissions.chatId, input.chatId), eq(telegramSubmissions.mediaGroupId, input.mediaGroupId!)))
       if (found) row = await lockSubmission(tx, input.workspaceId, found.id)
     }
-    // An open `/add <SKU>` session takes every photo of the chat that is not part of an album already known.
+    // An open `/add <SKU>` or `/new` capture session takes every photo of the chat that is not part of an album already known.
     if (!row) row = await openSession(tx, input.workspaceId, input.chatId)
     if (!row) {
       const [inserted] = await tx
@@ -399,7 +403,7 @@ async function textReply(tx: DbOrTx, input: IncomingMessage, text: string | null
   const last = await lastMessageAt(tx, row.id)
   if (!last || receivedAt.getTime() - last.getTime() > timings.titleReplyMs) return { outcome: 'ignored' }
   await tx.insert(telegramMessages).values({ workspaceId: input.workspaceId, submissionId: row.id, updateId: input.updateId, chatId: input.chatId, messageId: input.messageId, caption: text, receivedAt })
-  const quietUntil = new Date(nextQuietUntil(row.quietUntil?.getTime() ?? null, receivedAt.getTime(), windowFor('single', timings)))
+  const quietUntil = new Date(nextQuietUntil(row.quietUntil?.getTime() ?? null, receivedAt.getTime(), windowFor(kindOf(row), timings)))
   const updated = await updateSubmission(tx, row, { caption: await recomputeCaption(tx, row.id), quietUntil })
   await armTimer(tx, updated, quietUntil)
   return { outcome: 'title_recorded', submissionId: updated.id, quietUntil }
@@ -425,15 +429,16 @@ async function runCommand(tx: DbOrTx, input: IncomingMessage, command: NonNullab
   switch (command.name) {
     case 'help':
       return done('help', { kind: 'help' })
-    case 'done': {
+    case 'done':
+    case 'end': {
       const target = await latestOpen(tx, input.workspaceId, input.chatId)
       if (!target) {
         const late = await recentlyCreated(tx, input.workspaceId, input.chatId, now, timings.lateCommandMs)
-        return done('done', late ? { kind: 'already_done', submissionId: late.id, productId: late.productId } : { kind: 'nothing_open' })
+        return done(command.name, late ? { kind: 'already_done', submissionId: late.id, productId: late.productId } : { kind: 'nothing_open' })
       }
       await recordCommandMessage(tx, input, target.id, now)
       await requestFinalisation(tx, { ...scope, submissionId: target.id, now })
-      return done('done', { kind: 'finalisation_requested', submissionId: target.id })
+      return done(command.name, { kind: 'finalisation_requested', submissionId: target.id })
     }
     case 'cancel': {
       const target = await latestOpen(tx, input.workspaceId, input.chatId)
@@ -446,12 +451,29 @@ async function runCommand(tx: DbOrTx, input: IncomingMessage, command: NonNullab
       return done('cancel', { kind: 'cancelled', submissionId: target.id })
     }
     case 'new': {
-      // Ends an open `/add` session so the next photo starts a fresh product.
-      const session = await openSession(tx, input.workspaceId, input.chatId)
-      if (!session) return done('new', { kind: 'session_closed', submissionId: null })
-      await recordCommandMessage(tx, input, session.id, now)
-      await requestFinalisation(tx, { ...scope, submissionId: session.id, now })
-      return done('new', { kind: 'session_closed', submissionId: session.id })
+      // C07: opens a capture session for a NEW product. Everything open in the chat is finalised first (like `/done`), the title
+      // comes from the command text if it parses to one (else from a captioned photo or a plain-text reply later).
+      const collecting = await tx
+        .select({ id: telegramSubmissions.id })
+        .from(telegramSubmissions)
+        .where(and(eq(telegramSubmissions.workspaceId, input.workspaceId), eq(telegramSubmissions.chatId, input.chatId), eq(telegramSubmissions.state, 'collecting')))
+        .orderBy(asc(telegramSubmissions.createdAt), asc(telegramSubmissions.id))
+      const id = randomUUID()
+      const [row] = await tx
+        .insert(telegramSubmissions)
+        .values({ id, workspaceId: input.workspaceId, chatId: input.chatId, senderId: input.senderId, finalisationKey: finalisationKey({ submissionId: id, chatId: input.chatId }) })
+        .returning()
+      const titled = command.args.length > 0 && parseCaption(command.args).title !== null
+      await tx.insert(telegramMessages).values({ workspaceId: input.workspaceId, submissionId: id, updateId: input.updateId, chatId: input.chatId, messageId: input.messageId, caption: titled ? command.args : null, receivedAt: now })
+      let closed = 0
+      for (const old of collecting) {
+        const result = await requestFinalisation(tx, { ...scope, submissionId: old.id, now })
+        if (result.outcome === 'requested') closed++
+      }
+      const quietUntil = new Date(nextQuietUntil(null, now.getTime(), windowFor('session', timings)))
+      const updated = await updateSubmission(tx, row!, { caption: titled ? command.args : null, quietUntil })
+      await armTimer(tx, updated, quietUntil)
+      return done('new', { kind: 'capture_started', submissionId: id, closed, titled })
     }
     case 'add': {
       const sku = parseAddArgument(command.args)
@@ -611,6 +633,14 @@ export async function finaliseSubmission(db: DbOrTx, input: { workspaceId: strin
       .where(and(eq(telegramMessages.submissionId, row.id), eq(telegramMessages.workspaceId, row.workspaceId)))
     const fileIds = fileRows.map((f) => f.id)
     const fileCount = fileIds.length
+
+    // A capture session with no photo never creates a product: it is discarded, like an empty /add session.
+    if (!row.productId && !row.mediaGroupId && kindOf(row) === 'session' && fileCount === 0) {
+      const cancelled = transitionSubmission(row.state as SubmissionState, 'cancel')
+      if (!cancelled.ok) return { outcome: 'failed', submissionId: row.id, code: 'illegal_transition' }
+      await updateSubmission(tx, row, { state: cancelled.state, quietUntil: null })
+      return { outcome: 'empty' }
+    }
 
     // An /add session: the product exists already; close it. An empty one is simply discarded.
     if (row.productId) {

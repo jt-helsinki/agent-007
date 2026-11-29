@@ -2,8 +2,9 @@
 // (how Telegram addresses one bot among several in a group). Names are case-insensitive. Anything else is not a command.
 // Authorisation (allowlisted sender, private chat) is the ingress layer's job (C01), not this parser's.
 
-export type CommandName = 'new' | 'done' | 'cancel' | 'help' | 'add'
-const KNOWN: ReadonlySet<string> = new Set<CommandName>(['new', 'done', 'cancel', 'help', 'add'])
+// `end` (C07) is an alias of `done`: ending a capture or `/add` session. `new [title]` opens a capture session (C07).
+export type CommandName = 'new' | 'done' | 'end' | 'cancel' | 'help' | 'add'
+const KNOWN: ReadonlySet<string> = new Set<CommandName>(['new', 'done', 'end', 'cancel', 'help', 'add'])
 
 export type ParsedCommand =
   | { readonly kind: 'command'; readonly name: CommandName; readonly args: string }

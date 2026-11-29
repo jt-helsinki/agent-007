@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   albumKey, DEFAULT_CAPTURE_TIMINGS, decideCompletion, finalisationKey, latePartPolicy, nextQuietUntil, normaliseCaptureTimings,
-  SUBMISSION_STATES, transitionSubmission, windowFor, type SubmissionEvent, type SubmissionState,
+  SUBMISSION_STATES, submissionKindOf, transitionSubmission, windowFor, type SubmissionEvent, type SubmissionState,
 } from '../src/index.ts'
 
 const EVENTS: SubmissionEvent[] = ['finalise_requested', 'product_created', 'finalise_failed', 'cancel']
@@ -115,5 +115,20 @@ describe('late arrival policy', () => {
         expect(latePartPolicy(state, product), `${state} with ${name}`).toBe(expected)
       }
     }
+  })
+})
+
+describe('submissionKindOf (C07: derived, never stored)', () => {
+  const cases: [string, { mediaGroupId: string | null; productId: string | null; finalisationKey: string | null }, string][] = [
+    ['album', { mediaGroupId: 'g', productId: null, finalisationKey: null }, 'album'],
+    ['album beats a key', { mediaGroupId: 'g', productId: null, finalisationKey: 'tg:album:1:g' }, 'album'],
+    ['lone photo (no product, no key)', { mediaGroupId: null, productId: null, finalisationKey: null }, 'single'],
+    ['/add session (names a product)', { mediaGroupId: null, productId: 'p', finalisationKey: null }, 'session'],
+    ['/new capture session (key set at open)', { mediaGroupId: null, productId: null, finalisationKey: 'tg:submission:x' }, 'session'],
+  ]
+  it.each(cases)('%s', (_n, row, kind) => expect(submissionKindOf(row)).toBe(kind))
+  it('a session uses the long window, a lone photo the quiet one', () => {
+    expect(windowFor(submissionKindOf(cases[4]![1]), DEFAULT_CAPTURE_TIMINGS)).toBe(300_000)
+    expect(windowFor(submissionKindOf(cases[2]![1]), DEFAULT_CAPTURE_TIMINGS)).toBe(4_000)
   })
 })

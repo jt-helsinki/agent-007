@@ -306,16 +306,23 @@ describe('shutdown', { skip: skipDb }, () => {
 
 describe('seeding notifications.telegram', { skip: skipDb }, () => {
   const row = async () => (await h.owner.query(`select value from settings where key = $1`, [NOTIFICATION_SETTINGS_KEY])).rows[0]?.value
-  test('created for the first allowed user when missing; idempotent; never overwrites an owner choice', async () => {
+  test('created from the chat of the FIRST ACCEPTED message (not the first allowlist entry); nothing before it, nothing from a dropped update; idempotent; never overwrites an owner choice', async () => {
+    fake.push(text(10, 'hello', STRANGER)) // dropped: unauthorised
     start({ allowedUserIds: [77n, 88n] })
-    await until('seeded', async () => (await row()) || undefined)
-    assert.deepEqual(await row(), { enabled: true, chatId: '77' })
+    await until('the dropped update is acknowledged', offsetIs(11))
+    assert.equal(await row(), undefined, 'a dropped update seeds nothing, and polling alone seeds nothing')
+    fake.push(text(11, '/help', 88)) // accepted, from the SECOND allowed id
+    await until('seeded from that chat', async () => (await row()) || undefined)
+    assert.deepEqual(await row(), { enabled: true, chatId: '88' })
+    fake.push(text(12, '/help', 77)) // a later accepted message from another allowed chat does not change it
+    await until('offset 13', offsetIs(13))
+    assert.deepEqual(await row(), { enabled: true, chatId: '88' })
     await poller!.stop()
     await h.owner.query(`update settings set value = $2::jsonb where key = $1`, [NOTIFICATION_SETTINGS_KEY, JSON.stringify({ enabled: false, chatId: '5' })])
-    start({ allowedUserIds: [77n] })
-    await until('polling again', async () => (fake.calls.length > 3 ? true : undefined))
+    fake.push(text(13, '/help', 88))
+    start({ allowedUserIds: [77n, 88n] })
+    await until('offset 14', offsetIs(14))
     assert.deepEqual(await row(), { enabled: false, chatId: '5' })
-    assert.equal(await count('settings') >= 1, true)
   })
 })
 

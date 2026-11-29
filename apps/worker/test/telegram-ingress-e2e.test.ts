@@ -81,7 +81,7 @@ describe('Telegram ingress through the real worker', { skip: skipDb }, () => {
     assert.equal(product.status, 'UNLISTED')
     assert.equal(product.original_title, 'Brass candle holder')
     assert.equal(fake.downloadHits, 1, 'the file came from the fake file endpoint')
-    // notifications.telegram was seeded for the first allowed user, and the message went to that chat
+    // notifications.telegram was seeded from the first accepted message's chat, and the message went to that chat
     assert.deepEqual((await h.owner.query(`select value from settings where key = $1`, [NOTIFICATION_SETTINGS_KEY])).rows[0].value, { enabled: true, chatId: String(OWNER) })
     assert.equal(fake.sent[0]!.chat_id, OWNER)
     assert.equal(fake.sent[0]!.parse_mode, 'HTML')
@@ -100,6 +100,25 @@ describe('Telegram ingress through the real worker', { skip: skipDb }, () => {
     for (const secret of [FAKE_TOKEN, FAKE_TOKEN.split(':')[1]!, 'leak-canary-file', 'leak-canary-path', 'Brass candle holder', String(OWNER)]) assert.ok(!log.includes(secret), `log leaks ${secret}`)
     const errors = (await h.owner.query(`select last_error from telegram_files union all select last_error from notifications union all select last_error from job_records`)).rows.map((r) => String(r.last_error ?? ''))
     for (const e of errors) assert.ok(!e.includes(FAKE_TOKEN.split(':')[1]!) && !e.includes('leak-canary') && !e.includes(String(OWNER)), 'a stored error leaks')
+  })
+
+  test('C07: /new Title, three single photos taken one by one and /done give ONE product with three derived images (fixed replies, nothing logged)', async () => {
+    await start()
+    fake.push(FakeBotApi.message(300, OWNER, { text: '/new Brass candle holder' }))
+    await until('the open reply', async () => (fake.sent.length >= 1 ? true : undefined))
+    assert.match(String(fake.sent[0]!.text), /New product started/)
+    fake.push(photo(301, 11, undefined), photo(302, 12, undefined), photo(303, 13, undefined))
+    await until('all three photos stored', async () => ((await h.owner.query('select count(*)::int as n from telegram_files')).rows[0].n === 3 ? true : undefined))
+    await new Promise((r) => setTimeout(r, 6000)) // past the 4 s lone-photo window: a session must NOT have created anything
+    assert.equal((await products()).length, 0)
+    fake.push(FakeBotApi.message(304, OWNER, { text: '/done' }))
+    const product = await until('one product with three derived images', ready(3), 40_000)
+    assert.equal(product.original_title, 'Brass candle holder')
+    assert.equal((await products()).length, 1)
+    assert.equal((await h.owner.query('select count(*)::int as n from telegram_submissions')).rows[0].n, 1)
+    await until('the product_received message', async () => (fake.sent.some((m) => /Product received/.test(String(m.text))) ? true : undefined))
+    const log = lines.join('\n')
+    for (const secret of [FAKE_TOKEN, 'Brass candle holder', String(OWNER), 'leak-canary']) assert.ok(!log.includes(secret), `log leaks ${secret}`)
   })
 
   test('an unauthorised sender, a group and a stranger produce nothing: no product, no download, no reply', async () => {

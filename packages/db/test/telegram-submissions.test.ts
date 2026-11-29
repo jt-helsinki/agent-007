@@ -428,7 +428,7 @@ describe('/add <SKU>: add images to an existing product', () => {
     expect([a.submissionId, b.submissionId]).toEqual([sessionId, sessionId])
     const sub = (await getSubmission(db, w, sessionId))!
     expect(sub.quietUntil!.getTime()).toBeGreaterThan(at(2000).getTime() + 100_000) // session window (5 minutes by default), not the 4 s album window
-    expect(await text(w, 4, '/new')).toMatchObject({ result: { kind: 'session_closed', submissionId: sessionId } })
+    expect(await text(w, 4, '/done')).toMatchObject({ result: { kind: 'finalisation_requested', submissionId: sessionId } })
     expect(await finaliseSubmission(db, { workspaceId: w, submissionId: sessionId, now: at(10_000) })).toMatchObject({ outcome: 'session_closed', productId: product.id, fileCount: 2 })
     expect(await productsOf()).toHaveLength(1)
     expect((await getSubmission(db, w, sessionId))!.state).toBe('product_created')
@@ -520,12 +520,12 @@ describe('commands are idempotent on update_id and on chat + message id', () => 
     expect(await jobs()).toEqual(jobsBefore)
   })
 
-  it('a replayed /new does not close the next session; a command with nothing to act on stores nothing', async () => {
+  it('a replayed /done does not close the next session; a command with nothing to act on stores nothing', async () => {
     const w = await ws()
     await newProduct(db, w, { sku: 'P-1' })
     const first = await send(cmd(w, 1, '/add P-1'))
     const firstId = (first as { result: { submissionId: string } }).result.submissionId
-    const close = cmd(w, 2, '/new')
+    const close = cmd(w, 2, '/done')
     await send(close)
     await finaliseSubmission(db, { workspaceId: w, submissionId: firstId, now: at(10_000) })
     const second = await send(cmd(w, 3, '/add P-1', { receivedAt: at(20_000) }))

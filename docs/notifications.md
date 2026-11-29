@@ -53,7 +53,7 @@ Revivable states: `pending` is repaired by `reconcilePendingNotifications(db)` (
 
 ## Settings
 
-Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<numeric chat id>" }`. Missing, disabled or malformed means suppressed (never a guess). Evaluated at send time, so a change applies to queued notifications. No quiet hours (no document requires them). The setting is written by the settings UI (OPS02) or seeded by the C01 poller when the key does not exist. Trust note (L5): whoever writes `notifications.telegram` chooses where owner data is sent, so the writer must be a `requireAuth` server function applying the same chat-id validation (`^-?\d{1,20}$`), ideally verified through the bot (a confirmation message the owner answers) before it is enabled.
+Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<numeric chat id>" }`. Missing, disabled or malformed means suppressed (never a guess). Evaluated at send time, so a change applies to queued notifications. No quiet hours (no document requires them). The setting is written by the settings UI (OPS02) or seeded by the C01 poller from the chat of the first accepted message when the key does not exist (not from the first allowlist entry). Trust note (L5): whoever writes `notifications.telegram` chooses where owner data is sent, so the writer must be a `requireAuth` server function applying the same chat-id validation (`^-?\d{1,20}$`), ideally verified through the bot (a confirmation message the owner answers) before it is enabled.
 
 ## Sender contract (implemented by C01 in `real-sender.ts`)
 
@@ -61,7 +61,7 @@ Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<num
 
 ## Not done
 
-- Delivered by C01: the real sender (sendMessage, HTML, link preview disabled, 4096-character limit; 400 and 403 are `NonRetryableError`, 429 is `NotificationDeferredError` with `retry_after`, 401 retries and alerts once, 5xx/network retry) is wired by `buildHandlers(sender)` when a bot token is configured. `notifications.telegram` is seeded by the poller (`docs/telegram-grouping.md`).
+- Delivered by C01: the real sender (sendMessage, HTML, link preview disabled, 4096-character limit; 400 and 403 are `NonRetryableError`, 429 is `NotificationDeferredError` with `retry_after`, 401 retries and alerts once, 5xx/network retry) is wired by `buildHandlers(sender)` when a bot token is configured. `notifications.telegram` is seeded by the poller from the first accepted message's chat (`docs/telegram-grouping.md`).
 - Producers: `product_received`, `needs_title` and `late_needs_confirmation` are written by the default hooks of C02 (`DEFAULT_TELEGRAM_HOOKS`, same transaction as the change; the download job also writes it, through the same `notifyHeldBack`, when a product stops being a draft before the file attaches). C04 will produce `ai_ready` / `ai_failed`. When notifications are not configured the row is still written and suppressed at send time.
 - Other R29 kinds (publish result, sale/delist, critical failure, backup failures): their tasks. Add a kind to `NOTIFICATION_KINDS`, a template per locale and a dedup rule. Critical alerting and the external heartbeat are OPS/H.
 - The notification bell (in-app channel, `read_at`) and a settings UI.
