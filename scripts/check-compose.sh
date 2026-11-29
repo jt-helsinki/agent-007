@@ -196,6 +196,16 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     w = cfg["services"]["worker"]
     chk(not any(k.startswith("BETTER_AUTH") or k == "TRUSTED_PROXY_CIDRS" for k in w["environment"]), f"{name}: worker must not get auth variables")
     chk("APP_URL" in w["environment"], f"{name}: the worker needs APP_URL (review link in notifications)")
+    # Telegram ingress (task C01): worker only, value pass-through (an empty token by default), the worker has egress, the database does not.
+    for var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USER_IDS", "TELEGRAM_MODE", "TELEGRAM_API_BASE"):
+        chk(var in w["environment"], f"{name}: the worker needs {var}")
+        for other in ("web", "migrate", "postgres", "proxy"):
+            chk(var not in (cfg["services"][other].get("environment") or {}), f"{name}: {other} must not get {var}")
+    chk("TELEGRAM_ALLOW_TEST_API_BASE" not in w["environment"], f"{name}: the worker must not receive the test-only TELEGRAM_ALLOW_TEST_API_BASE")
+    chk(w["environment"].get("TELEGRAM_BOT_TOKEN", "") == "", f"{name}: TELEGRAM_BOT_TOKEN must have no default value")
+    chk(w["environment"].get("TELEGRAM_API_BASE", "") == "", f"{name}: TELEGRAM_API_BASE must have no default value")
+    chk("edge" in w["networks"] and "internal" in w["networks"], f"{name}: the worker must be on internal and edge (egress to Telegram)")
+    chk("edge" not in cfg["services"]["web"]["networks"] and "edge" not in cfg["services"]["migrate"]["networks"], f"{name}: web and migrate must not be on edge")
     chk("WORKER_ENABLE_TEST_TASKS" not in w["environment"] and "WORKER_ENABLE_TEST_TASKS" not in worker_stage, f"{name}: the worker must not enable the test-aid tasks")
     chk(not (w.get("deploy") or {}).get("replicas") or w["deploy"]["replicas"] == 1, f"{name}: worker must run exactly one replica")
     chk(not w.get("scale") or w["scale"] == 1, f"{name}: worker must run exactly one replica (scale)")

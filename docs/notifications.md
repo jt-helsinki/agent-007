@@ -1,6 +1,6 @@
 # Notifications (task C06)
 
-Telegram notifications are templated, deduplicated, persisted and sent by the worker. C06 builds the domain, the persistence and the worker task; the real Telegram HTTP client is C01.
+Telegram notifications are templated, deduplicated, persisted and sent by the worker. C06 builds the domain, the persistence and the worker task; the real Telegram HTTP client is C01 (delivered: `apps/worker/src/telegram/real-sender.ts`).
 
 ## Where things live
 
@@ -53,15 +53,15 @@ Revivable states: `pending` is repaired by `reconcilePendingNotifications(db)` (
 
 ## Settings
 
-Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<numeric chat id>" }`. Missing, disabled or malformed means suppressed (never a guess). Evaluated at send time, so a change applies to queued notifications. No quiet hours (no document requires them). The setting is written by the settings UI (OPS02) or C01; nothing writes it yet. Trust note (L5): whoever writes `notifications.telegram` chooses where owner data is sent, so the writer must be a `requireAuth` server function applying the same chat-id validation (`^-?\d{1,20}$`), ideally verified through the bot (a confirmation message the owner answers) before it is enabled.
+Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<numeric chat id>" }`. Missing, disabled or malformed means suppressed (never a guess). Evaluated at send time, so a change applies to queued notifications. No quiet hours (no document requires them). The setting is written by the settings UI (OPS02) or seeded by the C01 poller when the key does not exist. Trust note (L5): whoever writes `notifications.telegram` chooses where owner data is sent, so the writer must be a `requireAuth` server function applying the same chat-id validation (`^-?\d{1,20}$`), ideally verified through the bot (a confirmation message the owner answers) before it is enabled.
 
-## Sender contract (C01 implements)
+## Sender contract (implemented by C01 in `real-sender.ts`)
 
 `NotificationSender.send(chatId, text, { parseMode }) -> { messageId }`. Throw `NonRetryableError` for final failures (bot blocked, chat not found, message rejected); any other error retries. The bot token (decision #14) belongs to the sender only. Throw `NotificationDeferredError` when nothing can be sent for now. Until C01, the registry uses `unconfiguredSender`, which defers: the row stays `pending` (attempt not counted, `last_error` = `deferred: ...`) and a follow-up job is queued one hour out under the same jobKey, so events before C01 are not lost. The message id may be a number or a string; it is stored as text, truncated to 64 characters. A leaked token in an error message is scrubbed (a bot-token pattern was added to `scrubText`) and the chat id is removed literally before anything is stored, thrown or logged. Chat ids and titles are never logged.
 
 ## Not done
 
-- The real Telegram sender and bot token config: C01 (and wiring the sender into `apps/worker/src/tasks/index.ts`).
+- Delivered by C01: the real sender (sendMessage, HTML, link preview disabled, 4096-character limit; 400 and 403 are `NonRetryableError`, 429 is `NotificationDeferredError` with `retry_after`, 401 retries and alerts once, 5xx/network retry) is wired by `buildHandlers(sender)` when a bot token is configured. `notifications.telegram` is seeded by the poller (`docs/telegram-grouping.md`).
 - Producers: `product_received`, `needs_title` and `late_needs_confirmation` are written by the default hooks of C02 (`DEFAULT_TELEGRAM_HOOKS`, same transaction as the change; the download job also writes it, through the same `notifyHeldBack`, when a product stops being a draft before the file attaches). C04 will produce `ai_ready` / `ai_failed`. When notifications are not configured the row is still written and suppressed at send time.
 - Other R29 kinds (publish result, sale/delist, critical failure, backup failures): their tasks. Add a kind to `NOTIFICATION_KINDS`, a template per locale and a dedup rule. Critical alerting and the external heartbeat are OPS/H.
 - The notification bell (in-app channel, `read_at`) and a settings UI.

@@ -45,6 +45,15 @@ app_url = env.get("APP_URL", "")
 warnings = []
 if not app_url: warnings.append("APP_URL is empty: the notification review link falls back to BETTER_AUTH_URL")
 elif not app_url.startswith("https://"): problems.append("APP_URL is not https")
+# Telegram ingress (task C01, worker only). Optional: an empty token means no Telegram. When set it must be well formed, polling only, and
+# TELEGRAM_API_BASE (a test aid that would redirect the token) must stay unset or the official host.
+tg_token = env.get("TELEGRAM_BOT_TOKEN", "")
+if tg_token:
+    if not re.fullmatch(r"\d{6,12}:[A-Za-z0-9_-]{30,}", tg_token): problems.append("TELEGRAM_BOT_TOKEN has an invalid format")
+    if not re.fullmatch(r"[1-9][0-9]{0,14}(,\s*[1-9][0-9]{0,14})*", env.get("TELEGRAM_ALLOWED_USER_IDS", "")): problems.append("TELEGRAM_ALLOWED_USER_IDS must list numeric user ids when TELEGRAM_BOT_TOKEN is set")
+if env.get("TELEGRAM_MODE", "") not in ("", "polling"): problems.append("TELEGRAM_MODE must be polling (webhook is not built)")
+if env.get("TELEGRAM_API_BASE", "") not in ("", "https://api.telegram.org", "https://api.telegram.org/"): problems.append("TELEGRAM_API_BASE is set: it is a test aid and must be unset in production")
+if env.get("TELEGRAM_ALLOW_TEST_API_BASE", ""): problems.append("TELEGRAM_ALLOW_TEST_API_BASE is set: it is a test flag and must be unset in production")
 # Proxy config: render the prod stack and look at what the proxy mounts.
 r = subprocess.run(["docker", "compose", "--env-file", env_file, "-f", "compose.yaml", "-f", "compose.prod.yaml", "config", "--format", "json"],
                    cwd=root, capture_output=True, text=True)

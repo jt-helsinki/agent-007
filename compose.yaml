@@ -132,11 +132,18 @@ services:
       # Public base URL of the web app (http(s), no credentials/query/fragment); used ONLY for the review link in Telegram
       # notifications (docs/notifications.md). Defaults to the value of BETTER_AUTH_URL (the value only: the worker gets no auth variable NAMES); empty = no link. Not an auth variable.
       APP_URL: ${APP_URL:-${BETTER_AUTH_URL:-}}
+      # Telegram ingress (task C01, WORKER ONLY: the web service never gets these; no default for the token). Empty token = no poller.
+      # Value pass-through from stack.env: nothing here is a secret default. TELEGRAM_API_BASE exists for tests and must stay unset in production.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-}
     # Same volume as web (task I03, docs/storage.md): the worker will write derivatives and read originals. One filesystem,
     # so the temp-then-link write works. Both containers run as the node user.
     volumes:
       - app_storage:/data/storage
-    networks: [internal]
+    # `edge` gives the worker an outbound route to api.telegram.org (long polling, getFile, sendMessage); nothing listens on it. The database stays on `internal` only.
+    networks: [internal, edge]
     depends_on:
       postgres:
         condition: service_healthy

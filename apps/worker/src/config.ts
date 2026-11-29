@@ -1,6 +1,20 @@
 // Environment parsing for the worker process. Reads only the variables below: DATABASE_URL (the least-privilege app role in Docker),
 // HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS and the WORKER_* tuning knobs. WORKER_CONCURRENCY is capped at 4 (task C03): the 768m memory budget
 // assumes the default 2 and the serial media queues (one download buffer, one derivation); see docs/storage.md, Memory. No auth or marketplace variables.
+// Telegram (task C01, WORKER ONLY: the web service never receives these): TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_IDS, TELEGRAM_MODE
+// (polling only), TELEGRAM_API_BASE (tests point it at a local fake). Errors name the variable, never echo a value (the token above all).
+export type TelegramSettings = {
+  /** The bot token. Secret: never log it, never put it in an error, a URL that is printed, a payload or a client bundle. */
+  token: string
+  /** The bot's numeric id (the part of the token before the colon; public). */
+  botId: string
+  /** Numeric Telegram user ids that may talk to the bot (private chat id = user id). At least one. */
+  allowedUserIds: readonly bigint[]
+  mode: 'polling'
+  /** `https://api.telegram.org` unless TELEGRAM_API_BASE says otherwise (https only; http for loopback, for tests). No trailing slash. */
+  apiBase: string
+}
+
 export type WorkerSettings = {
   databaseUrl: string
   heartbeatFile: string
@@ -12,6 +26,8 @@ export type WorkerSettings = {
   lockWaitMs: number
   /** STORAGE_ROOT (absolute path; `/data/storage` in Docker). Optional: without it the media tasks fail their attempts and retry. */
   storageRoot: string | undefined
+  /** Undefined when TELEGRAM_BOT_TOKEN is not set: no poller, unconfigured sender and file client (the behaviour before C01). */
+  telegram: TelegramSettings | undefined
 }
 
 export class ConfigError extends Error {}
@@ -22,6 +38,55 @@ function intIn(env: NodeJS.ProcessEnv, name: string, fallback: number, min: numb
   const value = Number(raw)
   if (!Number.isInteger(value) || value < min || value > max) throw new ConfigError(`${name} must be an integer from ${min} to ${max}`)
   return value
+}
+
+export const TOKEN_PATTERN = /^\d{6,12}:[A-Za-z0-9_-]{30,}$/
+export const DEFAULT_TELEGRAM_API_BASE = 'https://api.telegram.org'
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
+const MAX_ALLOWED_IDS = 50
+
+/** Reads the Telegram variables. Every message names the variable only: the values (the token, ids) are never echoed. */
+export function readTelegramSettings(env: NodeJS.ProcessEnv): TelegramSettings | undefined {
+  const mode = (env.TELEGRAM_MODE ?? '').trim()
+  if (mode !== '' && mode !== 'polling') {
+    throw new ConfigError(mode === 'webhook' ? 'TELEGRAM_MODE=webhook is not built; only polling is supported' : 'TELEGRAM_MODE must be polling (webhook is not built)')
+  }
+  const token = (env.TELEGRAM_BOT_TOKEN ?? '').trim()
+  if (token === '') return undefined
+  if (!TOKEN_PATTERN.test(token)) throw new ConfigError('TELEGRAM_BOT_TOKEN has an invalid format (expected <digits>:<token>)')
+  const rawIds = (env.TELEGRAM_ALLOWED_USER_IDS ?? '').trim()
+  if (rawIds === '') throw new ConfigError('TELEGRAM_ALLOWED_USER_IDS must list at least one numeric Telegram user id when TELEGRAM_BOT_TOKEN is set')
+  const ids = new Set<bigint>()
+  for (const part of rawIds.split(',')) {
+    const id = part.trim()
+    if (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))) throw new ConfigError('TELEGRAM_ALLOWED_USER_IDS must be comma-separated positive integers (numeric user ids, not usernames)')
+    ids.add(BigInt(id))
+  }
+  if (ids.size > MAX_ALLOWED_IDS) throw new ConfigError(`TELEGRAM_ALLOWED_USER_IDS lists more than ${MAX_ALLOWED_IDS} ids`)
+  return { token, botId: token.slice(0, token.indexOf(':')), allowedUserIds: [...ids], mode: 'polling', apiBase: readApiBase(env) }
+}
+
+/**
+ * TELEGRAM_API_BASE is a TEST AID. It is honoured only when NODE_ENV is not `production` or TELEGRAM_ALLOW_TEST_API_BASE=1, and a
+ * non-loopback override (it would receive the bot token) needs the explicit flag in every environment. Otherwise the worker refuses to start.
+ */
+function readApiBase(env: NodeJS.ProcessEnv): string {
+  const value = (env.TELEGRAM_API_BASE ?? '').trim()
+  if (value === '') return DEFAULT_TELEGRAM_API_BASE
+  const bad = new ConfigError('TELEGRAM_API_BASE must be an https URL (http only for 127.0.0.1 or localhost) with no credentials, path, query or fragment')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw bad
+  }
+  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname))
+  if (!secure || url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) throw bad
+  if (url.origin === DEFAULT_TELEGRAM_API_BASE) return url.origin
+  const allowed = env.TELEGRAM_ALLOW_TEST_API_BASE === '1'
+  if (env.NODE_ENV === 'production' && !allowed) throw new ConfigError('TELEGRAM_API_BASE is a test aid and is refused in production (set TELEGRAM_ALLOW_TEST_API_BASE=1 only for a test)')
+  if (!LOOPBACK.has(url.hostname) && !allowed) throw new ConfigError('TELEGRAM_API_BASE outside loopback would receive the bot token and needs TELEGRAM_ALLOW_TEST_API_BASE=1 (tests only)')
+  return url.origin
 }
 
 export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettings {
@@ -40,5 +105,6 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettin
     poolMax: intIn(env, 'WORKER_POOL_MAX', concurrency + 4, concurrency + 3, 10),
     lockWaitMs: intIn(env, 'WORKER_LOCK_WAIT_MS', 45_000, 0, 300_000),
     storageRoot: env.STORAGE_ROOT || undefined,
+    telegram: readTelegramSettings(env),
   }
 }
