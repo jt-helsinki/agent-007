@@ -11,7 +11,7 @@ import { schema } from '../src/index.ts'
 import { MIGRATIONS_FOLDER, runMigrations } from '../src/migrations.ts'
 import {
   assertTestDatabaseUrl, createDatabaseIfMissing, databaseUrlFor, diffFingerprints, driftAgainstFreshMigration, dropDatabase, schemaFingerprint,
-  TEST_DATABASE_NAME, TEST_EMPTY_DATABASE_NAME,
+  testDatabaseName, testEmptyDatabaseName,
 } from '../src/testing.ts'
 
 const ownerUrl = process.env.DATABASE_URL!
@@ -27,15 +27,15 @@ const tables = async (pool: Pool) =>
   (await pool.query(`select tablename from pg_tables where schemaname = 'public' order by tablename`)).rows.map((r) => String(r.tablename))
 
 async function inScratch<T>(fn: (pool: Pool) => Promise<T>): Promise<T> {
-  await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
-  await createDatabaseIfMissing(ownerUrl, TEST_EMPTY_DATABASE_NAME)
-  const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, TEST_EMPTY_DATABASE_NAME) })
+  await dropDatabase(ownerUrl, testEmptyDatabaseName())
+  await createDatabaseIfMissing(ownerUrl, testEmptyDatabaseName())
+  const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, testEmptyDatabaseName()) })
   try {
-    assertTestDatabaseUrl(databaseUrlFor(ownerUrl, TEST_EMPTY_DATABASE_NAME), TEST_EMPTY_DATABASE_NAME)
+    assertTestDatabaseUrl(databaseUrlFor(ownerUrl, testEmptyDatabaseName()), testEmptyDatabaseName())
     return await fn(pool)
   } finally {
     await pool.end()
-    await dropDatabase(ownerUrl, TEST_EMPTY_DATABASE_NAME)
+    await dropDatabase(ownerUrl, testEmptyDatabaseName())
   }
 }
 
@@ -106,15 +106,15 @@ describe('migrations', () => {
       await pool.end()
     }
     expect(() => assertTestDatabaseUrl(databaseUrlFor(ownerUrl, 'marketplace_dev'))).toThrow(/Refusing/)
-    expect(() => assertTestDatabaseUrl('postgres://u:p@db.example.com:5432/marketplace_test')).toThrow(/Refusing/)
-    expect(() => assertTestDatabaseUrl(databaseUrlFor(ownerUrl, TEST_DATABASE_NAME))).not.toThrow()
+    expect(() => assertTestDatabaseUrl(`postgres://u:p@db.example.com:5432/${testDatabaseName()}`)).toThrow(/Refusing/)
+    expect(() => assertTestDatabaseUrl(databaseUrlFor(ownerUrl, testDatabaseName()))).not.toThrow()
   })
 
-  it('leaves marketplace_test exactly as a fresh migration would (no drift), and the fingerprint notices a dropped constraint', async () => {
+  it('leaves the test database exactly as a fresh migration would (no drift), and the fingerprint notices a dropped constraint', async () => {
     const pool = new Pool({ connectionString: ownerUrl })
     try {
       const drift = await driftAgainstFreshMigration(ownerUrl, pool)
-      expect(drift, 'marketplace_test drifted: drop it and rerun').toEqual([])
+      expect(drift, 'test database drifted: drop it and rerun').toEqual([])
     } finally {
       await pool.end()
     }
@@ -143,7 +143,7 @@ describe('migrations', () => {
 
   it('serialises two concurrent runners with an advisory lock (both succeed, each migration is applied once)', async () => {
     await inScratch(async (pool) => {
-      const second = new Pool({ connectionString: databaseUrlFor(ownerUrl, TEST_EMPTY_DATABASE_NAME) })
+      const second = new Pool({ connectionString: databaseUrlFor(ownerUrl, testEmptyDatabaseName()) })
       try {
         await Promise.all([runMigrations(pool), runMigrations(second), runMigrations(pool)])
       } finally {
@@ -183,6 +183,6 @@ describe('migrations', () => {
 
   it('refuses to drop any database except the scratch one', async () => {
     await expect(dropDatabase(ownerUrl, 'marketplace_dev')).rejects.toThrow(/Refusing to drop/)
-    await expect(dropDatabase(ownerUrl, TEST_DATABASE_NAME)).rejects.toThrow(/Refusing to drop/)
+    await expect(dropDatabase(ownerUrl, testDatabaseName())).rejects.toThrow(/Refusing to drop/)
   })
 })

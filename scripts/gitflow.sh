@@ -73,6 +73,8 @@ case "$cmd" in
     if [[ -f "$wt/pnpm-lock.yaml" && "$DRY" != 1 ]]; then (cd "$wt" && pnpm install --frozen-lockfile); fi
     "${T[@]}" status "$num" in-progress
     echo "Worktree: $(cd "$wt" 2>/dev/null && pwd || echo "$wt")  branch task/$id-$slug"
+    tdb="marketplace_test_$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-24)"
+    echo "Hint: use your own test database in this worktree:  export MARKETPLACE_TEST_DB=$tdb   (drop later: scripts/drop-test-db.sh $tdb)"
     ;;
   commit)
     load_ref "${1:?task ID}"; shift

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { assertValidAppPassword, buildScramVerifier, ensureAppRole, roleStatement } from '../src/app-role.ts'
-import { TEST_APP_PASSWORD, TEST_APP_ROLE, TEST_DATABASE_NAME, testAppRoleUrl } from '../src/testing.ts'
+import { TEST_APP_PASSWORD, TEST_APP_ROLE, testDatabaseName, testAppRoleUrl } from '../src/testing.ts'
 import { expectDbError, openDb, resetTables } from './helpers.ts'
 
 const owner = openDb()
@@ -207,7 +207,7 @@ describe('ensureAppRole', () => {
     ['REFERENCES on a table', `grant references on products to ${TEST_APP_ROLE}`, `select has_table_privilege('${TEST_APP_ROLE}', 'products', 'REFERENCES')`],
     ['TRIGGER on a table', `grant trigger on inventory_movements to ${TEST_APP_ROLE}`, `select has_table_privilege('${TEST_APP_ROLE}', 'inventory_movements', 'TRIGGER')`],
     ['CREATE on the schema', `grant create on schema public to ${TEST_APP_ROLE}`, `select has_schema_privilege('${TEST_APP_ROLE}', 'public', 'CREATE')`],
-    ['TEMPORARY on the database', `grant temporary on database ${TEST_DATABASE_NAME} to ${TEST_APP_ROLE}`, `select has_database_privilege('${TEST_APP_ROLE}', '${TEST_DATABASE_NAME}', 'TEMPORARY')`],
+    ['TEMPORARY on the database', `grant temporary on database ${testDatabaseName()} to ${TEST_APP_ROLE}`, `select has_database_privilege('${TEST_APP_ROLE}', '${testDatabaseName()}', 'TEMPORARY')`],
   ])('repairs a privilege widened by hand: %s', async (_name, widen, probe) => {
     await owner.pool.query(widen)
     expect((await owner.pool.query(probe)).rows[0].has_table_privilege ?? Object.values((await owner.pool.query(probe)).rows[0])[0]).toBe(true)

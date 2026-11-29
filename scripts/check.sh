@@ -10,7 +10,7 @@
 # Steps, in order, when present in package.json: check (alone, if it exists), check:test-chain (every workspace with a
 # test script is in the root test chain), typecheck, lint, test, build, licenses:check (licence inventory: fails on a
 # denied licence or when docs/licenses.md is stale; prints the denied count; writes nothing), check:stack (offline Docker
-# stack invariants), test:stack-init (stack-init.sh test), test:backup (backup/restore/upgrade script tests, no Docker daemon).
+# stack invariants), test:stack-init (stack-init.sh test), test:backup (backup/restore/upgrade script tests, no Docker daemon), test:drop-test-db (drop-test-db.sh argument validation, offline).
 # Exit: 0 all passed, 1 a step failed, 3 nothing is configured (never reported as a pass).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,7 +33,7 @@ has() { [[ " $scripts " == *" $1 "* ]]; }
 
 steps=()
 if has check; then steps=(check); else
-  for s in check:test-chain typecheck lint test build licenses:check check:stack test:stack-init test:backup; do has "$s" && steps+=("$s"); done
+  for s in check:test-chain typecheck lint test build licenses:check check:stack test:stack-init test:backup test:drop-test-db; do has "$s" && steps+=("$s"); done
 fi
 if [[ -n "$only" ]]; then
   filtered=(); for s in "${steps[@]:-}"; do [[ ",$only," == *",$s,"* ]] && filtered+=("$s"); done
@@ -62,6 +62,7 @@ for s in "${steps[@]}"; do
     fi
     # Shell test suites print one summary line (`<suite>: all N passed`); show it like the test counts.
     [[ "$s" == test:backup ]] && counts="$(grep -E '^backup: ' "$log" | tail -1 | sed 's/^backup: //')"
+    [[ "$s" == test:drop-test-db ]] && counts="$(grep -E '^drop-test-db: ' "$log" | tail -1 | sed 's/^drop-test-db: //')"
     extra=""; [[ "$s" == licenses:check ]] && extra="  $(grep -oE 'denied: [0-9]+' "$log" | head -1)"
     echo "PASS  $s  (${secs}s)${counts:+  [$counts]}$extra"
     summary+="- PASS \`$pm run $s\` (exit 0, ${secs}s)${counts:+ - $counts}"$'\n'

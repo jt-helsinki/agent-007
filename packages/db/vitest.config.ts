@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { ownerTestUrl } from './test/test-env.ts'
 
-// Tests use the OWNER url (DATABASE_URL from apps/web/.env or the environment), pointed at marketplace_test.
+// Tests use the OWNER url (DATABASE_URL from apps/web/.env or the environment), pointed at the test database (MARKETPLACE_TEST_DB).
 export default defineConfig(({ mode }) => {
   const url = ownerTestUrl(mode)
   return {
