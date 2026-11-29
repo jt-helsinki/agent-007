@@ -123,3 +123,23 @@ Product: `createProduct` with actor `worker`, source `telegram`, status UNLISTED
 ## Tests
 
 `packages/domain/test/telegram-*.test.ts` (table-driven rules), `packages/db/test/telegram-submissions.test.ts` (real PostgreSQL: duplicates, out-of-order, late, restart, cancel, `/done`, isolation, races, rollback), `apps/worker/test/telegram.test.ts` (the real worker, as the app role).
+
+## Capture sessions (C07, designed, not built)
+
+Owner request from the first live run: photos taken one by one must go to ONE new product. Today a lone photo finalises after the quiet window, so each shot becomes its own product; only an album or `/add <SKU>` groups photos.
+
+**`/new [title]`** opens a capture session for a NEW product. It reuses the `/add` session machinery: a `collecting` submission with no product yet and no media group, which takes every photo and album of the chat while open.
+
+| Event | Effect |
+|---|---|
+| `/new Brass candle holder` | Opens the session with that title (the parsed title rules apply: first line title, `Key: value` lines). Reply: session open, how to finish. Any open session of the chat is finalised first. |
+| `/new` without text | Opens the session; the title comes from the first captioned photo or a plain-text reply. |
+| Photo or album | Joins the session, refreshes `sessionMs` (default 5 minutes; no per-photo product, no 4 s timer). No per-photo reply (one fixed template at open and one at close). |
+| `/done` | Creates the product now with every photo so far (needs a title, else `needs_title`; `/done` retries after a title reply). |
+| `/cancel` | Discards the session and marks its pending files `failed` (`submission_cancelled`). |
+| Window lapses | Finalises like `/done`. Never discards: a draft product is recoverable, lost photos are not. With no title it stays `needs_title`. |
+| Photo after close | Existing late-photo rules (`latePartPolicy`); `/add <SKU>` reopens a session on the product. |
+
+Rules that change from C02: `/new` starts a session (today it ends an `/add` session); ending an `/add` session is `/done`, with `/end` as an alias for both session kinds (`/cancel` discards). `kindOf` stays derived: a session with `product_id` is an add session, without one a new-product session; the persisted completion timer and `finalisation_key` (`tg:submission:<id>`) are unchanged. A lone photo with no open session keeps today's behaviour (4 s quiet window, one product). Web uploads already take many images per product (I05).
+
+Acceptance: several single photos after `/new <title>` then `/done` give one UNLISTED product with every image; the same without `/done` finalises when the window lapses; `/new` twice gives two products; restart mid-session keeps the session; duplicate and out-of-order updates are idempotent; no caption, title or chat id is logged.
