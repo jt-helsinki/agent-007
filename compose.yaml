@@ -118,7 +118,10 @@ services:
     init: true
     # Graceful stop waits for in-flight jobs up to WORKER_SHUTDOWN_TIMEOUT_MS (default 20 s); give Docker longer than that.
     stop_grace_period: 30s
-    mem_limit: 256m
+    # 768m (task C03, owner-approved): the media pipeline derives 12 to 24 MP photos in a worker thread; measured peak RSS of one
+    # derivation is about 280 MB (12 MP) to 380 MB (24 MP) on top of the process itself (docs/storage.md, Memory). check-compose.sh
+    # refuses a lower value.
+    mem_limit: 768m
     pids_limit: 256
     # EXACTLY ONE replica (task I04): the process takes a database advisory lock and refuses to start beside another worker; its
     # crash recovery assumes it is the only one. Never scale this service. No auth variables: the worker never imports auth code.
