@@ -65,7 +65,7 @@ test('starts as the app role, beats (file and database), and stops on SIGTERM wi
     const beat = await until('the database heartbeat row', async () => (await h.owner.query(`select value from settings where workspace_id = $1 and key = 'worker.heartbeat'`, [workspaceId])).rows[0])
     assert.equal(typeof beat.value.at, 'string')
     assert.equal(typeof beat.value.version, 'string')
-    const app = (await h.owner.query(`select usename, application_name from pg_stat_activity where application_name = 'worker'`)).rows
+    const app = (await h.owner.query(`select usename, application_name from pg_stat_activity where application_name = 'worker' and datname = current_database()`)).rows
     assert.ok(app.length >= 1, 'application_name is worker')
     assert.ok(app.every((r) => r.usename === 'marketplace_app_test'), 'connects as the app role')
     const t0 = Date.now()
@@ -73,7 +73,7 @@ test('starts as the app role, beats (file and database), and stops on SIGTERM wi
     assert.equal(await child.exited, 0)
     assert.ok(Date.now() - t0 < 3500, 'an idle worker stops promptly')
     assert.doesNotMatch(child.output(), /postgres:\/\//)
-    const left = (await h.owner.query(`select count(*)::int as n from pg_stat_activity where application_name = 'worker'`)).rows[0].n
+    const left = (await h.owner.query(`select count(*)::int as n from pg_stat_activity where application_name = 'worker' and datname = current_database()`)).rows[0].n
     assert.equal(left, 0, 'all worker connections are closed')
   } finally {
     child.cleanup()
