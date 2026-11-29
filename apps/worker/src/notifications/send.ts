@@ -67,9 +67,10 @@ export function createNotificationsSend(deps: NotificationsSendDeps): TaskHandle
       let parseMode: 'HTML'
       try {
         const params = parseNotificationParams(kind, claimed.params)
-        const product = await readNotificationProduct(db, workspaceId, params.productId)
-        if (!product) throw new NonRetryableError('product not found')
-        ;({ text, parseMode } = renderNotification(kind, params, { title: product.title, sku: product.sku, status: product.status, baseUrl: deps.appUrl() }))
+        // `needs_title` has no product (the submission has none yet) and echoes nothing from the caption.
+        const product = params.productId ? await readNotificationProduct(db, workspaceId, params.productId) : undefined
+        if (params.productId && !product) throw new NonRetryableError('product not found')
+        ;({ text, parseMode } = renderNotification(kind, params, { title: product?.title ?? '', sku: product?.sku ?? '', status: product?.status, baseUrl: deps.appUrl() }))
       } catch (error) {
         if (error instanceof NotificationError) throw new NonRetryableError(`notification cannot be rendered (${error.code})`)
         throw error

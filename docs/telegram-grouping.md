@@ -2,14 +2,31 @@
 
 Turns authorised incoming Telegram messages into ONE UNLISTED draft product per submission, without losing, duplicating or merging anything. Code: pure rules in `packages/domain/src/telegram-*.ts`; persistence in `packages/db/src/telegram-submissions.ts`; the timer job handler in `apps/worker/src/tasks/telegram-finalise-submission.ts`. Requirements R01 to R04; flow in `docs/architecture.md` section 8 and `docs/product-design.md` section 5.
 
-## Contracts with the other tasks (not wired yet; the coordinator wires them at integration)
+## Contracts with the other tasks (wired by default)
 
-Two no-op hooks in `telegram-submissions.ts` are the ONLY call sites, invoked inside the transaction that changed the data (`setTelegramHooks` wires or spies on them; tests assert the calls):
+Two hooks in `telegram-submissions.ts` are the ONLY call sites, invoked inside the transaction that changed the data. Their behaviour is the default (`DEFAULT_TELEGRAM_HOOKS`): there is no registration step production could forget. `setTelegramHooks` exists only for tests (spies, failure injection).
 
-- `onFilesPending(tx, { workspaceId, submissionId, fileIds, reason })` with `reason` `created` (all file ids of the submission), `session_closed` (all of the session) or `late_attached` (only the newly inserted file ids). **TODO C03:** call `enqueueFileDownloads(tx, workspaceId, submissionId, { onlyFileIds: fileIds })` (C03 owns that function; C02 calls it in the same transaction).
-- `onSubmissionEvent(tx, event)` with `created` (+ product id), `needs_title`, `late_needs_confirmation`. **TODO C06:** write the notifications there (dedupe by submission id; `needs_title` can repeat).
-- C03 must import `latePartPolicy` from `@marketplace/domain`, not re-implement it. The resolver for files held back as `late_needs_confirmation` is C06 (asks the seller) plus C03 (resets them to `pending` and enqueues the download).
+- `onFilesPending(tx, { workspaceId, submissionId, fileIds, reason })` with `reason` `created` (all file ids of the submission), `session_closed` (all of the session) or `late_attached` (only the newly inserted file ids). Default: `enqueueFileDownloads(tx, workspaceId, submissionId, { onlyFileIds: fileIds })` (C03): one `media.download_file` job per still-`pending` file, jobKey = the file row id, so a repeat adds none.
+- `onSubmissionEvent(tx, event)`, default `enqueueNotification` (C06), deduplicated: `created` writes `product_received` (productId, `photoCount` = the submission's file rows; key `product_received:<productId>`); `needs_title` writes `needs_title` (key `needs_title:<submissionId>`, so it fires once however often the timer runs); `late_needs_confirmation` writes `late_needs_confirmation` keyed by the SUBMISSION (`late_needs_confirmation:<submissionId>`: ONE message per submission however many late parts or held-back files follow, for `late_needs_confirmation` and `product_closed` alike; a later wave after the first message is not announced again). Params are `{ productId, submissionId }`, ids only, never caption or title text. Whether a message is actually sent is decided at send time by the notification settings (suppressed when not configured).
+- **Hook failure (decision, owner-confirmable): notifications are best effort, file downloads are fatal.** `onSubmissionEvent` runs in its own savepoint and only a deterministic notification failure (`NotificationStoreError`, `NotificationError`: missing subject, bad params) is swallowed with a fixed logged code, so it can never block product creation or poison an update's intake. Any other error (database outage, bug) rolls the whole transaction back and the job or the Telegram redelivery retries. `onFilesPending` is never wrapped: if the downloads cannot be queued, the product and the intake roll back with them. Tests: `packages/db/test/telegram-wiring.test.ts`.
+- Late-arrival rule: ONE source, `latePartPolicy` in `@marketplace/domain`. C03's `attachRefusal` only maps its answer to a code (below); a table-driven test (`packages/db/test/telegram-wiring.test.ts`) pins agreement over status x review x archived x submission state, and that the intake and the attach step write the same code.
+- The resolver for files held back as `late_needs_confirmation` (the seller confirms; the file goes back to `pending` and a download is enqueued) is not built; it belongs to the Telegram bot flow (C01) and the web gallery.
 - **C01** must authorise BOTH the chat and `from.id` (private chats only) before calling `recordIncomingMessage`, and persist the raw update and advance the cursor in the same transaction as it.
+
+### File error codes (`telegram_files.last_error`, ONE vocabulary)
+
+Constants: `packages/db/src/telegram-file-errors.ts`. The row is `download_state = failed`; none of these is retryable (`retryTelegramFile` refuses them).
+
+| Code | Meaning | Written by |
+| --- | --- | --- |
+| `late_needs_confirmation` | The product is approved or LISTED (no longer a draft): the photo is held back and the seller is notified. | intake (late part), or the download job if the product changed while the job waited |
+| `product_closed` | The product is archived or sold. | intake or download job, via `heldBackCode` |
+
+Both held-back codes notify through the same function (`notifyHeldBack`, one `late_needs_confirmation` notification per submission). In the download job the failed state and the notification are written in ONE transaction, and a redelivery of an already-failed held-back file writes the notification again if it is missing (the dedup key makes it a no-op otherwise), so the notification cannot be lost. `submission_cancelled` never notifies.
+| `submission_cancelled` | The submission was discarded (`/cancel`); a `failed` submission is refused with `product_closed`. | `/cancel`; download job |
+| `image_deleted` | The seller deleted the image in the web app; the row is detached and never downloaded again. | `deleteProductImage` |
+
+The download job adds fact codes of its own (`too_large`, `unsupported_type`, `retries_exhausted:*`, ...; `docs/storage.md`). `/add <SKU>` refuses a non-draft product at `/add` time (`add_needs_confirmation`). For an allowed session the product can still change before the session closes: its files are then held back with a code above plus a notification, never silently dropped (tested in `apps/worker/test/telegram-e2e.test.ts`).
 
 ## PII retention
 
@@ -18,8 +35,8 @@ Captions (`telegram_messages.caption`, `telegram_submissions.caption`), sender i
 ## What is NOT here
 
 - **Ingress and the Telegram API client (C01, blocked on decision #14):** polling or webhook, the allowlist, persisting the raw update before advancing the offset, picking the photo size. `recordIncomingMessage` assumes the caller already authorised the sender and chat and passes plain values (ids, caption, text, file ids).
-- **Media (C03):** nothing is downloaded. `telegram_files` rows are placeholders (`download_state = pending`, `product_image_id` null). C03 downloads the files of submissions in `product_created` and creates the product images; it has to enqueue its own download jobs (`finaliseSubmission` returns `fileCount`, `recordIncomingMessage` returns `late_attached`; both are the hook points).
-- **Notifications and bot replies (C06):** the functions return outcomes (`needs_title`, `late_needs_confirmation`, `command` results) for C06 to turn into messages. Nothing is sent. No stale-submission cleanup either: a submission that waits for a title waits until the seller answers, `/done` or `/cancel`.
+- **Media (C03):** downloads are enqueued by the default `onFilesPending` hook and run by the worker (`docs/storage.md`, *Media pipeline*); `telegram_files` rows start as `download_state = pending`.
+- **Bot replies:** notifications are written by the default hook (above) and sent by the worker (`docs/notifications.md`); replies to commands (`command` results) are still outcomes for C01 to turn into messages. No stale-submission cleanup either: a submission that waits for a title waits until the seller answers, `/done` or `/cancel`.
 - AI analysis (P2 later tasks), `/search`, `/stats`, editing of already received messages, a reply-to-photo title flow.
 
 ## Intake rules
@@ -75,8 +92,8 @@ Product: `createProduct` with actor `worker`, source `telegram`, status UNLISTED
 | Submission state | Part is |
 | --- | --- |
 | `collecting`, `failed`, `finalised` | recorded; timer re-armed only when `collecting` |
-| `product_created`, product UNLISTED, not archived, review not `approved` | recorded, file `pending` under the existing submission (`late_attached`); no second product, no timer; C03 attaches the image |
-| `product_created`, product approved, LISTED, SOLD or archived | recorded, file held back (`failed`, `last_error = late_needs_confirmation`), outcome `late_needs_confirmation` for C06 to ask the seller |
+| `product_created`, product UNLISTED, not archived, review not `approved` | recorded, file `pending` under the existing submission (`late_attached`); no second product, no timer; the download job attaches the image |
+| `product_created`, product approved, LISTED, SOLD or archived | recorded, file held back (`failed`, `last_error = late_needs_confirmation`), outcome `late_needs_confirmation`, notification enqueued; code `product_closed` instead when the product is archived or sold |
 | `discarded` | recorded for deduplication only, no file (`ignored_discarded`) |
 
 ## Tests

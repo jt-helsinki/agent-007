@@ -1,7 +1,8 @@
 import { Pool } from 'pg'
 import { afterAll, describe, expect, it } from 'vitest'
+import { ensureAppRole } from '../src/app-role.ts'
 import {
-  assertTestDatabaseUrl, databaseUrlFor, dropTestDatabase, prepareTestDatabase, testAppRoleUrl, testDatabaseName, testEmptyDatabaseName,
+  assertTestDatabaseUrl, databaseUrlFor, dropStrayTestObjects, dropTestDatabase, prepareTestDatabase, TEST_APP_PASSWORD, testAppRoleName, testAppRoleUrl, testDatabaseName, testEmptyDatabaseName,
   truncateAllPublicTables,
 } from '../src/testing.ts'
 
@@ -81,6 +82,78 @@ describe('two test databases coexist on one cluster', () => {
       await expect(truncateAllPublicTables(b)).rejects.toThrow(/Refusing/)
     } finally {
       for (const p of pools) await p.end()
+    }
+  })
+})
+
+describe('test role hygiene', () => {
+  const admin = () => new Pool({ connectionString: databaseUrlFor(ownerUrl, 'postgres'), max: 1 })
+  const roleExists = async (pool: Pool, name: string) => (await pool.query('select 1 from pg_roles where rolname = $1', [name])).rowCount === 1
+
+  it('the role name follows the database', () => {
+    expect(testAppRoleName({})).toBe('marketplace_app_test')
+    expect(testAppRoleName({ MARKETPLACE_TEST_DB: 'marketplace_test_zz1' })).toBe('marketplace_app_test_zz1')
+  })
+
+  it('dropTestDatabase drops the per-database role, keeps the default role and reports it', async () => {
+    const saved = process.env.MARKETPLACE_TEST_DB
+    const pool = admin()
+    try {
+      process.env.MARKETPLACE_TEST_DB = 'marketplace_test_zz1'
+      await prepareTestDatabase(databaseUrlFor(ownerUrl, 'marketplace_test_zz1'))
+      expect(await roleExists(pool, 'marketplace_app_test_zz1')).toBe(true)
+      const defaultBefore = await roleExists(pool, 'marketplace_app_test')
+      expect(await dropTestDatabase(ownerUrl, 'marketplace_test_zz1')).toEqual({ roleDropped: true })
+      expect(await roleExists(pool, 'marketplace_app_test_zz1')).toBe(false)
+      expect(await roleExists(pool, 'marketplace_app_test')).toBe(defaultBefore)
+    } finally {
+      if (saved === undefined) delete process.env.MARKETPLACE_TEST_DB
+      else process.env.MARKETPLACE_TEST_DB = saved
+      await dropTestDatabase(ownerUrl, 'marketplace_test_zz1')
+      await pool.end()
+    }
+  })
+
+  it('dropTestDatabase says so when the role cannot be dropped (it still has a privilege in another database)', async () => {
+    const pool = admin()
+    const here = testDatabaseName()
+    try {
+      await pool.query(`create role marketplace_app_test_zz2 nologin`)
+      await pool.query(`grant connect on database "${here}" to marketplace_app_test_zz2`)
+      expect(await dropTestDatabase(ownerUrl, 'marketplace_test_zz2')).toEqual({ roleDropped: false })
+      expect(await roleExists(pool, 'marketplace_app_test_zz2')).toBe(true)
+    } finally {
+      await pool.query(`revoke connect on database "${here}" from marketplace_app_test_zz2`)
+      await pool.query(`drop role if exists marketplace_app_test_zz2`)
+      await pool.end()
+    }
+  })
+
+  it('dropStrayTestObjects drops leaked marketplace_app_limit_* roles and their policies, keeps a live one and a decoy policy', async () => {
+    const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, testDatabaseName()), max: 2 })
+    const dead = 'marketplace_app_limit_999999999_zz'
+    const live = `marketplace_app_limit_${process.pid}_zz`
+    const policies = async () => (await pool.query(`select policyname from pg_policies where schemaname = 'graphile_worker'`)).rows.map((r) => r.policyname as string)
+    try {
+      await ensureAppRole(pool, TEST_APP_PASSWORD, dead)
+      await ensureAppRole(pool, TEST_APP_PASSWORD, live)
+      await pool.query(`create policy marketplace_app_access on graphile_worker._private_jobs for select to public using (true)`)
+      expect(await policies()).toEqual(expect.arrayContaining([`${dead}_access`, `${live}_access`, 'marketplace_app_access']))
+      await dropStrayTestObjects(pool)
+      expect(await roleExists(pool, dead)).toBe(false)
+      expect(await policies()).not.toContain(`${dead}_access`)
+      expect(await roleExists(pool, live)).toBe(true) // a concurrent run's role (its process is alive)
+      expect(await policies()).toEqual(expect.arrayContaining([`${live}_access`, 'marketplace_app_access']))
+    } finally {
+      await pool.query(`drop policy if exists marketplace_app_access on graphile_worker._private_jobs`)
+      for (const role of [dead, live]) {
+        await pool.query(`drop policy if exists "${role}_access" on graphile_worker._private_jobs`)
+        if (await roleExists(pool, role)) {
+          await pool.query(`drop owned by "${role}"`)
+          await pool.query(`drop role "${role}"`)
+        }
+      }
+      await pool.end()
     }
   })
 })

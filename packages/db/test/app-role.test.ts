@@ -254,13 +254,21 @@ describe('ensureAppRole', () => {
     }
   })
 
+  // The connection limit is a property of the ROLE and roles are cluster-wide, so the shared `marketplace_app_test` would count the
+  // connections of every other test database running in parallel. This test therefore uses its OWN throwaway role (unique per
+  // process and run), created exactly like the app role (ensureAppRole: same attributes, CONNECTION LIMIT 20) and dropped after.
   it('refuses connections beyond the limit of 20 (SQLSTATE 53300)', async () => {
     const { Client } = await import('pg')
+    const role = `marketplace_app_limit_${process.pid}_${Date.now().toString(36)}`
+    await ensureAppRole(owner.pool, TEST_APP_PASSWORD, role)
+    const url = new URL(appUrl)
+    url.username = role
     const clients: InstanceType<typeof Client>[] = []
     let refused: unknown
     try {
+      expect((await owner.pool.query('select rolconnlimit from pg_roles where rolname = $1', [role])).rows[0].rolconnlimit).toBe(20)
       for (let i = 0; i < 25 && !refused; i++) {
-        const c = new Client({ connectionString: appUrl })
+        const c = new Client({ connectionString: url.toString() })
         try {
           await c.connect()
           clients.push(c)
@@ -269,10 +277,11 @@ describe('ensureAppRole', () => {
         }
       }
       expect(refused).toMatchObject({ code: '53300' })
-      expect(clients.length).toBeLessThanOrEqual(20)
-      expect(clients.length).toBeGreaterThanOrEqual(15)
+      expect(clients).toHaveLength(20) // exactly the limit: nobody else uses this role
     } finally {
-      await Promise.all(clients.map((c) => c.end()))
+      await Promise.all(clients.map((c) => c.end().catch(() => undefined)))
+      await owner.pool.query(`drop owned by "${role}"`)
+      await owner.pool.query(`drop role if exists "${role}"`)
     }
   })
 })

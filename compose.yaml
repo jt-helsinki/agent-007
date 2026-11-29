@@ -129,6 +129,9 @@ services:
       DATABASE_URL: *app-db-url
       HEARTBEAT_FILE: /tmp/worker-heartbeat
       STORAGE_ROOT: /data/storage
+      # Public base URL of the web app (http(s), no credentials/query/fragment); used ONLY for the review link in Telegram
+      # notifications (docs/notifications.md). Defaults to the value of BETTER_AUTH_URL (the value only: the worker gets no auth variable NAMES); empty = no link. Not an auth variable.
+      APP_URL: ${APP_URL:-${BETTER_AUTH_URL:-}}
     # Same volume as web (task I03, docs/storage.md): the worker will write derivatives and read originals. One filesystem,
     # so the temp-then-link write works. Both containers run as the node user.
     volumes:

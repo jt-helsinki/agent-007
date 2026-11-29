@@ -11,6 +11,7 @@ import { recordAudit, type AuditSource } from './audit.ts'
 import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
 import { pgErrorOf, ProductError } from './products.ts'
 import { productImages, products, telegramFiles } from './schema/index.ts'
+import { FILE_ERROR_IMAGE_DELETED } from './telegram-file-errors.ts'
 
 export type ProductImageRow = typeof productImages.$inferSelect
 export const MAX_IMAGES_PER_PRODUCT = 24 // the largest channel limit (eBay); Etsy takes 10
@@ -159,7 +160,7 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
     // `failed` / `image_deleted` so a duplicate or late download job cannot bring the photo back (docs/storage.md, Media pipeline).
     await tx
       .update(telegramFiles)
-      .set({ productImageId: null, downloadState: 'failed', lastError: 'image_deleted', version: sql`${telegramFiles.version} + 1` })
+      .set({ productImageId: null, downloadState: 'failed', lastError: FILE_ERROR_IMAGE_DELETED, version: sql`${telegramFiles.version} + 1` })
       .where(and(eq(telegramFiles.productImageId, removed.id), eq(telegramFiles.workspaceId, input.workspaceId)))
     try {
       await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.id, removed.id), eq(productImages.workspaceId, input.workspaceId))))

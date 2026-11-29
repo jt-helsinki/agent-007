@@ -6,6 +6,7 @@ import { existsSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { TEST_APP_ROLE } from '@marketplace/db/testing'
 import { appUrl, newWorkspace, openPools, prepare, skipDb, spawnWorker, srcEntry, until, type Handles } from '../test-support/helpers.ts'
 
 let h: Handles
@@ -67,7 +68,7 @@ test('starts as the app role, beats (file and database), and stops on SIGTERM wi
     assert.equal(typeof beat.value.version, 'string')
     const app = (await h.owner.query(`select usename, application_name from pg_stat_activity where application_name = 'worker' and datname = current_database()`)).rows
     assert.ok(app.length >= 1, 'application_name is worker')
-    assert.ok(app.every((r) => r.usename === 'marketplace_app_test'), 'connects as the app role')
+    assert.ok(app.every((r) => r.usename === TEST_APP_ROLE), 'connects as the app role')
     const t0 = Date.now()
     child.kill('SIGTERM')
     assert.equal(await child.exited, 0)

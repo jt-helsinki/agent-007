@@ -33,7 +33,7 @@ has() { [[ " $scripts " == *" $1 "* ]]; }
 
 steps=()
 if has check; then steps=(check); else
-  for s in check:test-chain typecheck lint test build licenses:check check:stack test:stack-init test:backup test:drop-test-db; do has "$s" && steps+=("$s"); done
+  for s in check:test-chain typecheck lint test build licenses:check check:stack test:stack-init test:backup test:drop-test-db test:prod-preflight; do has "$s" && steps+=("$s"); done
 fi
 if [[ -n "$only" ]]; then
   filtered=(); for s in "${steps[@]:-}"; do [[ ",$only," == *",$s,"* ]] && filtered+=("$s"); done

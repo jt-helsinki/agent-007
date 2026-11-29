@@ -5,6 +5,7 @@ import { enqueueJob } from './jobs/enqueue.ts'
 import { describeError } from './jobs/redact.ts'
 import { notifications, settings } from './schema/operations.ts'
 import { products } from './schema/catalog.ts'
+import { telegramSubmissions } from './schema/index.ts'
 
 // Notification persistence (task C06). The `notifications` row is the delivery state of ONE logical event on ONE channel:
 //
@@ -21,7 +22,7 @@ export const TELEGRAM_CHANNEL = 'telegram'
 export const NOTIFICATION_SETTINGS_KEY = 'notifications.telegram'
 
 export class NotificationStoreError extends Error {
-  readonly code: 'product_not_found' | 'not_found'
+  readonly code: 'product_not_found' | 'submission_not_found' | 'not_found'
   constructor(code: NotificationStoreError['code'], message: string) {
     super(message)
     this.name = 'NotificationStoreError'
@@ -36,6 +37,13 @@ export type EnqueueNotificationInput = {
   severity?: 'info' | 'warning' | 'critical'
   correlationId?: string
 }
+/**
+ * THE one way to tell the seller a photo was held back (intake and download job both call it): `late_needs_confirmation`, one per
+ * SUBMISSION (dedup key `late_needs_confirmation:<submissionId>`), for `late_needs_confirmation` and `product_closed` alike. Ids only.
+ */
+export const notifyHeldBack = (tx: Tx, workspaceId: string, submissionId: string, productId: string) =>
+  enqueueNotification(tx, { workspaceId, kind: 'late_needs_confirmation', params: { productId, submissionId }, severity: 'warning', correlationId: submissionId })
+
 export type EnqueuedNotification = { notificationId: string; dedupKey: string; created: boolean }
 
 /**
@@ -47,8 +55,23 @@ export type EnqueuedNotification = { notificationId: string; dedupKey: string; c
 export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInput): Promise<EnqueuedNotification> {
   const params = parseNotificationParams(input.kind, input.params)
   const dedupKey = notificationDedupKey(input.kind, params)
-  const [product] = await tx.select({ id: products.id }).from(products).where(and(eq(products.id, params.productId), eq(products.workspaceId, input.workspaceId)))
-  if (!product) throw new NotificationStoreError('product_not_found', 'the product does not exist in this workspace')
+  // The subject must belong to the workspace (a notification never points at another workspace's row).
+  let entityType = 'product'
+  let entityId: string
+  if (input.kind === 'needs_title') {
+    const [submission] = await tx.select({ id: telegramSubmissions.id }).from(telegramSubmissions).where(and(eq(telegramSubmissions.id, params.submissionId!), eq(telegramSubmissions.workspaceId, input.workspaceId)))
+    if (!submission) throw new NotificationStoreError('submission_not_found', 'the submission does not exist in this workspace')
+    entityType = 'telegram_submission'
+    entityId = submission.id
+  } else {
+    const [product] = await tx.select({ id: products.id }).from(products).where(and(eq(products.id, params.productId!), eq(products.workspaceId, input.workspaceId)))
+    if (!product) throw new NotificationStoreError('product_not_found', 'the product does not exist in this workspace')
+    entityId = product.id
+    if (input.kind === 'late_needs_confirmation') {
+      const [submission] = await tx.select({ id: telegramSubmissions.id }).from(telegramSubmissions).where(and(eq(telegramSubmissions.id, params.submissionId!), eq(telegramSubmissions.workspaceId, input.workspaceId)))
+      if (!submission) throw new NotificationStoreError('submission_not_found', 'the submission does not exist in this workspace')
+    }
+  }
 
   const [created] = await tx
     .insert(notifications)
@@ -58,8 +81,8 @@ export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInpu
       severity: input.severity ?? 'info',
       title: input.kind,
       dedupKey,
-      entityType: 'product',
-      entityId: params.productId,
+      entityType,
+      entityId,
       channel: TELEGRAM_CHANNEL,
       params,
     })

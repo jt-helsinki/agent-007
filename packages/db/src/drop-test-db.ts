@@ -10,8 +10,9 @@ if (!name || !process.env.DATABASE_URL) {
   process.exit(2)
 }
 try {
-  await dropTestDatabase(process.env.DATABASE_URL, name, allowDefault)
+  const { roleDropped } = await dropTestDatabase(process.env.DATABASE_URL, name, allowDefault)
   console.log(`dropped ${name} and ${name}_empty (if they existed)`)
+  if (roleDropped === false) console.warn(`warning: the test role of ${name} could not be dropped (it still has privileges in another database); drop it by hand`)
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'drop failed')
   process.exit(1)

@@ -29,10 +29,14 @@ export function testEmptyDatabaseName(env: Record<string, string | undefined> = 
   return `${testDatabaseName(env)}_empty`
 }
 /**
- * The app role used by tests. Roles are cluster-wide, so tests use their own name and a FAKE password: they must never
- * touch the real `marketplace_app` role (and its password) that the Docker dev stack uses on the same cluster.
+ * The app role name for one test database. Roles are cluster-wide, so tests use their own name and a FAKE password: they must never
+ * touch the real `marketplace_app` role (and its password) that the Docker dev stack uses on the same cluster. The name follows the
+ * database (`marketplace_test` -> `marketplace_app_test`, `marketplace_test_<id>` -> `marketplace_app_test_<id>`), so test runs on
+ * different databases never share a role: one run rotating the password or counting connections cannot disturb another.
  */
-export const TEST_APP_ROLE = 'marketplace_app_test'
+export const testAppRoleName = (env: Record<string, string | undefined> = process.env): string => testDatabaseName(env).replace(/^marketplace_test/, 'marketplace_app_test')
+/** The role of the database named at import time (what test files use); library code below calls `testAppRoleName()` at CALL time, so it follows the environment. */
+export const TEST_APP_ROLE = testAppRoleName()
 export const TEST_APP_PASSWORD = 'test-only-app-role-password-0123456789'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
@@ -57,7 +61,7 @@ export function databaseUrlFor(ownerUrl: string, database: string, role?: { name
 }
 
 export const testAppRoleUrl = (ownerTestUrl: string) =>
-  databaseUrlFor(ownerTestUrl, testDatabaseName(), { name: TEST_APP_ROLE, password: TEST_APP_PASSWORD })
+  databaseUrlFor(ownerTestUrl, testDatabaseName(), { name: testAppRoleName(), password: TEST_APP_PASSWORD })
 
 async function withAdminPool<T>(ownerUrl: string, fn: (pool: Pool) => Promise<T>): Promise<T> {
   const pool = new Pool({ connectionString: databaseUrlFor(ownerUrl, 'postgres') })
@@ -84,12 +88,18 @@ export async function dropDatabase(ownerUrl: string, name: string): Promise<void
  * Cleanup helper (scripts/drop-test-db.sh): drops a test database and its `_empty` scratch copy. The name must match the test
  * pattern; the default `marketplace_test` additionally needs `allowDefault`. Local hosts only.
  */
-export async function dropTestDatabase(ownerUrl: string, name: string, allowDefault = false): Promise<void> {
+export async function dropTestDatabase(ownerUrl: string, name: string, allowDefault = false): Promise<{ roleDropped: boolean | null }> {
   assertTestDatabaseName(name)
   if (name === DEFAULT_TEST_DATABASE_NAME && !allowDefault) throw new Error(`Refusing to drop the default ${name} without --default.`)
   if (!LOCAL_HOSTS.has(new URL(ownerUrl).hostname)) throw new Error('Refusing to drop a database on a non-local host.')
-  await withAdminPool(ownerUrl, async (admin) => {
+  return withAdminPool(ownerUrl, async (admin) => {
     for (const db of [name, `${name}_empty`]) await admin.query(`drop database if exists "${db}" with (force)`)
+    // The per-database test role (see testAppRoleName). Best effort: the shared default role is kept, and a role that still has
+    // privileges in some other database is left alone rather than failing the cleanup.
+    // `roleDropped`: null = nothing to do (default database), false = the role could not be dropped (the caller should say so).
+    if (name === DEFAULT_TEST_DATABASE_NAME) return { roleDropped: null }
+    const dropped = await admin.query(`drop role if exists "${testAppRoleName({ MARKETPLACE_TEST_DB: name })}"`).then(() => true, () => false)
+    return { roleDropped: dropped }
   })
 }
 
@@ -125,6 +135,15 @@ export async function truncateGraphileTables(pool: Pool): Promise<void> {
   if (rows.length > 0) await pool.query(`truncate table ${rows.map((r) => r.name).join(', ')} restart identity cascade`)
 }
 
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
 /**
  * Idempotent cleanup of leftovers from an aborted test run: fixture tables and functions named zz_* (or `evil`) in public and
  * graphile_worker, ANY table owned by the test app role (a widened-grant run can leave some), and the zz_* roles. Same test-database
@@ -139,7 +158,7 @@ export async function dropStrayTestObjects(pool: Pool): Promise<void> {
     `select format('%I.%I', n.nspname, c.relname) as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where c.relkind = 'r' and n.nspname in ('public', $1)
        and (c.relname like 'zz!_%' escape '!' or c.relname = 'evil' or c.relowner = (select oid from pg_roles where rolname = $2))`,
-    [GRAPHILE_SCHEMA, TEST_APP_ROLE],
+    [GRAPHILE_SCHEMA, testAppRoleName()],
   )
   for (const t of tables.rows) await pool.query(`drop table if exists ${t.name} cascade`)
   const fns = await pool.query<{ sig: string }>(
@@ -148,6 +167,25 @@ export async function dropStrayTestObjects(pool: Pool): Promise<void> {
     [GRAPHILE_SCHEMA],
   )
   for (const f of fns.rows) await pool.query(`drop function if exists ${f.sig} cascade`)
+  // Policies of a test role name this database no longer uses (the role name follows the database, see testAppRoleName; a database
+  // prepared before that change still carries `marketplace_app_test_access`): the one-policy-per-table invariant counts them.
+  const stale = await pool.query<{ tablename: string; policyname: string }>(
+    `select tablename, policyname from pg_policies where schemaname = $1 and policyname like 'marketplace\\_app\\_test%\\_access' and policyname <> $2`,
+    [GRAPHILE_SCHEMA, `${testAppRoleName()}_access`],
+  )
+  for (const p of stale.rows) await pool.query(`drop policy if exists "${p.policyname}" on ${GRAPHILE_SCHEMA}."${p.tablename}"`)
+  // Roles leaked by an aborted connection-limit test (`marketplace_app_limit_<pid>_<time>`, app-role.test.ts). A role whose process is
+  // still alive belongs to a concurrent run and is left alone. DROP OWNED BY first (it also removes the role's policies and grants here).
+  const limitRoles = await pool.query<{ rolname: string }>(`select rolname from pg_roles where rolname like 'marketplace\\_app\\_limit\\_%'`)
+  for (const { rolname } of limitRoles.rows) {
+    const pid = Number(/^marketplace_app_limit_(\d+)_/.exec(rolname)?.[1])
+    if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) continue
+    for (const pol of (await pool.query<{ tablename: string; policyname: string }>(`select tablename, policyname from pg_policies where schemaname = $1 and policyname = $2`, [GRAPHILE_SCHEMA, `${rolname}_access`])).rows) {
+      await pool.query(`drop policy if exists "${pol.policyname}" on ${GRAPHILE_SCHEMA}."${pol.tablename}"`)
+    }
+    await pool.query(`drop owned by "${rolname}"`)
+    await pool.query(`drop role if exists "${rolname}"`).catch(() => undefined) // still has privileges in another database: left for its own cleanup
+  }
   for (const role of ['zz_extra_role', 'zz_nopolicy']) {
     const exists = await pool.query('select 1 from pg_roles where rolname = $1', [role])
     if (exists.rowCount) {
@@ -229,7 +267,7 @@ export async function prepareTestDatabase(ownerTestUrl: string | undefined): Pro
       }
       await dropStrayTestObjects(pool)
       await installGraphileSchema(pool) // owner connection: Graphile's migrations need DDL rights; lets db tests enqueue and run jobs
-      await ensureAppRole(pool, TEST_APP_PASSWORD, TEST_APP_ROLE)
+      await ensureAppRole(pool, TEST_APP_PASSWORD, testAppRoleName())
       await truncateAllPublicTables(pool)
       await truncateGraphileTables(pool)
     } finally {

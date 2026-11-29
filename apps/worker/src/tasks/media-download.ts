@@ -13,11 +13,12 @@
 import { createHash } from 'node:crypto'
 import type { Readable } from 'node:stream'
 import {
-  attachRefusal, attachTelegramImage, DOWNLOAD_MAX_ATTEMPTS, DOWNLOAD_QUEUE, enqueueDownload, imageIdForTelegramFile, loadTelegramFileContext, MediaAttachError, NonRetryableError,
-  recordTelegramFileFailure,
+  attachRefusal, attachTelegramImage, DOWNLOAD_MAX_ATTEMPTS, DOWNLOAD_QUEUE, enqueueDownload, FILE_ERROR_LATE, FILE_ERROR_PRODUCT_CLOSED, notifyHeldBack, imageIdForTelegramFile, loadTelegramFileContext,
+  MediaAttachError, NonRetryableError, recordTelegramFileFailure, type Db,
 } from '@marketplace/db'
 import { DEFAULT_IMAGE_LIMITS, ImageRejectedError, inspectImage, originalKey, putIfAbsentVerified, StorageError } from '@marketplace/storage'
 import { TelegramFileError } from '../telegram/file-client.ts'
+import type { WorkerServices } from '../media/services.ts'
 import { DERIVE_QUEUE } from './media-derive.ts'
 import type { TaskContext, TaskHandler } from './types.ts'
 
@@ -98,6 +99,24 @@ function classify(error: unknown): Failure {
   return { code, permanent: false, error: new Error(`media download failed: ${code}`) }
 }
 
+/** Codes that mean "held back, ask the seller" (not `submission_cancelled`: a cancel is a decision of the seller). */
+const HELD_BACK_CODES: ReadonlySet<string> = new Set([FILE_ERROR_LATE, FILE_ERROR_PRODUCT_CLOSED])
+
+/**
+ * A file refused at attach time because the product stopped being a draft after the photo was accepted (approved, listed, archived or
+ * sold while the download waited, or an `/add` session whose product changed) is HELD BACK, never silently dropped: the seller gets the
+ * same notification as for a photo that arrives late (`notifyHeldBack`: one per submission, deduplicated). `recordFailure` writes the
+ * failed state in the SAME transaction, so "failed without a notification" cannot be left behind by a crash or an error here.
+ */
+async function notifyHeldBackFile(db: Db, services: WorkerServices, workspaceId: string, fileRowId: string, record?: { attempt: number; code: string }): Promise<void> {
+  const notify = services.notifyHeldBack ?? notifyHeldBack
+  await db.transaction(async (tx) => {
+    if (record) await recordTelegramFileFailure(tx, { workspaceId, fileRowId, attempt: record.attempt, code: record.code, final: true })
+    const loaded = await loadTelegramFileContext(tx, workspaceId, fileRowId)
+    if (loaded?.productId) await notify(tx, workspaceId, loaded.submissionId, loaded.productId)
+  })
+}
+
 export const mediaDownloadFile: TaskHandler<'media.download_file'> = async ({ workspaceId, fileRowId }, context: TaskContext) => {
   const { db, services } = context
   try {
@@ -113,6 +132,9 @@ export const mediaDownloadFile: TaskHandler<'media.download_file'> = async ({ wo
     if (file.downloadState === 'failed') {
       // A failed file is a recorded decision or fact (including `image_deleted`): a duplicate job must not undo it. A deliberate retry
       // goes through `retryTelegramFile`, which resets the row to pending first.
+      // A held-back file whose notification never got written (an earlier version, a crash window) is repaired here; the dedup key makes
+      // this a no-op when it exists.
+      if (file.lastError && HELD_BACK_CODES.has(file.lastError)) await notifyHeldBackFile(db, services, workspaceId, fileRowId)
       context.log('file already failed; nothing to do')
       return
     }
@@ -169,6 +191,13 @@ export const mediaDownloadFile: TaskHandler<'media.download_file'> = async ({ wo
           .then(() => context.log(`rate limited; follow-up in ${Math.round(waitMs / 1000)} s`))
         return
       }
+    }
+    if (failure.permanent && !exhausted && HELD_BACK_CODES.has(failure.code)) {
+      // ONE transaction: the failed state and the notification. If it fails the file stays `pending` and the job is retried.
+      await notifyHeldBackFile(db, services, workspaceId, fileRowId, { attempt: context.attempt, code: failure.code }).catch(() => {
+        throw new Error('held-back bookkeeping failed')
+      })
+      throw failure.error
     }
     // Best effort: a failed bookkeeping write must not hide the real outcome (the job is retried or failed either way).
     await recordTelegramFileFailure(db, { workspaceId, fileRowId, attempt: context.attempt, code: exhausted ? `retries_exhausted:${failure.code}` : failure.code, final: failure.permanent || exhausted }).catch(() => undefined)

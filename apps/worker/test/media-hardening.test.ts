@@ -159,7 +159,7 @@ describe('rate limits, failed rows and deleted images', { skip: skipDb }, () => 
 
   test('a failed file row is a decision: a duplicate job downloads nothing and changes nothing', async () => {
     const { fileRowId } = await setup()
-    await h.owner.query(`update telegram_files set download_state = 'failed', last_error = 'late_image_needs_confirmation' where id = $1`, [fileRowId])
+    await h.owner.query(`update telegram_files set download_state = 'failed', last_error = 'late_needs_confirmation' where id = $1`, [fileRowId])
     const ctx = makeContext(h.appDb, env.services)
     await mediaDownloadFile({ workspaceId, fileRowId }, ctx)
     assert.equal(env.fake.calls, 0)
@@ -197,7 +197,7 @@ describe('late arrival (rules and locks)', { skip: skipDb }, () => {
   }
 
   for (const [label, change, code] of [
-    ['approved while the attach waits', `review_status = 'approved'`, 'late_image_needs_confirmation'],
+    ['approved while the attach waits', `review_status = 'approved'`, 'late_needs_confirmation'],
     ['archived while the attach waits', `archived_at = now()`, 'product_closed'],
     ['sold while the attach waits', `status = 'SOLD'`, 'product_closed'],
   ] as const) {
@@ -224,13 +224,13 @@ describe('late arrival (rules and locks)', { skip: skipDb }, () => {
   }
 
   test('a discarded or failed submission never receives a file, even for a draft product; a collecting or product_created one does', async () => {
-    for (const [state, ok] of [['discarded', false], ['failed', false], ['collecting', true], ['product_created', true]] as const) {
+    for (const [state, ok, code] of [['discarded', false, 'submission_cancelled'], ['failed', false, 'product_closed'], ['collecting', true, ''], ['product_created', true, '']] as const) {
       await h.reset()
       workspaceId = await newWorkspace(h.owner)
       const { s, fileRowId } = await setup()
       await h.owner.query('update telegram_submissions set state = $2 where id = $1', [s.submissionId, state])
       const result = await run(fileRowId).then(() => 'ok', (e: unknown) => (e as Error).message)
-      assert.equal(result, ok ? 'ok' : 'product_closed', state)
+      assert.equal(result, ok ? 'ok' : code, state)
     }
   })
 
@@ -369,7 +369,7 @@ describe('seams for C02 and operations', { skip: skipDb }, () => {
     assert.equal(await retry(pending), 'not_failed')
     const reasons: Array<[string, string]> = [
       ['retries_exhausted:network', 'enqueued'], ['network', 'enqueued'], ['timeout', 'enqueued'], ['internal', 'enqueued'], ['storage_io_error', 'enqueued'],
-      ['late_image_needs_confirmation', 'not_retryable'], ['product_closed', 'not_retryable'], ['image_deleted', 'not_retryable'], ['submission_cancelled', 'not_retryable'],
+      ['late_needs_confirmation', 'not_retryable'], ['product_closed', 'not_retryable'], ['image_deleted', 'not_retryable'], ['submission_cancelled', 'not_retryable'],
       ['too_large', 'not_retryable'], ['unsupported_type', 'not_retryable'], ['too_many_images', 'not_retryable'],
     ]
     for (const [reason, expected] of reasons) {

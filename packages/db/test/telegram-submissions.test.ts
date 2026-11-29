@@ -3,7 +3,7 @@ import { Pool } from 'pg'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cancelSubmission, dbFromPool, finaliseSubmission, getSubmission, listSubmissionFiles, recordIncomingMessage, requestFinalisation, schema as s,
-  JobError, NonRetryableError, parsePayload, setTelegramHooks, SubmissionConflictError, type IncomingMessage, type IntakeResult,
+  JobError, NonRetryableError, parsePayload, resetTelegramHooks, setTelegramHooks, SubmissionConflictError, type IncomingMessage, type IntakeResult,
 } from '../src/index.ts'
 import { updateSubmission } from '../src/telegram-submissions.ts'
 import { allowSeveralWorkspaces, expectDbError, PG, newProduct, newWorkspace, openDb, resetTables, restoreSingleWorkspace } from './helpers.ts'
@@ -39,6 +39,7 @@ afterAll(async () => {
   await close()
 })
 beforeEach(async () => {
+  resetTelegramHooks()
   seam.failNext = null
   await resetTables(pool)
   await truncateGraphileTables(pool)
@@ -395,14 +396,14 @@ describe('late arrival', () => {
   })
 
   it('does NOT attach to an approved, listed or archived product: the part is recorded as needing confirmation and its file is held back', async () => {
-    for (const change of [`review_status = 'approved'`, `archived_at = now()`]) {
+    for (const [change, code] of [[`review_status = 'approved'`, 'late_needs_confirmation'], [`archived_at = now()`, 'product_closed']] as const) {
       await resetTables(pool)
       const w = await ws()
       const { id, productId } = await finalisedAlbum(w)
       await pool.query(`update products set ${change} where id = $1`, [productId])
       expect(await send(photo(w, 3, { mediaGroupId: 'gl' }))).toEqual({ outcome: 'late_needs_confirmation', submissionId: id, productId, filesRecorded: 1 })
       const held = (await listSubmissionFiles(db, w, id)).at(-1)!
-      expect(held).toMatchObject({ downloadState: 'failed', lastError: 'late_needs_confirmation' })
+      expect(held).toMatchObject({ downloadState: 'failed', lastError: code })
       expect(await productsOf()).toHaveLength(1)
     }
   })
@@ -699,7 +700,7 @@ describe('the optimistic version check', () => {
   })
 })
 
-describe('the C03 and C06 seams (no-op hooks, called inside the transaction)', () => {
+describe('the C03 and C06 seams (hooks called inside the transaction; spies replace the defaults)', () => {
   it('onFilesPending is called with the right file ids at created, session_closed and late_attached; onSubmissionEvent at created, needs_title and late_needs_confirmation', async () => {
     const files = vi.fn(async (_tx: unknown, _event: { fileIds: readonly string[] }) => undefined)
     const events = vi.fn(async (_tx: unknown, _event: unknown) => undefined)

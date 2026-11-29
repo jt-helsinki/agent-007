@@ -9,8 +9,16 @@ const P2 = '22222222-2222-4222-8222-222222222222'
 const BASE = 'https://shop.example.test'
 const TOKEN = '123456789:AAEhBP0mRsecretsecretsecretsecret_abc'
 
+const F1 = '33333333-3333-4333-8333-333333333333'
+const S1 = '44444444-4444-4444-8444-444444444444'
 const params = (kind: NotificationKind, extra: Partial<NotificationParams> = {}): NotificationParams =>
-  kind === 'product_received' ? { productId: P1, photoCount: 3, ...extra } : { productId: P1, revision: 'run-1', ...extra }
+  kind === 'product_received'
+    ? { productId: P1, photoCount: 3, ...extra }
+    : kind === 'needs_title'
+      ? { submissionId: S1, ...extra }
+      : kind === 'late_needs_confirmation'
+        ? { productId: P1, submissionId: S1, ...extra }
+        : { productId: P1, revision: 'run-1', ...extra }
 
 describe('escapeTelegramHtml', () => {
   it.each([
@@ -96,7 +104,31 @@ describe('parseNotificationParams', () => {
     ['ai_ready', { productId: P1, revision: 'has space' }],
     ['ai_failed', { productId: P1, revision: TOKEN }],
     ['ai_failed', null],
+    ['needs_title', { productId: P1 }],
+    ['needs_title', { submissionId: 'nope' }],
+    ['late_needs_confirmation', { productId: P1 }],
+    ['late_needs_confirmation', { submissionId: S1 }],
   ] as const)('refuses %s %j', (kind, input) => expect(() => parseNotificationParams(kind, input)).toThrow(NotificationError))
+})
+
+describe('needs_title and late_needs_confirmation', () => {
+  it('keep ids only: caption text, titles and unknown fields never survive parsing', () => {
+    expect(parseNotificationParams('needs_title', { submissionId: S1, caption: 'secret caption', title: 'x', chatId: '42' })).toEqual({ submissionId: S1 })
+    expect(parseNotificationParams('late_needs_confirmation', { productId: P1, submissionId: S1, fileRowId: F1, caption: 'secret caption' })).toEqual({ productId: P1, submissionId: S1 })
+  })
+  it('dedup by submission id and by file row id', () => {
+    expect(notificationDedupKey('needs_title', params('needs_title'))).toBe(`needs_title:${S1}`)
+    expect(notificationDedupKey('needs_title', { submissionId: S1.toUpperCase() })).toBe(`needs_title:${S1}`)
+    expect(notificationDedupKey('late_needs_confirmation', params('late_needs_confirmation'))).toBe(`late_needs_confirmation:${S1}`)
+    expect(notificationDedupKey('late_needs_confirmation', params('late_needs_confirmation', { submissionId: F1 }))).not.toBe(`late_needs_confirmation:${S1}`)
+  })
+  it('render in plain English; needs_title echoes nothing from the caller', () => {
+    const t = renderNotification('needs_title', params('needs_title'), { title: 'SECRET CAPTION', sku: 'X', baseUrl: BASE })
+    expect(t.text).toBe('Your photos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.')
+    expect(t.text).not.toContain('SECRET')
+    const l = renderNotification('late_needs_confirmation', params('late_needs_confirmation'), { title: 'Brass candle', sku: 'P-7', baseUrl: BASE })
+    expect(l.text).toBe(`A photo arrived for <b>Brass candle</b> (P-7) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.\nReview: ${BASE}/products/${P1}`)
+  })
 })
 
 describe('notificationDedupKey', () => {

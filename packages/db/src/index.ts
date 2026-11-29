@@ -31,14 +31,16 @@ export type {
   GenerationRow, AiAvailability, SuggestionOverview, ApplySuggestionInput, ApplySuggestionResult, RegenerationRequestResult, SuggestionErrorCode,
 } from './ai-suggestions.ts'
 export {
-  enqueueNotification, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
+  enqueueNotification, notifyHeldBack, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
   readNotificationSettings, readNotificationProduct, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
 } from './notifications.ts'
 export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'
 export {
   recordIncomingMessage, requestFinalisation, cancelSubmission, finaliseSubmission, getSubmission, listSubmissionFiles, getCaptureTimings, SubmissionConflictError,
-  setTelegramHooks, FINALISE_TASK, CAPTURE_SETTING_KEY, FILE_ERROR_LATE, FILE_ERROR_CANCELLED,
+  setTelegramHooks, resetTelegramHooks, telegramHooksAreDefault, DEFAULT_TELEGRAM_HOOKS, FINALISE_TASK, CAPTURE_SETTING_KEY,
 } from './telegram-submissions.ts'
+export { FILE_ERROR_LATE, FILE_ERROR_CANCELLED, FILE_ERROR_PRODUCT_CLOSED, FILE_ERROR_IMAGE_DELETED, FILE_DECISION_CODES } from './telegram-file-errors.ts'
+export type { FileDecisionCode } from './telegram-file-errors.ts'
 export type { IncomingMessage, IntakeResult, CommandResult, RequestFinalisationResult, CancelResult, FinaliseResult, SubmissionRow, TelegramHooks, FilesPendingEvent, TelegramSubmissionEvent } from './telegram-submissions.ts'
 export {
   imageIdForTelegramFile, uuidV5, loadTelegramFileContext, attachTelegramImage, attachRefusal, recordTelegramFileFailure, telegramPhotoCounts, knownImageKeys, MediaAttachError,

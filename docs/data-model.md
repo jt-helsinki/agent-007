@@ -121,4 +121,4 @@ Generated SKUs are `P-<n>` from the `settings` row `product.sku_sequence` whose 
 
 ## Telegram grouping additions (task C02)
 
-No schema change. Setting `telegram.capture` (`settings`, JSON `{quietMs, sessionMs, titleReplyMs, lateCommandMs}`, defaults and limits in `docs/telegram-grouping.md`). `telegram_files.last_error` codes set by C02: `late_needs_confirmation` (late image held back, `download_state = failed`) and `submission_cancelled` (`/cancel`); the column is otherwise C03's. Command messages are stored in `telegram_messages` with a null caption to make replays duplicates.
+No schema change. Setting `telegram.capture` (`settings`, JSON `{quietMs, sessionMs, titleReplyMs, lateCommandMs}`, defaults and limits in `docs/telegram-grouping.md`). `telegram_files.last_error` decision codes (`late_needs_confirmation`, `product_closed`, `submission_cancelled`, `image_deleted`) are one vocabulary, table in `docs/telegram-grouping.md` (*File error codes*); the column is otherwise C03's. Command messages are stored in `telegram_messages` with a null caption to make replays duplicates.
