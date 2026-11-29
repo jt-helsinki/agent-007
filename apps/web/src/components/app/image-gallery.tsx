@@ -153,12 +153,20 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
         <>
           <figure className="space-y-2">
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-secondary ring-1 ring-secondary ring-inset">
-              <img
-                key={selected.id}
-                src={selected.urls['web-1600'] ?? selected.urls.original}
-                alt={`${title}, ${positionLabel(images, selected.id).toLowerCase()}${selected.isPrimary ? ', primary photo' : ''}`}
-                className="size-full object-contain"
-              />
+              {selected.state === 'processing' ? (
+                <div role="status" className="flex flex-col items-center gap-2 text-center text-sm text-tertiary">
+                  <Image01 className="size-6 text-fg-quaternary" aria-hidden="true" />
+                  <span className="font-semibold text-primary">Processing</span>
+                  <span>The photo is saved. Thumbnails are being made; reload in a moment.</span>
+                </div>
+              ) : (
+                <img
+                  key={selected.id}
+                  src={selected.urls['web-1600'] ?? selected.urls.original}
+                  alt={`${title}, ${positionLabel(images, selected.id).toLowerCase()}${selected.isPrimary ? ', primary photo' : ''}`}
+                  className="size-full object-contain"
+                />
+              )}
             </div>
             <figcaption className="flex flex-wrap items-center gap-2 text-sm text-tertiary">
               <span className="tabular-nums">{positionLabel(images, selected.id)}</span>

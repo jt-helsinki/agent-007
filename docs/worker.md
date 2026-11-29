@@ -21,6 +21,33 @@ Graphile Worker on PostgreSQL (decision #5, A05), one process of its own (A01). 
 - **One replica.** The process holds a session advisory lock on a DEDICATED `pg.Client` (TCP keep-alive, not a pool member); a second worker exits 1, and if that connection errors or ends (network drop, `pg_terminate_backend`) the worker stops and exits 1 (tested). The key is a hash of a label and the database password from `DATABASE_URL`, so unrelated applications on the cluster do not collide with it. Residual risk: anything connecting as the SAME role (web shares it) can compute the key or hold any advisory lock; separate roles are a recorded follow-up. The wait for the lock defaults to 45 s (`WORKER_LOCK_WAIT_MS`). The crash recovery below is only safe because of the lock.
 - **Never imports auth.** A guard test fails on any import of `better-auth`, `apps/web` or the auth module under `apps/worker` and the packages it bundles; the worker needs no `BETTER_AUTH_*` variable.
 
+## Tasks and schedules
+
+| Task | Payload | Attempts | Notes |
+|---|---|---|---|
+| `system.ping` | `{ note? }` | 3 | Liveness probe. |
+| `media.download_file` (C03) | `{ workspaceId, fileRowId }` | 8 (`low` priority, queue `media:download`) | Telegram file -> private original + `pending` image row. `docs/storage.md`, *Media pipeline*. |
+| `media.derive_image` (C03) | `{ workspaceId, imageId }` | 5 | Thumbnail and web variant in a worker thread; named queue `media:derive` (one at a time). |
+| `storage.sweep_tmp` (C03) | `{}` | 3 | Removes stale `tmp/*.part` (older than 1 h) and reschedules itself. |
+| `storage.report_orphans` (C03) | `{ olderThanMs >= 1 h }` | 2 | Report only (counts and bytes in the log); never deletes; not scheduled. |
+
+`system.sleep` and `system.fail_n_times` are test aids (see above).
+
+**Application schedule: tmp sweep every 6 hours.** The worker seeds the chain at start (`ensureSweepScheduled`: `enqueueJob` with jobKey `sweep`, key mode `preserve_run_at`, first run one minute later) whenever `STORAGE_ROOT` is set and the workspace exists (before the owner exists the heartbeat tick retries). A seed never pushes a pending run out or doubles it (one job per key). Each run FIRST enqueues the next run (`now + 6 h`, same jobKey, `replace`, so a RUNNING job's key is cleared and a new job is created) and then sweeps: a failing sweep retries the sweep, never breaks the chain. If the chain were ever lost (a job failed permanently), the next worker start schedules a new job (an exhausted job's key is cleared by `replace`, verified in the I04 notes above).
+
+**Queue names.** A named queue runs its jobs one at a time (low cardinality only).
+
+| Queue | Jobs | Owner |
+|---|---|---|
+| `acct:<accountId>` | one marketplace account's calls | marketplace tasks |
+| `tg:<hash>` | one Telegram chat's grouping/finalisation jobs | C02 (reserved here; hash, never a chat id) |
+| `media:download` | `media.download_file`, priority `low` | C03 |
+| `media:derive` | `media.derive_image` | C03 |
+
+**Known gap: whole-process out-of-memory kill.** If the container's OOM killer ends the worker during a derivation, the attempt is counted, the locks are released at the next start (above) and the job retries; nothing else is lost. A job that vanished with a restored database is found only by `reconcileStrandedMedia` (`packages/db`), which OPS01 should call on a schedule and after a restore. The thread's own heap limit and the per-format pixel caps keep this unlikely (docs/storage.md, Memory).
+
+**Media services.** Handlers get `context.services` (`storage`, `telegramFiles`, `derive`, `sweepTmp`), built once in `startWorker` from `STORAGE_ROOT`; tests substitute them. Until C01 supplies the real client, `telegramFiles` is `unconfiguredTelegramFileClient` (`configured: false`): the download job does NOT fail or use an attempt; it finishes, leaves the file row untouched and enqueues itself again 1 h later with the same jobKey (a scrubbed log line says so). The derivation thread needs its own build entry: `vite.config.ts` has two inputs (`index`, `derive-thread`) and `@jsquash/*` are production dependencies of the worker (WebAssembly codecs read from `node_modules` at run time; the IJG/BSD attribution notices asked for in the I03 review are still an open item for H01, not done here). The worker `mem_limit` is 768m and `WORKER_CONCURRENCY` is clamped to 1 to 4 (default 2): the budget assumes at most one download buffer and one derivation at a time (the serial queues below).
+
 ## Crash recovery (the 4-hour lock)
 
 Verified in the graphile-worker 0.18.0 source (`dist/sql/resetLockedAt.js`) and its docs (*Administrative functions*): a job locked by a worker that dies stays locked for 4 hours, hard-coded in SQL and NOT configurable. `minResetLockedInterval`/`maxResetLockedInterval` (default 8 to 10 minutes) only set how often Graphile sweeps for locks older than 4 hours. The documented remedy is `graphile_worker.force_unlock_workers(...)` once you know the worker is dead.
@@ -37,7 +64,7 @@ The test database deliberately has the schema installed but outside the drift fi
 
 ## Image layout (bundle)
 
-`pnpm deploy --prod` puts workspace packages under `node_modules`, where Node refuses to strip types, so the F03 `node src/index.ts` cannot import `@marketplace/db`. Chosen: bundle the worker with the Vite already in the repo (`apps/worker/vite.config.ts`, output `dist/index.js`), inlining `@marketplace/db` and `@marketplace/domain` and keeping `pg`, `graphile-worker`, `drizzle-orm` and `zod` external. The workspace packages are `devDependencies` of the worker (build only), so the image holds the bundle and four production dependencies and nothing else. Rejected: keeping the repo layout in the image (large, ships web and auth code) and building the packages to JavaScript (a second build pipeline). `scripts/check-compose.sh` asserts the image runs `node dist/index.js` and has no auth code or variables; a worker test builds and runs the bundle.
+`pnpm deploy --prod` puts workspace packages under `node_modules`, where Node refuses to strip types, so the F03 `node src/index.ts` cannot import `@marketplace/db`. Chosen: bundle the worker with the Vite already in the repo (`apps/worker/vite.config.ts`, output `dist/index.js`), inlining `@marketplace/db` and `@marketplace/domain` and keeping `pg`, `graphile-worker`, `drizzle-orm` and `zod` external. The workspace packages are `devDependencies` of the worker (build only), so the image holds the bundle (`index.js`, `derive-thread.js` and a shared chunk under `assets/`, C03) and the production dependencies (`pg`, `graphile-worker`, `drizzle-orm`, `zod` and, since C03, the three `@jsquash/*` codecs) and nothing else. Rejected: keeping the repo layout in the image (large, ships web and auth code) and building the packages to JavaScript (a second build pipeline). `scripts/check-compose.sh` asserts the image runs `node dist/index.js` and has no auth code or variables; a worker test builds and runs the bundle.
 
 ## Verified and not verified
 
@@ -49,3 +76,7 @@ Verified (read from the installed 0.18.0 package and worker.graphile.org docs, a
 - Running on Node 26.13.1 and TypeScript 7.0.2, as a non-owner role with the grants above, with crash, retry, priority and shutdown tests.
 
 Not verified: behaviour behind a connection pooler (none is used); Linux and Intel (one arm64 macOS machine, H01); long-running load or many jobs (a handful per test); Graphile minor upgrades (policies and grants are re-applied by the migrate service but only 0.18.0 was run); `useNodeTime`, cron schedules and batch jobs (unused); the behaviour of `Runner.kill` after `stop` (it did not release a hung job, so the worker releases its locks itself).
+
+## Telegram finalisation task (task C02)
+
+Catalogue entry `telegram.finalise_submission` (payload `{workspaceId, submissionId}`, ids only; normal priority, 5 attempts), handler `apps/worker/src/tasks/telegram-finalise-submission.ts`. It is the persisted completion timer: enqueued with `jobKey` = the submission id and `run_at` = `quiet_until`. Because Graphile does not stop or replace a RUNNING job (a new part then adds a second, pending job), the handler re-checks the submission under a row lock: an early or stale run re-arms the timer, a repeat is `already_created`. See `docs/telegram-grouping.md`.

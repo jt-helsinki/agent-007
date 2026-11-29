@@ -16,7 +16,7 @@ import {
 import type { DbOrTx } from './client.ts'
 import { inTransaction } from './tx.ts'
 import { applyInventoryMovement } from './inventory.ts'
-import { recordAudit, type AuditSource } from './audit.ts'
+import { recordAudit, type AuditActor, type AuditSource } from './audit.ts'
 import { products } from './schema/index.ts'
 
 export type ProductRow = typeof products.$inferSelect
@@ -163,9 +163,8 @@ export async function nextSku(tx: DbOrTx, workspaceId: string): Promise<string> 
   }
   throw new Error('could not find a free SKU')
 }
-export type CreateProductInput = {
+type CreateProductBase = {
   workspaceId: string
-  actorUserId: string
   correlationId?: string
   source?: AuditSource
   /** Optional hand-chosen SKU; generated when absent. */
@@ -187,6 +186,9 @@ export type CreateProductInput = {
   initialStock?: number
 }
 
+/** Exactly one of `actorUserId` (the signed-in user) or `actor` (`{ type: 'worker' }`, for a product created from Telegram; never from client input). */
+export type CreateProductInput = CreateProductBase & ({ actorUserId: string; actor?: never } | { actor: AuditActor; actorUserId?: never })
+
 /** The currency a product is created or edited with: every given money amount must be in it. */
 function effectiveCurrency(input: { currency?: string; cost?: Money | null; defaultPrice?: Money | null; fallback?: string | null }): string {
   const currency = input.currency ?? input.defaultPrice?.currency ?? input.cost?.currency ?? input.fallback ?? undefined
@@ -199,6 +201,12 @@ function effectiveCurrency(input: { currency?: string; cost?: Money | null; defa
 function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, v) =>
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as object).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v)
+}
+
+function createActor(input: { actorUserId?: string; actor?: AuditActor }): AuditActor {
+  if (input.actor) return input.actor
+  if (!input.actorUserId) throw new Error('createProduct needs actorUserId or actor') // unreachable for typed callers
+  return { type: 'user', userId: input.actorUserId }
 }
 
 const jsonOf = (value: Money | null) => (value ? moneyToJSON(value) : null)
@@ -238,7 +246,7 @@ export async function createProduct(db: DbOrTx, input: CreateProductInput): Prom
     }
     const created = (await getProduct(tx, input.workspaceId, id))!
     await recordAudit(tx, {
-      workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, action: 'product.create', targetType: 'product', targetId: id,
+      workspaceId: input.workspaceId, actor: createActor(input), source: input.source, action: 'product.create', targetType: 'product', targetId: id,
       correlationId: input.correlationId,
       change: {
         sku, originalTitle: created.originalTitle, title: created.title, description: created.description, keywords: created.keywords,

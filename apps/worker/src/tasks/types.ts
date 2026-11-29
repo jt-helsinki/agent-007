@@ -1,4 +1,5 @@
 import type { Db, TaskName, TaskPayload } from '@marketplace/db'
+import type { WorkerServices } from '../media/services.ts'
 
 /** What a handler receives besides its payload. A handler talks to the database through `db` (the worker's bounded pool). */
 export type TaskContext = {
@@ -8,6 +9,8 @@ export type TaskContext = {
   /** 1 on the first run; counts every started attempt, including one a crash cut short. */
   attempt: number
   maxAttempts: number
+  /** Storage, the Telegram file client and the derivation thread (task C03); tests substitute them. */
+  services: WorkerServices
   /** The ledger row's correlation id (the request or sale that caused the job), also in this job's log lines. */
   correlationId: string | null
   /** Aborted shortly before a graceful shutdown's time bound ends: stop early and throw, the job is retried. */

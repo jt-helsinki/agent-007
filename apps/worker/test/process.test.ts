@@ -2,8 +2,9 @@
 // graceful shutdown by signal, and the import smoke test of the BUNDLED entry (dist/index.js) that the container runs.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { enqueueJob, type EnqueuedJob } from '@marketplace/db'
 import { appUrl, distEntry, ledgerRow, newWorkspace, openPools, prepare, queueRow, skipDb, spawnWorker, srcEntry, until, workerDir, type Child, type Handles } from '../test-support/helpers.ts'
@@ -131,7 +132,11 @@ describe('import smoke test of the BUNDLED worker (what the container runs)', { 
     const build = spawnSync('pnpm', ['exec', 'vite', 'build'], { cwd: workerDir, encoding: 'utf8', timeout: 120_000 })
     assert.equal(build.status, 0, build.stdout + build.stderr)
     assert.ok(existsSync(distEntry))
-    const bundle = readFileSync(distEntry, 'utf8')
+    // The bundle is several files (dist/index.js, the derivation thread dist/derive-thread.js and shared chunks under dist/assets).
+    const distDir = join(workerDir, 'dist')
+    const bundleFiles = [join(distDir, 'index.js'), join(distDir, 'derive-thread.js'), ...(existsSync(join(distDir, 'assets')) ? readdirSync(join(distDir, 'assets')).map((f) => join(distDir, 'assets', f)) : [])]
+    assert.ok(existsSync(join(distDir, 'derive-thread.js')), 'the derivation thread is built next to the entry')
+    const bundle = bundleFiles.map((f) => readFileSync(f, 'utf8')).join('\n')
     assert.doesNotMatch(bundle, /better-auth|better_auth|@better-auth|BETTER_AUTH/i, 'the bundle contains no auth library or variable')
     // Workspace packages must be bundled in: no static, side-effect or dynamic import of @marketplace/* survives.
     assert.doesNotMatch(bundle, /(?:from|import)\s*\(?\s*["']@marketplace\//, 'no @marketplace/ import left at run time')
@@ -141,6 +146,10 @@ describe('import smoke test of the BUNDLED worker (what the container runs)', { 
     const packages = new Set(specifiers.map((spec) => (spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0] as string)))
     assert.ok(packages.size >= 3, 'the check sees the external imports')
     for (const name of packages) assert.ok(name in pkg.dependencies, `${name} is imported by the bundle but is not in apps/worker dependencies`)
+    // The BUNDLED thread (what the container runs) derives a real image with the external jSquash packages.
+    const { createThreadDeriver } = await import('../src/media/derive-pool.ts')
+    const derived = await createThreadDeriver({ threadUrl: pathToFileURL(join(distDir, 'derive-thread.js')) })(readFileSync(join(workerDir, '../../packages/storage/test/fixtures/photo.png')))
+    assert.deepEqual(derived.variants.map((v) => v.variant), ['thumb-320', 'web-1600'])
     try {
       // HEARTBEAT_INTERVAL_MS is short so the database heartbeat is visible too. No BETTER_AUTH_* variable is given or needed.
       const worker = track(spawnWorker(distEntry, env({ HEARTBEAT_INTERVAL_MS: '200' })))
