@@ -1,0 +1,5 @@
+ALTER TABLE "product_images" ADD COLUMN "media_kind" text DEFAULT 'image' NOT NULL;--> statement-breakpoint
+ALTER TABLE "telegram_files" ADD COLUMN "media_kind" text DEFAULT 'image' NOT NULL;--> statement-breakpoint
+ALTER TABLE "product_images" ADD CONSTRAINT "product_images_media_kind_valid" CHECK ("product_images"."media_kind" in ('image', 'video'));--> statement-breakpoint
+ALTER TABLE "product_images" ADD CONSTRAINT "product_images_video_shape" CHECK ("product_images"."media_kind" <> 'video' or ("product_images"."variants" = '[]'::jsonb and "product_images"."upload_state" = 'uploaded' and "product_images"."is_primary" = false and "product_images"."mime" in ('video/mp4', 'video/quicktime', 'video/webm')));--> statement-breakpoint
+ALTER TABLE "telegram_files" ADD CONSTRAINT "telegram_files_media_kind_valid" CHECK ("telegram_files"."media_kind" in ('image', 'video'));

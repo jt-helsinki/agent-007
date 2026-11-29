@@ -51,8 +51,8 @@ function ProductPage() {
   }, [gallery.collection, refreshProduct])
   const uploads = useUploadQueue({ productId: id, currentCount: gallery.images.length, onStored: afterUpload })
   const { dialog: uploadGuard } = useUnsavedGuard(uploads.busy, {
-    title: 'A photo is still uploading',
-    body: <p>Leaving this page now stops the upload in progress. Photos already added are kept.</p>,
+    title: 'A photo or video is still uploading',
+    body: <p>Leaving this page now stops the upload in progress. Photos and videos already added are kept.</p>,
     confirmLabel: 'Leave and stop uploading',
   })
 

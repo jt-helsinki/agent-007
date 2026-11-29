@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { MAX_IMAGES } from '@/lib/limits'
+import { isVideoFile, MAX_IMAGES } from '@/lib/limits'
 import { precheckFile, uploadImage, type UploadOutcome } from '@/lib/upload'
 
 export type UploadItem = {
@@ -24,7 +24,9 @@ export function uploadSummary(items: readonly UploadItem[]): string {
   const done = items.filter((i) => i.state === 'done').length
   const failed = items.filter((i) => i.state === 'error').length
   const waiting = items.length - done - failed
-  const base = `${done} of ${items.length} ${items.length === 1 ? 'photo' : 'photos'} added`
+  const videos = items.filter((i) => isVideoFile(i.file)).length
+  const noun = videos === 0 ? 'photo' : videos === items.length ? 'video' : 'file'
+  const base = `${done} of ${items.length} ${items.length === 1 ? noun : `${noun}s`} added`
   return `${base}${failed ? `, ${failed} failed` : ''}${waiting ? `, ${waiting} in progress` : ''}`
 }
 
@@ -54,7 +56,7 @@ export function useUploadQueue({ productId, currentCount, onStored, uploader = u
         const key = `u${++counter}`
         const early = precheckFile(file)
         if (early) return { key, file, name: file.name, state: 'error', progress: 0, message: early.message, retryable: false }
-        if (room <= 0) return { key, file, name: file.name, state: 'error', progress: 0, message: `A product can have at most ${MAX_IMAGES} photos.`, retryable: false }
+        if (room <= 0) return { key, file, name: file.name, state: 'error', progress: 0, message: `A product can have at most ${MAX_IMAGES} photos and videos.`, retryable: false }
         room -= 1
         return { key, file, name: file.name, state: 'queued', progress: 0 }
       })
@@ -84,7 +86,7 @@ export function useUploadQueue({ productId, currentCount, onStored, uploader = u
         try {
           await onStoredRef.current()
         } catch {
-          patch(next.key, { warning: 'Stored. The photo list could not refresh: reload the page to see it.' })
+          patch(next.key, { warning: 'Stored. The photo and video list could not refresh: reload the page to see it.' })
         }
       } else patch(next.key, { state: 'error', message: outcome.message, retryable: outcome.retryable })
       running.current = false

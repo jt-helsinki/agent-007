@@ -1,11 +1,11 @@
-import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, Download01, Image01, Star01, Trash01, UploadCloud02, XClose } from '@untitledui/icons'
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle, Download01, Image01, Star01, Trash01, UploadCloud02, VideoRecorder, XClose } from '@untitledui/icons'
 import { useEffect, useRef, useState } from 'react'
 import { FileTrigger } from 'react-aria-components'
 import { Badge } from '@/components/base/badges/badges'
 import { Button } from '@/components/base/buttons/button'
 import { formatBytes } from '@/lib/format'
 import { canMove, positionLabel, type Direction } from '@/lib/gallery'
-import { ACCEPTED_TYPES, MAX_IMAGES, MAX_UPLOAD_MB } from '@/lib/limits'
+import { ACCEPTED_MEDIA_TYPES, MAX_IMAGES, MAX_UPLOAD_MB, MAX_VIDEO_UPLOAD_MB } from '@/lib/limits'
 import { uploadSummary, type UploadItem } from '@/hooks/use-upload-queue'
 import type { ProductImageDto } from '@/server/product-dto'
 import { cx } from '@/utils/cx'
@@ -27,7 +27,7 @@ type Uploads = {
 }
 
 /**
- * Photos of a product: large view, thumbnails, upload, order and primary. Drag and drop is NOT the only way to reorder: every photo has
+ * Photos and videos of a product (task C09): large view (a photo, or a native video player for a video), thumbnails, upload, order and primary. Drag and drop is NOT the only way to reorder: every photo has
  * "Move earlier" and "Move later" buttons. The action buttons stay FOCUSABLE while a change is pending or unavailable (aria-disabled, the
  * handler ignores the press), so keyboard focus is never dropped; when a move button becomes unavailable focus goes to its sibling.
  */
@@ -101,12 +101,12 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
     try {
       await actions.remove(selected.id)
       if (neighbour) setSelectedId(neighbour.id)
-      setMessage({ tone: 'ok', text: 'Photo removed.' })
+      setMessage({ tone: 'ok', text: selected.kind === 'video' ? 'Video removed.' : 'Photo removed.' })
       setConfirming(false)
       setFocusTick((t) => t + 1)
     } catch (e) {
       pendingFocus.current = null
-      setConfirmError(e instanceof Error && e.message ? e.message : 'The photo was not removed.') // the dialog stays open with the reason
+      setConfirmError(e instanceof Error && e.message ? e.message : 'It was not removed.') // the dialog stays open with the reason
     } finally {
       setPending(false)
     }
@@ -130,10 +130,10 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
   return (
     <section aria-labelledby="images-heading" className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="images-heading" className="text-md font-semibold text-primary">Photos <span className="text-sm font-normal text-tertiary tabular-nums">({images.length}/{MAX_IMAGES})</span></h2>
+        <h2 id="images-heading" className="text-md font-semibold text-primary">Photos and videos <span className="text-sm font-normal text-tertiary tabular-nums">({images.length}/{MAX_IMAGES})</span></h2>
         <span ref={addRef}>
-          <FileTrigger acceptedFileTypes={[...ACCEPTED_TYPES]} allowsMultiple onSelect={(list) => { if (list) uploads.add(Array.from(list)) }}>
-            <Button size="sm" color="secondary" iconLeading={UploadCloud02} aria-disabled={full || undefined}>Add photos</Button>
+          <FileTrigger acceptedFileTypes={[...ACCEPTED_MEDIA_TYPES]} allowsMultiple onSelect={(list) => { if (list) uploads.add(Array.from(list)) }}>
+            <Button size="sm" color="secondary" iconLeading={UploadCloud02} aria-disabled={full || undefined}>Add photos or videos</Button>
           </FileTrigger>
         </span>
       </div>
@@ -144,8 +144,8 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
       {status === 'ready' && images.length === 0 && (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-primary px-4 py-10 text-center">
           <Image01 className="size-6 text-fg-quaternary" aria-hidden="true" />
-          <p className="text-sm font-semibold text-primary">No photos yet</p>
-          <p className="max-w-xs text-sm text-tertiary">Add photos with the button above. The first one becomes the primary photo, shown in the product list.</p>
+          <p className="text-sm font-semibold text-primary">No photos or videos yet</p>
+          <p className="max-w-xs text-sm text-tertiary">Add them with the button above. The first photo becomes the primary photo, shown in the product list.</p>
         </div>
       )}
 
@@ -153,7 +153,21 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
         <>
           <figure className="space-y-2">
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-secondary ring-1 ring-secondary ring-inset">
-              {selected.state === 'processing' ? (
+              {selected.kind === 'video' ? (
+                // Native player on the authenticated serve URL (Range requests make seeking work). No autoplay, no poster frame: the
+                // browser shows its own first frame once the metadata is loaded. The controls are the browser's (keyboard accessible).
+                <video
+                  key={selected.id}
+                  src={selected.urls.original}
+                  controls
+                  preload="metadata"
+                  playsInline
+                  aria-label={`${title}, ${positionLabel(images, selected.id).toLowerCase()}`}
+                  className="size-full bg-black object-contain"
+                >
+                  Your browser cannot play this video. Use Download to save it.
+                </video>
+              ) : selected.state === 'processing' ? (
                 <div role="status" className="flex flex-col items-center gap-2 text-center text-sm text-tertiary">
                   <Image01 className="size-6 text-fg-quaternary" aria-hidden="true" />
                   <span className="font-semibold text-primary">Processing</span>
@@ -176,11 +190,11 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
             </figcaption>
           </figure>
 
-          {selected.state === 'derivatives_failed' && (
+          {selected.kind === 'image' && selected.state === 'derivatives_failed' && (
             <Notice tone="warning" icon={AlertTriangle} title="Thumbnails are missing for this photo">The original is stored and shown here. The product list shows a placeholder until a thumbnail exists; retrying thumbnail creation is not available yet.</Notice>
           )}
 
-          <ul className="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6" aria-label="Photo thumbnails">
+          <ul className="grid grid-cols-4 gap-2 sm:grid-cols-5 lg:grid-cols-4 xl:grid-cols-6" aria-label="Photo and video thumbnails">
             {images.map((image, i) => (
               <li key={image.id}>
                 <button
@@ -194,7 +208,7 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
                   aria-label={`${positionLabel(images, image.id)}${image.isPrimary ? ', primary' : ''}`}
                   className={cx('relative block aspect-square w-full cursor-pointer overflow-hidden rounded-lg bg-secondary outline-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2', image.id === selected.id ? 'ring-2 ring-brand ring-offset-2 ring-offset-bg-primary' : 'ring-1 ring-secondary ring-inset hover:ring-primary')}
                 >
-                  {image.urls['thumb-320'] ? <img src={image.urls['thumb-320']} alt="" loading="lazy" className="size-full object-cover" /> : <Image01 className="m-auto size-5 text-fg-quaternary" aria-hidden="true" />}
+                  {image.kind === 'video' ? <span className="flex size-full flex-col items-center justify-center gap-0.5 text-fg-quaternary" data-testid="video-tile"><VideoRecorder className="size-5" aria-hidden="true" /><span className="text-xs font-medium text-tertiary" aria-hidden="true">Video</span></span> : image.urls['thumb-320'] ? <img src={image.urls['thumb-320']} alt="" loading="lazy" className="size-full object-cover" /> : <Image01 className="m-auto size-5 text-fg-quaternary" aria-hidden="true" />}
                   {image.isPrimary && <span className="absolute top-1 left-1 flex size-5 items-center justify-center rounded-full bg-brand-solid text-white" aria-hidden="true"><Star01 className="size-3" /></span>}
                   <span className="absolute right-1 bottom-1 rounded bg-primary/90 px-1 text-xs font-medium text-primary tabular-nums" aria-hidden="true">{i + 1}</span>
                 </button>
@@ -203,7 +217,7 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
           </ul>
 
           <div role="group" aria-label={`Actions for ${positionLabel(images, selected.id).toLowerCase()}`} className="flex flex-wrap gap-2">
-            <Button size="sm" color="secondary" iconLeading={Star01} aria-disabled={pending || selected.isPrimary || undefined} onPress={() => { if (!pending && !selected.isPrimary) void run('Primary photo changed.', () => actions.setPrimary(selected.id)) }}>Set as primary</Button>
+            <Button size="sm" color="secondary" iconLeading={Star01} aria-disabled={pending || selected.isPrimary || selected.kind === 'video' || undefined} onPress={() => { if (!pending && !selected.isPrimary && selected.kind !== 'video') void run('Primary photo changed.', () => actions.setPrimary(selected.id)) }}>Set as primary</Button>
             <div ref={earlierRef} className="contents"><Button size="sm" color="secondary" iconLeading={ArrowLeft} aria-disabled={unavailable(earlierOk) || undefined} onPress={() => move('earlier')}>Move earlier</Button></div>
             <div ref={laterRef} className="contents"><Button size="sm" color="secondary" iconLeading={ArrowRight} aria-disabled={unavailable(laterOk) || undefined} onPress={() => move('later')}>Move later</Button></div>
             {/* A real link to the serve route with ?download=1: the server sends Content-Disposition: attachment with the generated name (task C08). `download` keeps the router from treating it as in-app navigation. */}
@@ -211,7 +225,7 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
             <Button size="sm" color="secondary-destructive" iconLeading={Trash01} aria-disabled={pending || undefined} onPress={() => { if (!pending) { setConfirmError(undefined); setConfirming(true) } }}>Remove…</Button>
           </div>
           <p className="text-sm text-tertiary">
-            {[selected.isPrimary ? 'This is the primary photo.' : null, !earlierOk ? 'It is the first photo, so it cannot move earlier.' : null, !laterOk ? 'It is the last photo, so it cannot move later.' : null].filter(Boolean).join(' ')}
+            {[selected.isPrimary ? 'This is the primary photo.' : null, selected.kind === 'video' ? 'A video cannot be the primary media; the primary one is a photo.' : null, !earlierOk ? 'It is the first item, so it cannot move earlier.' : null, !laterOk ? 'It is the last item, so it cannot move later.' : null].filter(Boolean).join(' ')}
           </p>
         </>
       )}
@@ -258,13 +272,13 @@ export function ImageGallery({ images, status, error, title, actions, uploads, o
         </div>
       )}
 
-      <p className="text-sm text-tertiary">JPEG, PNG or WebP, up to {MAX_UPLOAD_MB} MB each. Select several at once. Up to {MAX_IMAGES} photos per product.</p>
+      <p className="text-sm text-tertiary">Photos: JPEG, PNG or WebP, up to {MAX_UPLOAD_MB} MB each. Videos: MP4, MOV or WebM, up to {MAX_VIDEO_UPLOAD_MB} MB each (no thumbnail is made; the browser plays the original). Select several at once. Up to {MAX_IMAGES} photos and videos per product.</p>
 
       <ConfirmDialog
         isOpen={confirming}
         onOpenChange={(open) => { if (!pending) setConfirming(open) }}
-        title="Remove this photo?"
-        confirmLabel="Remove photo"
+        title={selected?.kind === 'video' ? 'Remove this video?' : 'Remove this photo?'}
+        confirmLabel={selected?.kind === 'video' ? 'Remove video' : 'Remove photo'}
         destructive
         isBusy={pending}
         error={confirmError}

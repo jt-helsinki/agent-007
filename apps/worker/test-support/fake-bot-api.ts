@@ -69,6 +69,19 @@ export class FakeBotApi {
     return { update_id: updateId, message: { message_id: updateId * 10, date: 1_700_000_000, chat: { id: userId, type: 'private' }, from: { id: userId, is_bot: false, first_name: 'T' }, ...content, ...extra } }
   }
 
+  /** Task C09: a private `video` message update (file_id, declared size, mime); `caption` and the album id go in `extra` like for photos. */
+  static videoMessage(updateId: number, userId: number, video: { fileId: string; fileUniqueId?: string; size?: number; mime?: string | null; duration?: number }, content: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    const { fileId, fileUniqueId, size, mime, duration } = video
+    return FakeBotApi.message(updateId, userId, {
+      video: { file_id: fileId, file_unique_id: fileUniqueId ?? `U-${fileId}`, width: 320, height: 240, duration: duration ?? 3, ...(size === undefined ? {} : { file_size: size }), ...(mime === null ? {} : { mime_type: mime ?? 'video/mp4' }) },
+      ...content,
+    }, extra)
+  }
+  /** Task C09: registers a downloadable video (served by getFile and the file endpoint like any file). */
+  addVideo(fileId: string, bytes: Buffer, over: Partial<FakeFile> = {}): void {
+    this.addFile(fileId, { path: `videos/${fileId}.mp4`, bytes, ...over })
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://x')
     let aborted = false

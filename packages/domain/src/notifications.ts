@@ -29,6 +29,8 @@ export type NotificationParams = {
   productId?: string
   /** product_received: number of photos. */
   photoCount?: number
+  /** product_received: number of videos (task C09; absent means none). */
+  videoCount?: number
   /** ai_ready / ai_failed: which analysis (so a regeneration notifies again, a redelivery does not). */
   revision?: string
   /** needs_title and late_needs_confirmation: the Telegram submission (id only: the caption text is never stored in the notification). */
@@ -70,6 +72,11 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
     const count = raw.photoCount
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 1000) bad('photoCount must be an integer from 0 to 1000')
     params.photoCount = count as number
+    if (raw.videoCount !== undefined) {
+      const videos = raw.videoCount
+      if (typeof videos !== 'number' || !Number.isInteger(videos) || videos < 0 || videos > 1000) bad('videoCount must be an integer from 0 to 1000')
+      if ((videos as number) > 0) params.videoCount = videos as number
+    }
   } else if (kind === 'late_needs_confirmation') {
     params.submissionId = uuid('submissionId')
   } else {
@@ -161,19 +168,22 @@ type Template = (input: TemplateInput) => string
 
 const reviewLine = (link: string | null): string => (link ? `\nReview: ${escapeTelegramHtml(link)}` : '')
 const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
+const videos = (n: number): string => `${n} ${n === 1 ? 'video' : 'videos'}`
+/** "3 photos", "2 videos" or "3 photos and 1 video": a zero part is left out, but photo-only keeps "0 photos". */
+const media = (photoCount: number, videoCount: number): string => (videoCount <= 0 ? photos(photoCount) : photoCount <= 0 ? videos(videoCount) : `${photos(photoCount)} and ${videos(videoCount)}`)
 
 /** Template table: locale -> kind -> function. A new locale is a new entry here (English only for now). Values arrive RAW and are escaped here. */
 export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<NotificationKind, Template>> = {
   en: {
     product_received: ({ params, title, sku, link, status }) =>
-      `Product received: <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}), ${photos(params.photoCount ?? 0)}.${status ? ` Status: ${status}.` : ''}${reviewLine(link)}`,
+      `Product received: <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}), ${media(params.photoCount ?? 0, params.videoCount ?? 0)}.${status ? ` Status: ${status}.` : ''}${reviewLine(link)}`,
     ai_ready: ({ title, sku, link }) => `AI suggestions are ready for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}).${reviewLine(link)}`,
     ai_failed: ({ title, sku, link }) =>
       `AI analysis failed for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}). Please review it manually.${reviewLine(link)}`,
     // No caption text is ever echoed: the seller knows what they sent.
-    needs_title: () => 'Your photos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.',
+    needs_title: () => 'Your photos or videos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.',
     late_needs_confirmation: ({ title, sku, link }) =>
-      `A photo arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.${reviewLine(link)}`,
+      `A photo or video arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.${reviewLine(link)}`,
   },
 }
 

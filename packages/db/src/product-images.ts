@@ -4,7 +4,7 @@
 // caller-visible transaction. Removing an image deletes the ROW only; originals and derivatives stay on disk (never deleted
 // automatically; the explicit orphan cleanup of docs/storage.md handles them later). Locks: the product row first, always.
 import { and, asc, eq, sql } from 'drizzle-orm'
-import { classifyEdit } from '@marketplace/domain'
+import { classifyEdit, type MediaKind } from '@marketplace/domain'
 import type { DbOrTx } from './client.ts'
 import { inTransaction } from './tx.ts'
 import { recordAudit, type AuditSource } from './audit.ts'
@@ -61,6 +61,8 @@ export type AddImageInput = Actor & {
   sha256: string
   mime: string
   bytes: number
+  /** Task C09: `video` is an original only (`uploadState` must be `uploaded`, `variants` empty; the database enforces it). Default `image`. */
+  mediaKind?: MediaKind
   /**
    * `pending` = original stored, derivatives not made yet (finish with `setImageDerivatives`); `uploaded` = derivatives made;
    * `failed` = original stored, derivatives failed (the UI shows it).
@@ -70,7 +72,7 @@ export type AddImageInput = Actor & {
   maxImages?: number
 }
 
-/** Appends an image (last position; primary when the product has none), bumps the version, audits. */
+/** Appends an image or video (last position; a PHOTO is primary when the product has no primary, a video never is), bumps the version, audits. */
 export async function addProductImage(db: DbOrTx, input: AddImageInput): Promise<{ image: ProductImageRow; productVersion: number }> {
   return inTransaction(db, async (tx) => {
     await lockProduct(tx, input.workspaceId, input.productId)
@@ -84,7 +86,7 @@ export async function addProductImage(db: DbOrTx, input: AddImageInput): Promise
       .insert(productImages)
       .values({
         id: input.imageId, workspaceId: input.workspaceId, productId: input.productId, storageKey: input.storageKey, sha256: input.sha256,
-        mime: input.mime, bytes: input.bytes, position, isPrimary: !existing.some((r) => r.isPrimary), uploadState: input.uploadState,
+        mime: input.mime, bytes: input.bytes, mediaKind: input.mediaKind ?? 'image', position, isPrimary: input.mediaKind !== 'video' && !existing.some((r) => r.isPrimary), uploadState: input.uploadState,
         variants: [...input.variants],
       })
       .returning()
@@ -92,7 +94,7 @@ export async function addProductImage(db: DbOrTx, input: AddImageInput): Promise
     await recordAudit(tx, {
       workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.add',
       targetType: 'product', targetId: input.productId,
-      change: { imageId: input.imageId, mime: input.mime, bytes: input.bytes, sha256: input.sha256, position, primary: image!.isPrimary, derivatives: input.uploadState === 'uploaded' ? 'ok' : input.uploadState === 'pending' ? 'pending' : 'failed', productVersion },
+      change: { imageId: input.imageId, kind: input.mediaKind ?? 'image', mime: input.mime, bytes: input.bytes, sha256: input.sha256, position, primary: image!.isPrimary, derivatives: input.mediaKind === 'video' ? 'none' : input.uploadState === 'uploaded' ? 'ok' : input.uploadState === 'pending' ? 'pending' : 'failed', productVersion },
     })
     return { image: image!, productVersion }
   })
@@ -105,6 +107,8 @@ export async function setPrimaryImage(db: DbOrTx, input: Actor & { productId: st
     const images = await listProductImages(tx, input.workspaceId, input.productId)
     const target = images.find((i) => i.id === input.imageId)
     if (!target) throw new ProductError('not_found')
+    // The primary image is the cover of lists and listings: a video has no picture to show (decision #98: no poster frame).
+    if (target.mediaKind === 'video') throw new ProductError('video_not_primary')
     if (!target.isPrimary) {
       const previous = images.find((i) => i.isPrimary)
       await tx.update(productImages).set({ isPrimary: false }).where(and(eq(productImages.productId, input.productId), eq(productImages.isPrimary, true)))
@@ -147,7 +151,7 @@ export async function reorderProductImages(db: DbOrTx, input: Actor & { productI
 }
 
 /**
- * Deletes the image ROW (never the files). When it was the primary image the first remaining image becomes primary; positions are
+ * Deletes the image ROW (never the files). When it was the primary image the first remaining PHOTO becomes primary (a video never does); positions are
  * renumbered 0..n-1. A Telegram file row that points at the image is detached and marked failed (`image_deleted`) so it is not downloaded again; any other reference still refuses with `image_in_use`.
  */
 export async function deleteProductImage(db: DbOrTx, input: Actor & { productId: string; imageId: string }): Promise<{ removed: ProductImageRow; images: ProductImageRow[]; productVersion: number }> {
@@ -169,8 +173,9 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
       throw error
     }
     const rest = images.filter((i) => i.id !== removed.id)
+    const nextPrimary = rest.find((i) => i.mediaKind === 'image') // never a video; none when only videos remain
     for (const [position, image] of rest.entries()) {
-      const primary = removed.isPrimary ? position === 0 : image.isPrimary
+      const primary = removed.isPrimary ? image.id === nextPrimary?.id : image.isPrimary
       if (image.position !== position || image.isPrimary !== primary) {
         await tx.update(productImages).set({ position, isPrimary: primary }).where(eq(productImages.id, image.id))
       }
@@ -179,7 +184,7 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
     await recordAudit(tx, {
       workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.image.delete',
       targetType: 'product', targetId: input.productId,
-      change: { imageId: removed.id, mime: removed.mime, bytes: removed.bytes, sha256: removed.sha256, wasPrimary: removed.isPrimary, filesKept: true, productVersion },
+      change: { imageId: removed.id, kind: removed.mediaKind, mime: removed.mime, bytes: removed.bytes, sha256: removed.sha256, wasPrimary: removed.isPrimary, filesKept: true, productVersion },
     })
     return { removed, images: await listProductImages(tx, input.workspaceId, input.productId), productVersion }
   })
@@ -200,7 +205,8 @@ export async function setImageDerivatives(
   const [row] = await db
     .update(productImages)
     .set({ variants, uploadState: input.uploadState })
-    .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId), input.onlyIfNotUploaded ? sql`${productImages.uploadState} <> 'uploaded'` : undefined))
+    // A video never has derivatives: it is not touched here.
+    .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId), eq(productImages.mediaKind, 'image'), input.onlyIfNotUploaded ? sql`${productImages.uploadState} <> 'uploaded'` : undefined))
     .returning()
   return row ?? null
 }

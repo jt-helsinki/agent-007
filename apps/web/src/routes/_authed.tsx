@@ -69,7 +69,7 @@ function AuthedLayout() {
     <AppShell workspaceName={workspace.name} email={user.email} onSignOut={requestSignOut} signOutError={error}>
       <Outlet />
       <ConfirmDialog isOpen={confirming} onOpenChange={setConfirming} title="Sign out and discard changes?" confirmLabel="Sign out and discard" destructive isBusy={busy} onConfirm={() => void performSignOut()}>
-        <p>You have unsaved changes (an edited form or a photo still uploading). Signing out discards them.</p>
+        <p>You have unsaved changes (an edited form or a photo or video still uploading). Signing out discards them.</p>
       </ConfirmDialog>
     </AppShell>
   )

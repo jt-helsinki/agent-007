@@ -4,11 +4,15 @@
 //  - The chat must be PRIVATE, `from` must be present and not a bot, and BOTH `chat.id` and `from.id` must be in the allowlist AND equal
 //    (in a private chat they are the same number; a mismatch is refused).
 //  - Only DIRECT messages are accepted: a forwarded message (any `forward_*` field) is refused.
-//  - Content: a photo (the largest PhotoSize), a document whose mime type is image/jpeg, image/png or image/webp, or text (commands and
-//    plain text). Every other content type is ignored with a fixed code.
+//  - Content: a photo (the largest PhotoSize), a document whose mime type is image/jpeg, image/png or image/webp, a VIDEO (task C09,
+//    decision #98: a `video` message or a document of video/mp4, video/quicktime or video/webm, at most 20 MiB as Telegram declares it),
+//    or text (commands and plain text). `video_note` (round videos) and `animation` (GIF-like clips, which Telegram also labels as a
+//    mp4 `document`) are refused. The declared type only gates this early reply: the download decides by the container bytes.
+//    Every other content type is ignored with a fixed code.
 //  - A dropped update gets NO reply (no oracle for outsiders). Callers log/count the fixed `DropCode` only: never ids, names or text.
 // Raw updates are never stored or logged; captions and ids are personal data.
 import type { IncomingMessage } from '@marketplace/db'
+import { TELEGRAM_VIDEO_MAX_BYTES } from '@marketplace/storage'
 
 export type DropCode =
   | 'malformed' // not an object / no usable update_id
@@ -18,7 +22,9 @@ export type DropCode =
   | 'bot_sender' // from.is_bot
   | 'unauthorized' // chat or sender not in the allowlist, or chat.id differs from from.id
   | 'forwarded' // not a direct message
-  | 'unsupported_document' // a document that is not jpeg/png/webp
+  | 'unsupported_document' // a document that is not jpeg/png/webp or mp4/mov/webm video
+  | 'unsupported_video' // a `video` whose declared type is not mp4/mov/webm (task C09)
+  | 'video_too_large' // a video declared larger than Telegram lets a bot download (20 MB) (task C09)
   | 'unsupported_content' // sticker, voice, video, location, ... or a message with neither text nor an accepted file
 
 export type MappedMessage = Omit<IncomingMessage, 'workspaceId' | 'botUsername' | 'receivedAt'>
@@ -29,6 +35,7 @@ export type Classified =
   | { kind: 'drop'; updateId: number | null; code: DropCode; authorised?: boolean; chatId?: bigint }
 
 const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const VIDEO_MIME = new Set(['video/mp4', 'video/quicktime', 'video/webm'])
 const MAX_MEDIA_GROUP_ID_CHARS = 64
 /** Defensive caps applied BEFORE anything else sees the text (Telegram's own limits: 4096 text, 1024 caption). */
 export const MAX_TEXT_CHARS = 4096
@@ -93,12 +100,25 @@ export function classifyUpdate(update: unknown, allowed: ReadonlySet<bigint>): C
     if (!photo) return drop('malformed')
     return { kind: 'accept', updateId, message: { ...base, mediaGroupId: group, caption, files: [photo] } }
   }
+  // Round videos and GIF-like animations stay refused. An `animation` message ALSO carries a `document` (mp4), so check it first.
+  if (message.video_note !== undefined || message.animation !== undefined) return drop('unsupported_content')
+  if (message.video !== undefined) {
+    const video = message.video
+    if (!isRecord(video) || typeof video.file_id !== 'string' || video.file_id.length === 0 || video.file_id.length > 512) return drop('malformed')
+    // Telegram usually names the type of a `video`; when it does it must be one we store. Absent is allowed: the bytes decide later.
+    if (video.mime_type !== undefined && !(typeof video.mime_type === 'string' && VIDEO_MIME.has(video.mime_type.toLowerCase()))) return drop('unsupported_video')
+    if (isCount(video.file_size) && video.file_size > TELEGRAM_VIDEO_MAX_BYTES) return drop('video_too_large')
+    const file = { fileId: video.file_id, fileUniqueId: typeof video.file_unique_id === 'string' ? video.file_unique_id.slice(0, 128) : null, mediaKind: 'video' as const }
+    return { kind: 'accept', updateId, message: { ...base, mediaGroupId: group, caption, files: [file] } }
+  }
   if (message.document !== undefined) {
     const doc = message.document
     const mime = isRecord(doc) && typeof doc.mime_type === 'string' ? doc.mime_type.toLowerCase() : ''
-    if (!isRecord(doc) || !IMAGE_MIME.has(mime)) return drop('unsupported_document')
+    const isVideo = VIDEO_MIME.has(mime)
+    if (!isRecord(doc) || !(IMAGE_MIME.has(mime) || isVideo)) return drop('unsupported_document')
     if (typeof doc.file_id !== 'string' || doc.file_id.length === 0 || doc.file_id.length > 512) return drop('malformed')
-    const file = { fileId: doc.file_id, fileUniqueId: typeof doc.file_unique_id === 'string' ? doc.file_unique_id.slice(0, 128) : null }
+    if (isVideo && isCount(doc.file_size) && doc.file_size > TELEGRAM_VIDEO_MAX_BYTES) return drop('video_too_large')
+    const file = { fileId: doc.file_id, fileUniqueId: typeof doc.file_unique_id === 'string' ? doc.file_unique_id.slice(0, 128) : null, ...(isVideo ? { mediaKind: 'video' as const } : {}) }
     return { kind: 'accept', updateId, message: { ...base, mediaGroupId: group, caption, files: [file] } }
   }
   if (typeof message.text === 'string' && message.text.length > 0) return { kind: 'accept', updateId, message: { ...base, text: message.text.slice(0, MAX_TEXT_CHARS) } }

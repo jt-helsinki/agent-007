@@ -11,6 +11,7 @@ import { createThreadDeriver } from '../src/media/derive-pool.ts'
 import type { WorkerServices } from '../src/media/services.ts'
 import type { TaskContext } from '../src/tasks/types.ts'
 import { FakeTelegramFileClient } from '../src/telegram/fake-file-client.ts'
+export { makeVideo, ebml, isoBmff } from '../../../packages/storage/test/video-fixtures.ts'
 
 const fixtures = join(import.meta.dirname, '../../../packages/storage/test/fixtures')
 export const fixture = (name: string): Buffer => readFileSync(join(fixtures, name))
@@ -83,9 +84,9 @@ export async function seedProduct(
 }
 
 /** A telegram_files row; `fileId` is the (fake) Telegram file id and must never appear in logs, errors or the ledger. */
-export async function seedFile(owner: pg.Pool, seeded: Seeded, fileId: string): Promise<string> {
+export async function seedFile(owner: pg.Pool, seeded: Seeded, fileId: string, mediaKind: 'image' | 'video' = 'image'): Promise<string> {
   const id = randomUUID()
-  await owner.query(`insert into telegram_files (id, workspace_id, message_id, file_id) values ($1, $2, $3, $4)`, [id, seeded.workspaceId, seeded.messageId, fileId])
+  await owner.query(`insert into telegram_files (id, workspace_id, message_id, file_id, media_kind) values ($1, $2, $3, $4, $5)`, [id, seeded.workspaceId, seeded.messageId, fileId, mediaKind])
   return id
 }
 
@@ -94,8 +95,8 @@ export const fileRow = async (owner: pg.Pool, id: string) =>
     | { download_state: string; product_image_id: string | null; attempts: number; last_error: string | null; version: number }
     | undefined
 export const imageRows = async (owner: pg.Pool, productId: string) =>
-  (await owner.query('select id, storage_key, sha256, mime, bytes, position, is_primary, upload_state, variants from product_images where product_id = $1 order by position', [productId])).rows as Array<{
-    id: string; storage_key: string; sha256: string; mime: string; bytes: number; position: number; is_primary: boolean; upload_state: string; variants: Array<{ variant: string; key: string }>
+  (await owner.query('select id, storage_key, sha256, mime, bytes, position, is_primary, upload_state, variants, media_kind from product_images where product_id = $1 order by position', [productId])).rows as Array<{
+    id: string; storage_key: string; sha256: string; mime: string; bytes: number; position: number; is_primary: boolean; upload_state: string; variants: Array<{ variant: string; key: string }>; media_kind: string
   }>
 export const jobsOf = async (owner: pg.Pool, task: string) =>
   (await owner.query('select status, queue_name, entity_id, queue_job_id from job_records where job_type = $1', [task])).rows as Array<{ status: string; queue_name: string | null; entity_id: string | null; queue_job_id: string }>

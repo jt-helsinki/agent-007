@@ -23,7 +23,7 @@ export type ProductRow = typeof products.$inferSelect
 
 export type ProductErrorCode =
   | 'not_found' | 'sku_taken' | 'currency_required' | 'currency_mismatch' | 'stock_rejected'
-  | 'too_many_images' | 'image_set_mismatch' | 'image_in_use'
+  | 'too_many_images' | 'image_set_mismatch' | 'image_in_use' | 'video_not_primary'
 
 export class ProductError extends Error {
   readonly code: ProductErrorCode

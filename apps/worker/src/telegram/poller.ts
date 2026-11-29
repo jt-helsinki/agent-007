@@ -244,7 +244,7 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
 
   const noticeCodeOf = (decision: Classified): NoticeCode | null => {
     if (decision.kind !== 'drop' || !decision.authorised) return null
-    return decision.code === 'forwarded' || decision.code === 'unsupported_document' || decision.code === 'unsupported_content' ? decision.code : decision.code === 'malformed' ? 'skipped' : null
+    return decision.code === 'forwarded' || decision.code === 'unsupported_document' || decision.code === 'unsupported_content' || decision.code === 'unsupported_video' || decision.code === 'video_too_large' ? decision.code : decision.code === 'malformed' ? 'skipped' : null
   }
 
   // ------------------------------------------------------------------------------------------------------------------ one update

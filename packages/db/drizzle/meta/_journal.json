@@ -71,6 +71,20 @@
       "when": 1795935954261,
       "tag": "0009_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795978905344,
+      "tag": "0010_media_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795978910001,
+      "tag": "0011_media_kind_guard",
+      "breakpoints": true
     }
   ]
 }

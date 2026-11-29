@@ -124,10 +124,10 @@ describe('needs_title and late_needs_confirmation', () => {
   })
   it('render in plain English; needs_title echoes nothing from the caller', () => {
     const t = renderNotification('needs_title', params('needs_title'), { title: 'SECRET CAPTION', sku: 'X', baseUrl: BASE })
-    expect(t.text).toBe('Your photos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.')
+    expect(t.text).toBe('Your photos or videos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.')
     expect(t.text).not.toContain('SECRET')
     const l = renderNotification('late_needs_confirmation', params('late_needs_confirmation'), { title: 'Brass candle', sku: 'P-7', baseUrl: BASE })
-    expect(l.text).toBe(`A photo arrived for <b>Brass candle</b> (P-7) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.\nReview: ${BASE}/products/${P1}`)
+    expect(l.text).toBe(`A photo or video arrived for <b>Brass candle</b> (P-7) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.\nReview: ${BASE}/products/${P1}`)
   })
 })
 
@@ -205,5 +205,36 @@ describe('renderNotification', () => {
   })
   it('falls back for an empty title', () => {
     expect(renderNotification('ai_ready', params('ai_ready'), { title: '  ', sku: 'P-1' }).text).toContain('<b>(untitled)</b>')
+  })
+})
+
+describe('product_received with videos (task C09)', () => {
+  const text = (photoCount: number, videoCount?: number) =>
+    renderNotification('product_received', { productId: P1, photoCount, ...(videoCount === undefined ? {} : { videoCount }) }, { title: 'Lamp', sku: 'P-1' }).text
+  it('names photos and videos with their counts; a zero part is left out; photo-only text is unchanged', () => {
+    expect(text(3)).toBe('Product received: <b>Lamp</b> (P-1), 3 photos.')
+    expect(text(1)).toContain('(P-1), 1 photo.')
+    expect(text(2, 1)).toContain('(P-1), 2 photos and 1 video.')
+    expect(text(1, 3)).toContain('(P-1), 1 photo and 3 videos.')
+    expect(text(0, 2)).toContain('(P-1), 2 videos.')
+    expect(text(2, 0)).toContain('(P-1), 2 photos.')
+  })
+  it('validates videoCount (an integer from 0 to 1000), drops a zero, keeps the dedup key independent of the counts', () => {
+    expect(parseNotificationParams('product_received', { productId: P1, photoCount: 1, videoCount: 0 })).toEqual({ productId: P1, photoCount: 1 })
+    expect(parseNotificationParams('product_received', { productId: P1, photoCount: 1, videoCount: 2 })).toEqual({ productId: P1, photoCount: 1, videoCount: 2 })
+    for (const bad of [-1, 1.5, 1001, '2', null]) expect(() => parseNotificationParams('product_received', { productId: P1, photoCount: 1, videoCount: bad })).toThrow(NotificationError)
+    expect(notificationDedupKey('product_received', { productId: P1, photoCount: 1, videoCount: 5 })).toBe(`product_received:${P1}`)
+  })
+  it('the other templates say "photo or video" where the media kind is not known', () => {
+    expect(renderNotification('needs_title', { submissionId: S1 }, { title: 'x', sku: 'P-1' }).text).toContain('Your photos or videos arrived')
+    expect(renderNotification('late_needs_confirmation', { productId: P1, submissionId: S1 }, { title: 'Lamp', sku: 'P-1' }).text).toContain('A photo or video arrived for <b>Lamp</b>')
+  })
+})
+
+describe('download names for video (task C08 + C09)', () => {
+  it('maps the three video types to mp4, mov and webm', async () => {
+    const { downloadExtension, downloadFileName } = await import('../src/index.ts')
+    expect([downloadExtension('video/mp4'), downloadExtension('video/quicktime'), downloadExtension('video/webm'), downloadExtension('video/x-matroska')]).toEqual(['mp4', 'mov', 'webm', null])
+    expect(downloadFileName({ createdAt: '2026-11-29T10:11:12Z', slug: 'Lamp', mime: 'video/quicktime' })).toBe('2026-11-29-101112-lamp.mov')
   })
 })

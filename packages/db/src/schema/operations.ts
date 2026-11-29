@@ -5,7 +5,7 @@ import { productImages, products } from './catalog.ts'
 import { createdAt, id, nonNegative, oneOf, updatedAt, version, versionCheck } from './columns.ts'
 import { workspaceId } from './workspace.ts'
 import { listingRevisions, listings } from './marketplace.ts'
-import { ACTOR_TYPES, DELIVERY_STATES, FILE_DOWNLOAD_STATES, INTENT_STATUSES, JOB_STATUSES, OUTBOX_STATUSES, REPORT_RUN_STATUSES, SEVERITIES, SUBMISSION_STATES } from '@marketplace/domain'
+import { ACTOR_TYPES, DELIVERY_STATES, MEDIA_KINDS, FILE_DOWNLOAD_STATES, INTENT_STATUSES, JOB_STATUSES, OUTBOX_STATUSES, REPORT_RUN_STATUSES, SEVERITIES, SUBMISSION_STATES } from '@marketplace/domain'
 
 export const telegramSubmissions = pgTable(
   'telegram_submissions',
@@ -69,6 +69,8 @@ export const telegramFiles = pgTable(
     productImageId: uuid('product_image_id').references(() => productImages.id, { onDelete: 'restrict' }),
     attempts: integer('attempts').notNull().default(0),
     lastError: text('last_error'),
+    /** Task C09: what the message carried (photo or image document = `image`, video or video document = `video`). Chooses the size cap and inspector of the download. */
+    mediaKind: text('media_kind').notNull().default('image'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     version: version(),
@@ -79,6 +81,7 @@ export const telegramFiles = pgTable(
     index('telegram_files_product_image_idx').on(t.productImageId),
     versionCheck('telegram_files', t.version),
     oneOf('telegram_files_download_state_valid', t.downloadState, FILE_DOWNLOAD_STATES),
+    oneOf('telegram_files_media_kind_valid', t.mediaKind, MEDIA_KINDS),
     nonNegative('telegram_files_attempts_nonnegative', t.attempts),
   ],
 )

@@ -9,7 +9,7 @@ import { OverviewView } from '../../src/components/screens/overview-view'
 import { ProductDetailView } from '../../src/components/screens/product-detail-view'
 import { ProductsView } from '../../src/components/screens/products-view'
 import { axeViolations, renderInRouter } from './dom'
-import { audit, image, listItem, product, readyPanel } from './fixtures'
+import { audit, image, listItem, product, readyPanel, video } from './fixtures'
 
 const ready = (total: number) => ({ status: 'ready' as const, total, refetch: () => {} })
 const noop = () => {}
@@ -38,6 +38,19 @@ const screens: Record<string, () => React.ReactNode> = {
         product={p} timeZone="UTC" back={<a href="/products">Products</a>} tab="overview" onTab={noop}
         photos={<ImageGallery images={[image('a', 0), image('b', 1), image('c', 2, { state: 'derivatives_failed', urls: { original: '/api/images/c/original' } })]} status="ready" title="Brass holder" actions={{ setPrimary: async () => {}, move: async () => {}, remove: async () => {} }} uploads={uploads} onRetryLoad={noop} />}
         editor={<ProductEditor product={p} save={vi.fn()} />}
+        ai={null}
+        history={null}
+      />
+    )
+  },
+  'Product detail (video selected + video tile + upload with a video error)': () => {
+    const p = product()
+    const videoUploads = { ...uploads, items: [{ key: 'u1', file: new File([new Uint8Array(3)], 'clip.mov', { type: 'video/quicktime' }), name: 'clip.mov', state: 'error' as const, progress: 0, message: 'The video is larger than the upload limit.', retryable: false }] }
+    return (
+      <ProductDetailView
+        product={p} timeZone="UTC" back={<a href="/products">Products</a>} tab="overview" onTab={noop}
+        photos={<ImageGallery images={[video('v', 0), image('b', 1, { isPrimary: true })]} status="ready" title="Brass holder" actions={{ setPrimary: async () => {}, move: async () => {}, remove: async () => {} }} uploads={videoUploads} onRetryLoad={noop} />}
+        editor={null}
         ai={null}
         history={null}
       />

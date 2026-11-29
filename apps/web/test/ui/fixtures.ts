@@ -14,7 +14,7 @@ export const listItem = (n: number, over: Partial<ProductListItemDto> = {}): Pro
 }
 
 export const image = (id: string, position: number, over: Partial<ProductImageDto> = {}): ProductImageDto => ({
-  id, productId: 'p', position, isPrimary: position === 0, mime: 'image/png', bytes: 2048, sha256: id, state: 'ready',
+  id, productId: 'p', position, isPrimary: position === 0, kind: 'image', mime: 'image/png', bytes: 2048, sha256: id, state: 'ready',
   variants: [], urls: { original: `/api/images/${id}/original`, 'thumb-320': `/api/images/${id}/thumb-320`, 'web-1600': `/api/images/${id}/web-1600` },
   createdAt: '2026-11-28T10:00:00.000Z', ...over,
 })
@@ -64,3 +64,7 @@ export const emptyPanel = (over: Partial<SuggestionPanelDto> = {}): SuggestionPa
   ai: { enabled: true, reason: 'enabled' }, productVersion: 3, suggestion: null, attempt: null, dismissedAt: null, requestedAt: null,
   regenerate: { allowed: true, reason: 'no_suggestion', lastCost: null }, ...over,
 })
+
+/** A stored video (task C09): ready as soon as the original is stored, no variants and no thumbnail. */
+export const video = (id: string, position: number, over: Partial<ProductImageDto> = {}): ProductImageDto =>
+  image(id, position, { kind: 'video', mime: 'video/mp4', isPrimary: false, variants: [], urls: { original: `/api/images/${id}/original` }, ...over })
