@@ -24,6 +24,11 @@ export type { ImageVariant } from './image-variants.ts'
 export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
 export {
+  enqueueNotification, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
+  readNotificationSettings, readNotificationProduct, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
+} from './notifications.ts'
+export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'
+export {
   recordIncomingMessage, requestFinalisation, cancelSubmission, finaliseSubmission, getSubmission, listSubmissionFiles, getCaptureTimings, SubmissionConflictError,
   setTelegramHooks, FINALISE_TASK, CAPTURE_SETTING_KEY, FILE_ERROR_LATE, FILE_ERROR_CANCELLED,
 } from './telegram-submissions.ts'

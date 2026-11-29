@@ -138,6 +138,14 @@ Details, key custody, drills and the gaps with their owners: `docs/backup.md`. D
 - Idempotent on `(workspace, update_id)` and `(workspace, chat_id, message_id)` (commands too: they store a message row bound to their target first); one chat's intake is serialised by an advisory lock; the product is created exactly once under a row lock and `finalisation_key`. The completion timer is PERSISTED (`quiet_until` plus a Graphile job with `jobKey` = submission id, replaced by every new part, in the same transaction); never an in-memory timer. A running job is not stopped, so the handler re-checks state.
 - Captions, chat ids and sender ids are personal data: never log them, never put them in a job payload or queue name. Not built: ingress and allowlist (C01), file download (C03), notifications and bot replies (C06).
 
+## Notifications (task C06)
+
+Details: `docs/notifications.md`.
+
+- Pure templates, dedup keys and the review link are in `packages/domain/src/notifications.ts` (Telegram HTML parse mode; owner text escaped, titles bounded, token-like runs masked). `enqueueNotification(tx, ...)` (`packages/db/src/notifications.ts`) inserts a `notifications` row and the `notifications.send` job in the SAME transaction; the dedup key (kind + product + revision for AI events) is unique per workspace and channel, so a repeat creates nothing.
+- Rows hold ids and counts only (`params`), never a title, chat id, token or rendered text: the worker renders at send time. Delivery states pending / sent / failed / suppressed, every transition conditional on `pending` (the sent-state guard makes a redelivered job a no-op). Suppression comes from settings key `notifications.telegram` (`{enabled, chatId}`; absent means suppressed). The review link needs `APP_URL` (worker env, not yet in compose).
+- The worker handler (`apps/worker/src/notifications/`) talks to a `NotificationSender`; the real Telegram client is C01 (until then `unconfiguredSender` defers: rows stay pending and a follow-up job is queued an hour out). Sends use an exclusive claim lease (`claimed_at`); once the sender returned a row is never marked failed. `resendNotification` (failed or suppressed) and `reconcilePendingNotifications` revive rows (callers: OPS01 and the C06 UI later). Never log chat ids or titles; errors are scrubbed before storage and rethrow.
+
 ## Working rules
 
 - Work in thin vertical slices with executable tests; inspect files and group coherent work rather than speculative rewrites.

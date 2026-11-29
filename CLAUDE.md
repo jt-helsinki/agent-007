@@ -64,6 +64,14 @@ Details and decisions: `docs/storage.md` (*Media pipeline*) and `docs/worker.md`
 - Readiness: `upload_state = 'uploaded'` AND non-empty variants (`ProductImageDto.state` `ready`; `pending` is `processing`, the gallery shows "Processing"). Deleting a Telegram photo in the web UI detaches its file row (`failed`/`image_deleted`). Derivation runs in a `worker_threads` Worker (`apps/worker/src/media/derive-pool.ts`), one at a time (promise chain + queue `media:derive`), terminated after each call; the build has a second entry `dist/derive-thread.js`. The worker `mem_limit` is 768m (`check-compose.sh` refuses less); measured peak RSS of one derivation 278 MB (12 MP) to 509 MB (24 MP progressive JPEG) on arm64 macOS, not on Linux; `WORKER_CONCURRENCY` is clamped to 4 (the budget assumes 2).
 - Schedules: `storage.sweep_tmp` every 6 h (self-rescheduling, seeded at worker start when `STORAGE_ROOT` is set); `storage.report_orphans` `{ olderThanMs }` is report-only and unscheduled. Worker tests: `media-download`, `media-derive`, `media-queue` (real PostgreSQL, real filesystem storage, fake client). The system has ONE workspace (`workspaces_single`), so tests prove workspace scoping with a different workspace id.
 
+## Notifications (task C06)
+
+Details: `docs/notifications.md`.
+
+- Pure templates, dedup keys and the review link are in `packages/domain/src/notifications.ts` (Telegram HTML parse mode; owner text escaped, titles bounded, token-like runs masked). `enqueueNotification(tx, ...)` (`packages/db/src/notifications.ts`) inserts a `notifications` row and the `notifications.send` job in the SAME transaction; the dedup key (kind + product + revision for AI events) is unique per workspace and channel, so a repeat creates nothing.
+- Rows hold ids and counts only (`params`), never a title, chat id, token or rendered text: the worker renders at send time. Delivery states pending / sent / failed / suppressed, every transition conditional on `pending` (the sent-state guard makes a redelivered job a no-op). Suppression comes from settings key `notifications.telegram` (`{enabled, chatId}`; absent means suppressed). The review link needs `APP_URL` (worker env, not yet in compose).
+- The worker handler (`apps/worker/src/notifications/`) talks to a `NotificationSender`; the real Telegram client is C01 (until then `unconfiguredSender` defers: rows stay pending and a follow-up job is queued an hour out). Sends use an exclusive claim lease (`claimed_at`); once the sender returned a row is never marked failed. `resendNotification` (failed or suppressed) and `reconcilePendingNotifications` revive rows (callers: OPS01 and the C06 UI later). Never log chat ids or titles; errors are scrubbed before storage and rethrow.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

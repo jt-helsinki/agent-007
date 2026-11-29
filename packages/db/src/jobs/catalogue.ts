@@ -90,6 +90,10 @@ export const TASKS = {
   'storage.sweep_tmp': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
   /** REPORT-ONLY listing of stored objects no database row refers to; `olderThanMs` (at least one hour) is required. Never deletes. */
   'storage.report_orphans': task({ schema: z.object({ olderThanMs: z.number().int().min(3_600_000).max(31_536_000_000) }).strict(), maxAttempts: 2, priority: 'low' }),
+  // --- C06 notifications ---
+  /** Sends one stored notification (ids only: the text is rendered at send time). Idempotent through the row's sent state. */
+  'notifications.send': task({ schema: z.object({ workspaceId: z.uuid(), notificationId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),
+  // --- end C06 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS
