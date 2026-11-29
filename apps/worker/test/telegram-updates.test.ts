@@ -126,3 +126,46 @@ test('drops of an AUTHORISED sender are marked (they get a notice and a ring rec
   const group = classifyUpdate(msg({ text: 'x', chat: { id: -1, type: 'group' } }), ALLOWED)
   assert.ok(group.kind === 'drop' && group.authorised === undefined)
 })
+
+// ---- Task C09: video input (decision #98) ----
+const MB20 = 20 * 1024 * 1024
+
+test('video: a `video` message and a video document are accepted as media kind video, with the caption and the album id', () => {
+  const v = classifyUpdate(msg({ video: { file_id: 'v1', file_unique_id: 'uv', mime_type: 'video/mp4', file_size: 5_000_000, duration: 9 }, caption: 'Lamp', media_group_id: '77' }), ALLOWED)
+  assert.ok(v.kind === 'accept')
+  assert.deepEqual(v.message.files, [{ fileId: 'v1', fileUniqueId: 'uv', mediaKind: 'video' }])
+  assert.equal(v.message.caption, 'Lamp')
+  assert.equal(v.message.mediaGroupId, '77')
+  for (const mime of ['video/mp4', 'video/quicktime', 'video/webm', 'VIDEO/MP4']) {
+    const d = classifyUpdate(msg({ document: { file_id: 'd', mime_type: mime, file_size: 1000 } }), ALLOWED)
+    assert.ok(d.kind === 'accept', mime)
+    assert.deepEqual(d.message.files, [{ fileId: 'd', fileUniqueId: null, mediaKind: 'video' }], mime)
+  }
+  // no declared type on a `video` is allowed (the bytes decide later); an image document stays an image (no mediaKind key)
+  assert.ok(classifyUpdate(msg({ video: { file_id: 'v2' } }), ALLOWED).kind === 'accept')
+  const image = classifyUpdate(msg({ document: { file_id: 'i', mime_type: 'image/png' } }), ALLOWED)
+  assert.ok(image.kind === 'accept' && !('mediaKind' in image.message.files![0]!))
+})
+
+test('video: other video types, round videos and GIF animations are refused with fixed codes', () => {
+  assert.equal(drop(classifyUpdate(msg({ video: { file_id: 'v', mime_type: 'video/x-matroska' } }), ALLOWED)), 'unsupported_video')
+  assert.equal(drop(classifyUpdate(msg({ video: { file_id: 'v', mime_type: 5 } }), ALLOWED)), 'unsupported_video')
+  assert.equal(drop(classifyUpdate(msg({ document: { file_id: 'd', mime_type: 'video/x-msvideo' } }), ALLOWED)), 'unsupported_document')
+  assert.equal(drop(classifyUpdate(msg({ video_note: { file_id: 'n', length: 240, duration: 5 } }), ALLOWED)), 'unsupported_content')
+  assert.equal(drop(classifyUpdate(msg({ animation: { file_id: 'a', mime_type: 'video/mp4' } }), ALLOWED)), 'unsupported_content')
+  // an animation also arrives with a `document` (mp4): it must NOT be accepted through that field
+  assert.equal(drop(classifyUpdate(msg({ animation: { file_id: 'a' }, document: { file_id: 'a', mime_type: 'video/mp4' } }), ALLOWED)), 'unsupported_content')
+  assert.equal(drop(classifyUpdate(msg({ video: { file_id: '' } }), ALLOWED)), 'malformed')
+})
+
+test('video: a declared size over 20 MiB is refused with video_too_large (owner gets the notice); exactly 20 MiB and an unknown size are accepted', () => {
+  assert.equal(drop(classifyUpdate(msg({ video: { file_id: 'v', mime_type: 'video/mp4', file_size: MB20 + 1 } }), ALLOWED)), 'video_too_large')
+  assert.equal(drop(classifyUpdate(msg({ document: { file_id: 'd', mime_type: 'video/webm', file_size: MB20 + 1 } }), ALLOWED)), 'video_too_large')
+  assert.ok(classifyUpdate(msg({ video: { file_id: 'v', mime_type: 'video/mp4', file_size: MB20 } }), ALLOWED).kind === 'accept')
+  assert.ok(classifyUpdate(msg({ video: { file_id: 'v', mime_type: 'video/mp4' } }), ALLOWED).kind === 'accept')
+  const big = classifyUpdate(msg({ video: { file_id: 'v', file_size: MB20 + 1 } }), ALLOWED)
+  assert.ok(big.kind === 'drop' && big.authorised === true && big.chatId === BigInt(ME))
+  // a stranger's oversized video is dropped silently like any other stranger message
+  const stranger = classifyUpdate(msg({ video: { file_id: 'v', file_size: MB20 + 1 }, chat: { id: 5, type: 'private' }, from: { id: 5, is_bot: false } }), ALLOWED)
+  assert.ok(stranger.kind === 'drop' && stranger.code === 'unauthorized')
+})

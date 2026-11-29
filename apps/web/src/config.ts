@@ -71,3 +71,16 @@ export function storageRoot(): string {
   if (!value.startsWith('/') || value.includes('\0')) throw new Error('STORAGE_ROOT must be an absolute path.')
   return value
 }
+
+/**
+ * Task C09 (decision #98): the largest video the WEB upload accepts, from the optional MEDIA_VIDEO_MAX_MB (whole megabytes, MiB, 1 to
+ * 1024; default 200). The body is streamed to storage, never buffered, so the cap costs disk and time, not memory. Telegram's cap is
+ * fixed (20 MB, the Bot API limit) and not configurable here. There is NO storage quota or free-space check (a follow-up): the cap bounds one upload, not the volume. An invalid value is refused loudly instead of silently using the default.
+ */
+export const DEFAULT_VIDEO_MAX_MB = 200
+export function videoMaxBytes(): number {
+  const raw = process.env.MEDIA_VIDEO_MAX_MB?.trim()
+  if (!raw) return DEFAULT_VIDEO_MAX_MB * 1024 * 1024
+  if (!/^\d{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1024) throw new Error('MEDIA_VIDEO_MAX_MB must be a whole number of megabytes from 1 to 1024.')
+  return Number(raw) * 1024 * 1024
+}

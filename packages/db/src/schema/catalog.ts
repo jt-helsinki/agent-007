@@ -4,7 +4,7 @@ import { user } from './auth.ts'
 import { createdAt, currency, currencyCheck, id, minor, nonNegative, oneOf, updatedAt, version, versionCheck, notBlank } from './columns.ts'
 import { productStatus } from './enums.ts'
 import { workspaceId } from './workspace.ts'
-import { AI_STATUSES, MEMBERSHIP_ROLES, REVIEW_STATUSES, UPLOAD_STATES } from '@marketplace/domain'
+import { AI_STATUSES, MEMBERSHIP_ROLES, MEDIA_KINDS, REVIEW_STATUSES, UPLOAD_STATES, VIDEO_MIMES } from '@marketplace/domain'
 
 /** Owner role and unique membership; operator/viewer are future roles. Better Auth owns the user table. */
 export const memberships = pgTable(
@@ -86,6 +86,8 @@ export const productImages = pgTable(
     position: integer('position').notNull().default(0),
     isPrimary: boolean('is_primary').notNull().default(false),
     uploadState: text('upload_state').notNull().default('pending'),
+    /** Task C09: `video` rows are stored as originals only (no variants, never derived). Immutable (trigger product_images_guard). */
+    mediaKind: text('media_kind').notNull().default('image'),
     variants: jsonb('variants').notNull().default(sql`'[]'::jsonb`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -100,6 +102,12 @@ export const productImages = pgTable(
     nonNegative('product_images_position_nonnegative', t.position),
     check('product_images_variants_is_array', sql`jsonb_typeof(${t.variants}) = 'array'`),
     oneOf('product_images_upload_state_valid', t.uploadState, UPLOAD_STATES),
+    oneOf('product_images_media_kind_valid', t.mediaKind, MEDIA_KINDS),
+    // A video is an original only: no variants, no pending/failed derivation, never the primary image, and only the allowlisted container types.
+    check(
+      'product_images_video_shape',
+      sql`${t.mediaKind} <> 'video' or (${t.variants} = '[]'::jsonb and ${t.uploadState} = 'uploaded' and ${t.isPrimary} = false and ${t.mime} in (${sql.raw(VIDEO_MIMES.map((m) => `'${m}'`).join(', '))}))`,
+    ),
   ],
 )
 

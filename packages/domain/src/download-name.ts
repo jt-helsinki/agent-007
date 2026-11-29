@@ -5,9 +5,9 @@
 export const DOWNLOAD_SLUG_MAX = 60
 export const DOWNLOAD_SLUG_FALLBACK = 'product'
 
-const EXT_BY_MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+const EXT_BY_MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }
 
-/** File extension for a servable image mime; null for anything else (never invented). */
+/** File extension for a servable image or video mime; null for anything else (never invented). */
 export function downloadExtension(mime: string): string | null {
   return EXT_BY_MIME[mime] ?? null
 }

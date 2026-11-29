@@ -3,7 +3,7 @@ import type { ProductImageDto } from '../../src/server/product-dto'
 import { canMove, movedOrder, positionLabel, positionsFor, sortImages } from '../../src/lib/gallery'
 
 const image = (id: string, position: number): ProductImageDto => ({
-  id, productId: 'p', position, isPrimary: position === 0, mime: 'image/jpeg', bytes: 100, sha256: 'x', state: 'ready', variants: [],
+  id, productId: 'p', position, isPrimary: position === 0, kind: 'image', mime: 'image/jpeg', bytes: 100, sha256: 'x', state: 'ready', variants: [],
   urls: { original: `/api/images/${id}/original` }, createdAt: '2026-11-28T00:00:00.000Z',
 })
 

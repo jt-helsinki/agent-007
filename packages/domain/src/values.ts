@@ -12,6 +12,9 @@ export const LISTING_OPERATION_STATES = ['idle', 'publishing', 'updating', 'deli
 export const MEMBERSHIP_ROLES = ['owner', 'operator', 'viewer'] as const
 export const REVIEW_STATUSES = ['draft', 'needs_review', 'approved'] as const
 export const UPLOAD_STATES = ['pending', 'uploaded', 'failed'] as const
+/** Task C09: what a product_images / telegram_files row holds. Videos are stored as originals only (no variants, no derive job). */
+export const MEDIA_KINDS = ['image', 'video'] as const
+export type MediaKind = (typeof MEDIA_KINDS)[number]
 export const AI_STATUSES = ['pending', 'succeeded', 'failed'] as const
 export const ACCOUNT_ENVIRONMENTS = ['mock', 'sandbox', 'production'] as const
 export const ACCOUNT_HEALTH = ['unknown', 'healthy', 'degraded', 'failing', 'reauth_required'] as const
@@ -52,6 +55,7 @@ export const VALUE_LISTS = {
   MEMBERSHIP_ROLES,
   REVIEW_STATUSES,
   UPLOAD_STATES,
+  MEDIA_KINDS,
   AI_STATUSES,
   ACCOUNT_ENVIRONMENTS,
   ACCOUNT_HEALTH,

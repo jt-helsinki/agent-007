@@ -6,10 +6,11 @@ import { createAuth } from '../src/auth'
 import { Route as ServeRoute } from '../src/routes/api.images.$id.$variant'
 import { Route as UploadRoute } from '../src/routes/api.products.$productId.images'
 import { readBodyLimited, TooLargeError } from '../src/server/read-body'
-import { MAX_UPLOADS_IN_FLIGHT, tryAcquireUpload, uploadsInFlight } from '../src/server/upload-limiter'
+import { MAX_UPLOADS_IN_FLIGHT, tryAcquireUpload, tryAcquireVideoUpload, uploadsInFlight } from '../src/server/upload-limiter'
 import { createProductCore, type Ctx } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
 import { owner, sessionCookie } from './auth-test-helpers'
+import { ebml, makeVideo } from '../../../packages/storage/test/video-fixtures'
 import { fixture, resetAll, restoreSingleWorkspace, secondWorkspace, seedOwner } from './product-test-helpers'
 
 // Lets one test make the storage factory fail with a real TypeError; everything else uses the real storage.
@@ -295,5 +296,128 @@ describe('upload limiter, error mapping and configuration failures', () => {
       process.env.BETTER_AUTH_URL = saved
       spy.mockRestore()
     }
+  })
+})
+
+
+// ---- Task C09: video through the raw routes (streamed upload, Range, download) ----
+function uploadVideo(bytes: Uint8Array | null, over: { cookie?: string | null; origin?: string | null; type?: string; length?: boolean; id?: string } = {}) {
+  const headers = new Headers({ 'content-type': over.type ?? 'video/mp4' })
+  const origin = over.origin === undefined ? ORIGIN : over.origin
+  if (origin) headers.set('origin', origin)
+  const c = over.cookie === undefined ? cookie : over.cookie
+  if (c) headers.set('cookie', c)
+  if (bytes && over.length !== false) headers.set('content-length', String(bytes.length))
+  const init: RequestInit & { duplex?: string } = { method: 'POST', headers }
+  if (bytes) {
+    // a real stream in 16 KiB chunks, like a socket (never one big buffer handed to Request)
+    let at = 0
+    init.body = new ReadableStream({ pull(c) { if (at >= bytes.length) return c.close(); c.enqueue(bytes.subarray(at, at + 16384)); at += 16384 } }, { highWaterMark: 0 })
+    init.duplex = 'half'
+  }
+  return post({ request: new Request(`${ORIGIN}/api/products/${over.id ?? productId}/images`, init), params: { productId: over.id ?? productId } })
+}
+
+describe('POST /api/products/<id>/images with a video (raw streamed body)', () => {
+  it('stores an mp4, mov and webm (201), returns kind video / state ready, and serves it back with Range, nosniff and the strict CSP', async () => {
+    for (const [kind, mime, seed] of [['mp4', 'video/mp4', 1], ['mov', 'video/quicktime', 2], ['webm', 'video/webm', 3]] as const) {
+      const bytes = makeVideo(kind, 40_000, seed)
+      const res = await uploadVideo(bytes, { type: mime })
+      expect(res.status, kind).toBe(201)
+      const { image } = await res.json()
+      expect(image).toMatchObject({ kind: 'video', mime, state: 'ready', variants: [], isPrimary: false, bytes: 40_000 })
+      const full = await view(image.id, 'original', { cookie })
+      expect(full.status).toBe(200)
+      expect(full.headers.get('content-type')).toBe(mime)
+      expect(full.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(full.headers.get('content-security-policy')).toContain("default-src 'none'")
+      expect(full.headers.get('accept-ranges')).toBe('bytes')
+      expect(Buffer.from(await full.arrayBuffer()).equals(bytes)).toBe(true)
+      const part = await view(image.id, 'original', { cookie, range: 'bytes=100-199' })
+      expect(part.status).toBe(206)
+      expect(part.headers.get('content-range')).toBe('bytes 100-199/40000')
+      expect(Buffer.from(await part.arrayBuffer()).equals(bytes.subarray(100, 200))).toBe(true)
+      const bad = await view(image.id, 'original', { cookie, range: 'bytes=99999-' })
+      expect(bad.status).toBe(416)
+      expect(bad.headers.get('content-range')).toBe('bytes */40000')
+      expect((await view(image.id, 'thumb-320', { cookie })).status).toBe(404)
+      const dl = await download(image.id, 'original', { cookie })
+      expect(dl.headers.get('content-disposition')).toMatch(new RegExp(`^attachment; filename="\\d{4}-\\d{2}-\\d{2}-\\d{6}-lamp(-\\d+)?\\.${kind}"$`))
+    }
+    expect(await imageCount()).toBe(3)
+    expect((await getDb().execute(sql`select job_type from job_records`)).rows).toEqual([]) // no derive job
+  })
+
+  it('needs a session (401) and a same-origin request (403) before reading anything; the body is never pulled', async () => {
+    expect((await uploadVideo(makeVideo('mp4'), { cookie: null })).status).toBe(401)
+    expect((await uploadVideo(makeVideo('mp4'), { origin: 'https://evil.example' })).status).toBe(403)
+    expect((await uploadVideo(makeVideo('mp4'), { origin: null })).status).toBe(403)
+    expect(await imageCount()).toBe(0)
+  })
+
+  it('refuses by the BYTES whatever the declared type says (html, png, mkv as video/mp4, and an octet-stream body of html), and an empty body', async () => {
+    for (const [name, bytes, type] of [
+      ['html', new TextEncoder().encode('<html><script>alert(1)</script></html>'), 'video/mp4'],
+      ['png', fixture('photo.png'), 'video/webm'],
+      ['mkv', ebml('matroska', 500), 'video/webm'],
+      ['octet-stream html', new TextEncoder().encode('<html></html>'), 'application/octet-stream'],
+    ] as const) {
+      const res = await uploadVideo(bytes, { type })
+      expect(res.status, name).toBe(415)
+      expect((await res.json()).error, name).toBe('video_unsupported_type')
+    }
+    const empty = await uploadVideo(null)
+    expect([empty.status, (await empty.json()).error]).toEqual([400, 'video_empty'])
+    expect(await imageCount()).toBe(0)
+    expect(existsSync(process.env.STORAGE_ROOT!) ? readdirSync(process.env.STORAGE_ROOT!).flatMap((d) => (d === 'tmp' ? readdirSync(`${process.env.STORAGE_ROOT}/tmp`) : [])) : []).toEqual([])
+  })
+
+  it('refuses a declared length over the configured cap BEFORE reading (413 video_too_large) and cuts a chunked body off at the cap', async () => {
+    const before = process.env.MEDIA_VIDEO_MAX_MB
+    process.env.MEDIA_VIDEO_MAX_MB = '1'
+    try {
+      let pulled = false
+      const lying = new Request(`${ORIGIN}/api/products/${productId}/images`, {
+        method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'video/mp4', 'content-length': String(2 * 1024 * 1024) },
+        body: new ReadableStream({ pull(c) { pulled = true; c.enqueue(makeVideo('mp4')); c.close() } }, { highWaterMark: 0 }), duplex: 'half',
+      } as RequestInit)
+      const res = await post({ request: lying, params: { productId } })
+      expect([res.status, (await res.json()).error]).toEqual([413, 'video_too_large'])
+      expect(pulled).toBe(false)
+      const chunked = await uploadVideo(makeVideo('mp4', 1024 * 1024 + 1, 5), { length: false })
+      expect([chunked.status, (await chunked.json()).error]).toEqual([413, 'video_too_large'])
+      expect((await uploadVideo(makeVideo('mp4', 1024 * 1024, 6))).status).toBe(201) // exactly at the cap
+    } finally {
+      if (before === undefined) delete process.env.MEDIA_VIDEO_MAX_MB
+      else process.env.MEDIA_VIDEO_MAX_MB = before
+    }
+    expect(await imageCount()).toBe(1)
+    expect(uploadsInFlight()).toBe(0)
+  })
+
+  it('answers 503 busy at once when the video slot is taken (before the body is read; the photo slots do not matter), and releases its slot after every outcome', async () => {
+    const held: (() => void)[] = []
+    held.push(tryAcquireVideoUpload()!)
+    try {
+      let pulled = false
+      const res = await post({
+        request: new Request(`${ORIGIN}/api/products/${productId}/images`, { method: 'POST', headers: { origin: ORIGIN, cookie, 'content-type': 'video/mp4' }, body: new ReadableStream({ pull(c) { pulled = true; c.close() } }, { highWaterMark: 0 }), duplex: 'half' } as RequestInit),
+        params: { productId },
+      })
+      expect([res.status, (await res.json()).error]).toEqual([503, 'busy'])
+      expect(pulled).toBe(false)
+    } finally { while (held.length) held.pop()!() }
+    await uploadVideo(makeVideo('mp4'))
+    await uploadVideo(new TextEncoder().encode('nope'))
+    await uploadVideo(makeVideo('mp4'), { id: '00000000-0000-4000-8000-000000000000' })
+    expect(uploadsInFlight()).toBe(0)
+  })
+
+  it('an unknown product is 404 and a bad id is 404; photos still need multipart (an image sent raw is refused)', async () => {
+    expect((await uploadVideo(makeVideo('mp4'), { id: '00000000-0000-4000-8000-000000000000' })).status).toBe(404)
+    expect((await uploadVideo(makeVideo('mp4'), { id: 'not-a-uuid' })).status).toBe(404)
+    const raw = await uploadVideo(fixture('photo.jpg'), { type: 'image/jpeg' })
+    expect([raw.status, (await raw.json()).error]).toEqual([415, 'image_unsupported_type'])
+    expect(await imageCount()).toBe(0)
   })
 })

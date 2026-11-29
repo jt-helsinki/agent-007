@@ -1,9 +1,9 @@
-// Browser side of the photo upload: POST /api/products/<id>/images with ONE file in the multipart field `file` (docs/ui-data-contract.md).
+// Browser side of the upload: POST /api/products/<id>/images with ONE file in the multipart field `file` (photos) or the file as the raw body (videos, task C09; docs/ui-data-contract.md).
 // XMLHttpRequest is used because `fetch` cannot report upload progress. The same-origin Origin header is sent by the browser itself.
 import type { ProductImageDto } from '../server/product-dto'
 import { isRetryableCode, messageForCode, NETWORK_MESSAGE } from './messages'
 
-import { ACCEPTED_TYPES, MAX_UPLOAD_BYTES } from './limits'
+import { ACCEPTED_TYPES, isVideoFile, MAX_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_BYTES } from './limits'
 
 export { ACCEPTED_TYPES, MAX_IMAGES, MAX_UPLOAD_BYTES } from './limits'
 
@@ -12,7 +12,12 @@ export type UploadOutcome =
   | { ok: false; code: string | undefined; status: number; message: string; retryable: boolean }
 
 /** Early, advisory check so an obviously wrong file never leaves the browser. The server decides by the file's bytes. */
-export function precheckFile(file: Pick<File, 'type' | 'size'>): { code: string; message: string } | null {
+export function precheckFile(file: Pick<File, 'type' | 'size'> & { name?: string }): { code: string; message: string } | null {
+  if (isVideoFile({ type: file.type, name: file.name ?? '' })) {
+    if (file.size === 0) return { code: 'video_empty', message: messageForCode('video_empty') }
+    if (file.size > MAX_VIDEO_UPLOAD_BYTES) return { code: 'video_too_large', message: messageForCode('video_too_large') }
+    return null
+  }
   if (file.size === 0) return { code: 'image_empty', message: messageForCode('image_empty') }
   if (file.size > MAX_UPLOAD_BYTES) return { code: 'image_too_large', message: messageForCode('image_too_large') }
   if (file.type && !(ACCEPTED_TYPES as readonly string[]).includes(file.type)) return { code: 'image_unsupported_type', message: messageForCode('image_unsupported_type') }
@@ -21,7 +26,8 @@ export function precheckFile(file: Pick<File, 'type' | 'size'>): { code: string;
 
 type XhrLike = {
   open(method: string, url: string): void
-  send(body: FormData): void
+  setRequestHeader?(name: string, value: string): void
+  send(body: FormData | File): void
   abort(): void
   status: number
   responseText: string
@@ -63,6 +69,13 @@ export function uploadImage(
     xhr.onerror = () => fail(0, undefined, NETWORK_MESSAGE)
     xhr.onabort = () => fail(0, 'aborted', 'Upload cancelled.')
     options.signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    if (isVideoFile(file)) {
+      // Task C09: a video is sent as the RAW body (the server streams it to storage; multipart would have to be buffered to be parsed).
+      // The declared type only selects the path; the server decides the real type from the file's bytes.
+      xhr.setRequestHeader?.('Content-Type', file.type || 'application/octet-stream')
+      xhr.send(file)
+      return
+    }
     const form = new FormData()
     form.append('file', file)
     xhr.send(form)

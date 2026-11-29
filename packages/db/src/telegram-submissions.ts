@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import {
   NotificationError, albumKey, decideCompletion, finalisationKey, isCurrency, latePartPolicy, MoneyError, nextQuietUntil, normaliseCaptureTimings, parseAddArgument, parseCaption, parseCommand,
-  parseMoney, submissionKindOf, transitionSubmission, windowFor, type CaptureTimings, type CommandName, type Money, type ParsedAmount, type SubmissionKind, type SubmissionState,
+  parseMoney, submissionKindOf, transitionSubmission, windowFor, type CaptureTimings, type CommandName, type MediaKind, type Money, type ParsedAmount, type SubmissionKind, type SubmissionState,
 } from '@marketplace/domain'
 import type { DbOrTx, Tx } from './client.ts'
 import { enqueueNotification, NotificationStoreError, notifyHeldBack } from './notifications.ts'
@@ -105,14 +105,14 @@ export type TelegramHooks = {
   onSubmissionEvent: (tx: DbOrTx, event: TelegramSubmissionEvent) => Promise<void>
 }
 
-/** Number of photos of a submission (all its file rows; only a cancelled or held-back file is not counted by the callers' states). */
-async function countSubmissionFiles(tx: DbOrTx, workspaceId: string, submissionId: string): Promise<number> {
+/** Photos and videos of a submission (all its file rows; only a cancelled or held-back file is not counted by the callers' states). */
+async function countSubmissionFiles(tx: DbOrTx, workspaceId: string, submissionId: string): Promise<{ photos: number; videos: number }> {
   const [row] = await tx
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ photos: sql<number>`count(*) filter (where ${telegramFiles.mediaKind} = 'image')::int`, videos: sql<number>`count(*) filter (where ${telegramFiles.mediaKind} = 'video')::int` })
     .from(telegramFiles)
     .innerJoin(telegramMessages, and(eq(telegramMessages.id, telegramFiles.messageId), eq(telegramMessages.workspaceId, telegramFiles.workspaceId)))
     .where(and(eq(telegramMessages.submissionId, submissionId), eq(telegramFiles.workspaceId, workspaceId)))
-  return row?.n ?? 0
+  return { photos: row?.photos ?? 0, videos: row?.videos ?? 0 }
 }
 
 /** The real behaviour: downloads queued by C03 (`enqueueFileDownloads`), notifications by C06 (`enqueueNotification`, deduplicated). */
@@ -123,8 +123,10 @@ export const DEFAULT_TELEGRAM_HOOKS: TelegramHooks = {
   onSubmissionEvent: async (tx, event) => {
     switch (event.event) {
       case 'created': {
-        const photoCount = Math.min(1000, await countSubmissionFiles(tx, event.workspaceId, event.submissionId))
-        await enqueueNotification(tx as Tx, { workspaceId: event.workspaceId, kind: 'product_received', params: { productId: event.productId, photoCount }, correlationId: event.submissionId })
+        const counts = await countSubmissionFiles(tx, event.workspaceId, event.submissionId)
+        // `photoCount` = photos, `videoCount` = videos (task C09); the zero is omitted so an older row and a photo-only one look the same.
+        const params = { productId: event.productId, photoCount: Math.min(1000, counts.photos), ...(counts.videos > 0 ? { videoCount: Math.min(1000, counts.videos) } : {}) }
+        await enqueueNotification(tx as Tx, { workspaceId: event.workspaceId, kind: 'product_received', params, correlationId: event.submissionId })
         return
       }
       case 'needs_title':
@@ -181,8 +183,8 @@ export type IncomingMessage = {
   /** Plain text of a text message (commands, a title reply). Not stored for commands. */
   text?: string | null
   caption?: string | null
-  /** One entry per photo of this message (the caller picks the size to download; Telegram sends several sizes per photo). */
-  files?: readonly { fileId: string; fileUniqueId?: string | null }[]
+  /** One entry per photo or video of this message (the caller picks the size to download; Telegram sends several sizes per photo). */
+  files?: readonly { fileId: string; fileUniqueId?: string | null; /** Task C09: default `image`. */ mediaKind?: MediaKind }[]
   /** The bot's username, to ignore `/done@otherbot`. */
   botUsername?: string
   /** Defaults to now; tests pass it. */
@@ -346,7 +348,7 @@ export async function recordIncomingMessage(db: DbOrTx, input: IncomingMessage):
       const rows = await tx
         .insert(telegramFiles)
         .values(files.map((f) => ({
-          workspaceId: input.workspaceId, messageId: message!.id, fileId: f.fileId, fileUniqueId: f.fileUniqueId ?? null,
+          workspaceId: input.workspaceId, messageId: message!.id, fileId: f.fileId, fileUniqueId: f.fileUniqueId ?? null, mediaKind: f.mediaKind === 'video' ? 'video' : 'image',
           ...(policy === 'needs_confirmation' ? { downloadState: 'failed', lastError: heldBackCode({ status: product?.status ?? '', archived: product?.archived ?? false }) } : {}),
         })))
         .onConflictDoNothing()

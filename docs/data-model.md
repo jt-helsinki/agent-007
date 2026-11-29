@@ -20,7 +20,7 @@ Enums vs CHECK: the closed state machines of architecture section 6 (`product_st
 |---|---|---|
 | workspaces, memberships | single workspace (`workspaces_single`), default currency, time zone; membership links `user.id` with a role | workspaces and memberships; `catalog.test.ts` |
 | products | sku, titles, attributes, cost/default price + currency, `on_hand`, `reserved`, `status`, `review_status`, `archived_at`, version | products and stock |
-| product_images | immutable storage key, sha256, mime, bytes, position, primary flag, upload state | product images |
+| product_images | immutable storage key, sha256, mime, bytes, `media_kind` (`image` or `video`, immutable, task C09), position, primary flag (never a video), upload state | product images |
 | ai_generations | scoped input key, provider/model, prompt/schema version, suggestions, usage, `cost_micros` + currency, status | ai generations |
 | marketplace_accounts | provider, external account, environment, `credential_ref` (encrypted reference only), capabilities, health | marketplace accounts |
 | listings, listing_revisions, listing_external_refs | desired/observed/operation state, qty, price, external URL, published_at, drift; immutable approved payloads; historical external IDs | listings; listing revisions and external references; review additions |
@@ -28,7 +28,7 @@ Enums vs CHECK: the closed state machines of architecture section 6 (`product_st
 | inventory_movements | signed deltas, reason, idempotency key, source line/event: immutable ledger | inventory ledger |
 | financial_entries | typed signed exact amounts, completeness, source reference: append-only (corrections are new `adjustment` entries; a COGS entry type is left to RPT01) | financial entries; review additions |
 | category_mappings, shipping_profiles | account-specific taxonomy and shipping rules | taxonomy and shipping |
-| telegram_submissions, telegram_messages, telegram_files | media group, finalisation key, quiet_until; update/message uniqueness; one row per file with download state and the product image it became | telegram; review additions |
+| telegram_submissions, telegram_messages, telegram_files | media group, finalisation key, quiet_until; update/message uniqueness; one row per file with download state, `media_kind` (task C09) and the product image it became | telegram; review additions |
 | incoming_events, sync_cursors | event dedup key, status; cursor and overlap window | events and cursors |
 | operation_intents, job_records, outbox | operation key, status, priority, result, completed_at; job entity/queue reference; `job_records` is the job ledger written by `enqueueJob` (see *Job ledger*); `outbox` is UNUSED (the handoff is Graphile's SQL `add_job` in the same transaction) | operations; review additions; `jobs.test.ts` |
 | report_definitions, report_runs | filters, metric version, owner; run trigger (manual/schedule), format, size, expiry, time zone | reports; review additions |
@@ -122,3 +122,7 @@ Generated SKUs are `P-<n>` from the `settings` row `product.sku_sequence` whose 
 ## Telegram grouping additions (task C02)
 
 No schema change. Setting `telegram.capture` (`settings`, JSON `{quietMs, sessionMs, titleReplyMs, lateCommandMs}`, defaults and limits in `docs/telegram-grouping.md`). `telegram_files.last_error` decision codes (`late_needs_confirmation`, `product_closed`, `submission_cancelled`, `image_deleted`) are one vocabulary, table in `docs/telegram-grouping.md` (*File error codes*); the column is otherwise C03's. Command messages are stored in `telegram_messages` with a null caption to make replays duplicates.
+
+## Media kind (task C09)
+
+Migration `0010_media_kind` (drizzle-generated, append-only) adds `product_images.media_kind` and `telegram_files.media_kind` (text, NOT NULL, default `'image'`, so every existing row is an image) with the checks `product_images_media_kind_valid` and `telegram_files_media_kind_valid` (`image` or `video`, `MEDIA_KINDS` in `@marketplace/domain`) and `product_images_video_shape`: a video row must be `upload_state 'uploaded'`, have `variants = '[]'`, `is_primary = false` and a mime in `video/mp4`, `video/quicktime`, `video/webm` (so it can never wait for derivation, carry thumbnails or hold a non-video type). Migration `0011_media_kind_guard` (hand-written, idempotent, in the twice-run list of `migrations.test.ts`) adds `media_kind` to the columns `product_images_guard` refuses to change. `ProductImageDto.kind` carries it. Tests: `packages/db/test/media-kind.test.ts`.

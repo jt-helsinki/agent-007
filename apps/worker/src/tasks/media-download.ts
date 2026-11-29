@@ -16,7 +16,9 @@ import {
   attachRefusal, attachTelegramImage, DOWNLOAD_MAX_ATTEMPTS, DOWNLOAD_QUEUE, enqueueDownload, FILE_ERROR_LATE, FILE_ERROR_PRODUCT_CLOSED, notifyHeldBack, imageIdForTelegramFile, loadTelegramFileContext,
   MediaAttachError, NonRetryableError, recordTelegramFileFailure, type Db,
 } from '@marketplace/db'
-import { DEFAULT_IMAGE_LIMITS, ImageRejectedError, inspectImage, originalKey, putIfAbsentVerified, StorageError } from '@marketplace/storage'
+import {
+  DEFAULT_IMAGE_LIMITS, ImageRejectedError, inspectImage, inspectVideo, originalKey, putIfAbsentVerified, StorageError, TELEGRAM_VIDEO_MAX_BYTES, VideoRejectedError,
+} from '@marketplace/storage'
 import { TelegramFileError } from '../telegram/file-client.ts'
 import type { WorkerServices } from '../media/services.ts'
 import { DERIVE_QUEUE } from './media-derive.ts'
@@ -24,6 +26,8 @@ import type { TaskContext, TaskHandler } from './types.ts'
 
 /** Never above the shared image limit (25 MiB); Telegram's own cap for bot downloads is 20 MB. */
 export const MEDIA_MAX_BYTES = DEFAULT_IMAGE_LIMITS.maxBytes
+/** Task C09: a VIDEO from Telegram is capped at the Bot API download limit (20 MiB); the buffer is still one allocation, one download at a time. */
+export const VIDEO_MAX_BYTES = TELEGRAM_VIDEO_MAX_BYTES
 export const DEFAULT_DOWNLOAD_DEADLINE_MS = 90_000
 export const DEFAULT_DOWNLOAD_IDLE_MS = 30_000
 /** While the real Telegram client is not wired (C01) the job waits this long between looks, without using an attempt. */
@@ -90,6 +94,7 @@ function classify(error: unknown): Failure {
       : { code: error.code, permanent: true, error: new NonRetryableError(`telegram_${error.code}`) }
   }
   if (error instanceof ImageRejectedError) return { code: error.reason, permanent: true, error: new NonRetryableError(`image_rejected_${error.reason}`) }
+  if (error instanceof VideoRejectedError) return { code: `video_${error.reason}`, permanent: true, error: new NonRetryableError(`video_rejected_${error.reason}`) }
   if (error instanceof MediaAttachError) return { code: error.code, permanent: true, error: new NonRetryableError(error.code) }
   if (error instanceof StorageError && error.code === 'checksum_mismatch') {
     return { code: 'original_differs', permanent: true, error: new NonRetryableError('stored_original_differs') }
@@ -157,24 +162,29 @@ export const mediaDownloadFile: TaskHandler<'media.download_file'> = async ({ wo
     const signal = AbortSignal.any([context.abortSignal, AbortSignal.timeout(timeouts.deadlineMs)])
     const gone = aborted(signal)
     gone.catch(() => undefined)
-    const remote = await Promise.race([services.telegramFiles.getFile(file.fileId, { signal, maxBytes: MEDIA_MAX_BYTES }), gone])
-    if (remote.size !== null && remote.size > MEDIA_MAX_BYTES) {
+    // The kind was fixed at intake from the message (photo / image document / video / video document); it only chooses the size cap and
+    // the inspector. The BYTES still decide validity: a file that is not what it was announced as fails inspection below.
+    const isVideo = file.mediaKind === 'video'
+    const maxBytes = isVideo ? VIDEO_MAX_BYTES : MEDIA_MAX_BYTES
+    const remote = await Promise.race([services.telegramFiles.getFile(file.fileId, { signal, maxBytes }), gone])
+    if (remote.size !== null && remote.size > maxBytes) {
       remote.stream.destroy()
       throw new NonRetryableError('too_large')
     }
-    const bytes = await readCapped(remote.stream, MEDIA_MAX_BYTES, remote.size, signal, timeouts.idleMs)
-    // Type by magic bytes, size, pixel limit, completeness: SVG, GIF, HTML, animated WebP and bombs are refused here, before storage.
-    const info = inspectImage(bytes, DEFAULT_IMAGE_LIMITS)
+    const bytes = await readCapped(remote.stream, maxBytes, remote.size, signal, timeouts.idleMs)
+    // Type by magic bytes and size. Images: also pixel limit and completeness (SVG, GIF, HTML, animated WebP and bombs are refused here,
+    // before storage). Videos (decision #98): container signature (mp4, mov, webm) and size only; nothing is parsed or derived.
+    const info = isVideo ? inspectVideo(bytes, { maxBytes: VIDEO_MAX_BYTES }) : inspectImage(bytes, DEFAULT_IMAGE_LIMITS)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     const imageId = imageIdForTelegramFile(file.id)
     const key = originalKey({ workspaceId, productId: loaded.productId, imageId, ext: info.ext })
     // The original is durable (fsynced, hash-verified) before the database hears about it.
     await putIfAbsentVerified(services.storage, key, bytes, sha256)
     const attached = await attachTelegramImage(db, {
-      workspaceId, fileRowId, storageKey: key, sha256, mime: info.mime, bytes: bytes.byteLength, attempt: context.attempt,
+      workspaceId, fileRowId, storageKey: key, sha256, mime: info.mime, bytes: bytes.byteLength, mediaKind: isVideo ? 'video' : 'image', attempt: context.attempt,
       correlationId: context.correlationId ?? undefined, deriveJob: { queueName: DERIVE_QUEUE },
     })
-    context.log(attached.created ? 'original stored, derivation queued' : 'already attached')
+    context.log(attached.created ? (isVideo ? 'original stored, no derivation (video)' : 'original stored, derivation queued') : 'already attached')
   } catch (error) {
     const failure = classify(error)
     const exhausted = !failure.permanent && context.attempt >= context.maxAttempts

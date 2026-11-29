@@ -8,7 +8,7 @@
 // "Acknowledged" (download_state = downloaded) therefore always means: the file is durable AND the row exists.
 import { createHash } from 'node:crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { classifyEdit, latePartPolicy } from '@marketplace/domain'
+import { classifyEdit, latePartPolicy, type MediaKind } from '@marketplace/domain'
 import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit } from './audit.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
@@ -110,6 +110,8 @@ export type AttachInput = {
   sha256: string
   mime: string
   bytes: number
+  /** Task C09: `video` is stored as `uploaded` at once and NO derivation job is enqueued. Default `image`. */
+  mediaKind?: MediaKind
   attempt: number
   correlationId?: string
   /** Jobs queued by this step: derivation of the new image. */
@@ -152,7 +154,7 @@ export async function attachTelegramImage(db: DbOrTx, input: AttachInput): Promi
       .insert(productImages)
       .values({
         id: imageId, workspaceId: input.workspaceId, productId: locked.id, storageKey: input.storageKey, sha256: input.sha256, mime: input.mime,
-        bytes: input.bytes, position, isPrimary: !existing.some((r) => r.isPrimary), uploadState: 'pending', variants: [],
+        bytes: input.bytes, mediaKind: input.mediaKind ?? 'image', position, isPrimary: input.mediaKind !== 'video' && !existing.some((r) => r.isPrimary), uploadState: input.mediaKind === 'video' ? 'uploaded' : 'pending', variants: [],
       })
       .onConflictDoNothing({ target: productImages.id })
       .returning({ id: productImages.id, isPrimary: productImages.isPrimary })
@@ -171,9 +173,10 @@ export async function attachTelegramImage(db: DbOrTx, input: AttachInput): Promi
     await recordAudit(tx, {
       workspaceId: input.workspaceId, actor: { type: 'worker' }, source: 'telegram', correlationId: input.correlationId, action: 'product.image.add',
       targetType: 'product', targetId: locked.id,
-      change: { imageId, mime: input.mime, bytes: input.bytes, sha256: input.sha256, position, primary: image.isPrimary, derivatives: 'pending', productVersion: bumped!.version, late: preview.submissionState !== 'collecting' },
+      change: { imageId, kind: input.mediaKind ?? 'image', mime: input.mime, bytes: input.bytes, sha256: input.sha256, position, primary: image.isPrimary, derivatives: input.mediaKind === 'video' ? 'none' : 'pending', productVersion: bumped!.version, late: preview.submissionState !== 'collecting' },
     })
-    await enqueueJob(tx as Tx, {
+    // A video is an original only (decision #98): nothing to derive.
+    if (input.mediaKind !== 'video') await enqueueJob(tx as Tx, {
       workspaceId: input.workspaceId, task: 'media.derive_image', payload: { workspaceId: input.workspaceId, imageId },
       jobKey: imageId, keyMode: 'unsafe_dedupe', queueName: input.deriveJob?.queueName, maxAttempts: input.deriveJob?.maxAttempts,
       entity: { type: 'product_image', id: imageId }, correlationId: input.correlationId,
@@ -317,7 +320,7 @@ export async function reconcileStrandedMedia(db: Db, options: { minAgeMs?: numbe
       order by f.created_at, f.id`)
     const images = await tx.execute<{ id: string; workspace_id: string }>(sql`
       select i.id, i.workspace_id from product_images i
-      where i.upload_state = 'pending' and i.created_at <= now() - (${minAge}::bigint * interval '1 millisecond')
+      where i.upload_state = 'pending' and i.media_kind = 'image' and i.created_at <= now() - (${minAge}::bigint * interval '1 millisecond')
         and not exists (select 1 from job_records j where j.job_type = 'media.derive_image' and j.entity_id = i.id and j.status in ('queued', 'running'))
       order by i.created_at, i.id`)
     for (const f of files.rows) await enqueueDownload(tx, { workspaceId: f.workspace_id, fileRowId: f.id, keySuffix: `s${Date.now()}` })

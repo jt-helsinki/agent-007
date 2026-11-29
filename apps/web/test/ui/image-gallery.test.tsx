@@ -96,12 +96,12 @@ describe('ImageGallery', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Photo 1 of 2/ })), { timeout: 2000 })
   })
 
-  it('after removing the last photo focus goes to Add photos', async () => {
+  it('after removing the last photo focus goes to Add photos or videos', async () => {
     const user = userEvent.setup()
     await renderInRouter(<Host initial={[image('a', 0)]} />)
     await user.click(await screen.findByRole('button', { name: 'Remove…' }))
     await user.click(await screen.findByRole('button', { name: 'Remove photo' }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add photos' })), { timeout: 2000 })
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add photos or videos' })), { timeout: 2000 })
   })
 
   it('keeps a persistent upload summary live region', async () => {

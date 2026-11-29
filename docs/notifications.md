@@ -26,13 +26,13 @@ One logical event has one key, unique per workspace and channel (`notifications_
 
 | Kind | Dedup key |
 |---|---|
-| `product_received` | `product_received:<productId>` (the photo count is not part of the key: a late photo does not send a second "received") |
+| `product_received` | `product_received:<productId>` (the media counts are not part of the key: a late photo or video does not send a second "received") |
 | `ai_ready` | `ai_ready:<productId>:<revision>` |
 | `ai_failed` | `ai_failed:<productId>:<revision>` |
 | `needs_title` | `needs_title:<submissionId>` (the title-less timer can fire repeatedly; ONE notification per submission) |
 | `late_needs_confirmation` | `late_needs_confirmation:<submissionId>` (ONE per submission for all late parts and held-back files, `late_needs_confirmation` and `product_closed` alike) |
 
-`needs_title` params are `{ submissionId }` and the message names nothing from the submission (no caption text, no title; the seller knows what they sent): "Your photos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them." `late_needs_confirmation` params are `{ productId, submissionId }`; the message shows the product title and SKU read at send time and says the photo was not added automatically because the product is already approved, listed or closed, and that it can be added from the product page in the app (no resolver in Telegram exists, so none is promised). Only ids are stored.
+`needs_title` params are `{ submissionId }` and the message names nothing from the submission (no caption text, no title; the seller knows what they sent): "Your photos or videos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them." `late_needs_confirmation` params are `{ productId, submissionId }`; the message shows the product title and SKU read at send time and says the photo or video was not added automatically because the product is already approved, listed or closed, and that it can be added from the product page in the app (no resolver in Telegram exists, so none is promised). Only ids are stored.
 
 `revision` is an opaque label from the producer (C04: the analysis or input-hash id), so a regeneration notifies again and a redelivery does not. `enqueueNotification(tx, ...)` inserts the row with `ON CONFLICT DO NOTHING`; on conflict it returns the existing row (`created: false`) and queues nothing. Otherwise it calls `enqueueJob` in the same transaction with `jobKey` = dedup key (stored as `notifications.send:<dedup key>`). A rollback leaves no row, no job and no ledger row. The product must belong to the workspace.
 
@@ -65,3 +65,7 @@ Settings key `notifications.telegram`, value `{ "enabled": true, "chatId": "<num
 - Producers: `product_received`, `needs_title` and `late_needs_confirmation` are written by the default hooks of C02 (`DEFAULT_TELEGRAM_HOOKS`, same transaction as the change; the download job also writes it, through the same `notifyHeldBack`, when a product stops being a draft before the file attaches). C04 will produce `ai_ready` / `ai_failed`. When notifications are not configured the row is still written and suppressed at send time.
 - Other R29 kinds (publish result, sale/delist, critical failure, backup failures): their tasks. Add a kind to `NOTIFICATION_KINDS`, a template per locale and a dedup rule. Critical alerting and the external heartbeat are OPS/H.
 - The notification bell (in-app channel, `read_at`) and a settings UI.
+
+## Photos and videos in the wording (task C09)
+
+`product_received` params are `{ productId, photoCount, videoCount? }` (`videoCount` is omitted when zero, so older rows and photo-only products are unchanged; both are integers 0 to 1000, counted from the submission's file rows by `media_kind` when the product is created). The text names what arrived: "3 photos", "2 videos", "2 photos and 1 video" (a zero part is left out; photo-only text is unchanged). `needs_title` and `late_needs_confirmation` do not know the kind (ids only), so they say "photos or videos" and "A photo or video". Tests: `packages/domain/test/notifications.test.ts`, `apps/worker/test/telegram-video-e2e.test.ts`.

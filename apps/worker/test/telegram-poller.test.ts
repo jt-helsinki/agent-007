@@ -488,10 +488,10 @@ describe('visibility: ring, status, notices', { skip: skipDb }, () => {
     fake.push(FakeBotApi.message(10, OWNER, { text: 'x' }, { forward_origin: { type: 'user' } }))
     await until('forwarded notice', async () => (fake.sent.length >= 1 ? true : undefined))
     clock += 61_000
-    fake.push(FakeBotApi.message(11, OWNER, { video: { file_id: 'v' } }))
+    fake.push(FakeBotApi.message(11, OWNER, { video_note: { file_id: 'v' } }))
     await until('content notice', async () => (fake.sent.length >= 2 ? true : undefined))
     assert.match(String(fake.sent[0]!.text), /Forwarded/)
-    assert.match(String(fake.sent[1]!.text), /Videos/)
+    assert.match(String(fake.sent[1]!.text), /Round videos/)
     assert.deepEqual((await skippedRing()).map((e) => e.code), ['forwarded', 'unsupported_content'])
   })
 

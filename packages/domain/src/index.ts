@@ -1,6 +1,7 @@
 // @marketplace/domain: pure business rules. No I/O, no database, no framework, no clock, no randomness, no dependencies.
 // packages/db imports this package (never the reverse).
 export * from './values.ts'
+export * from './media.ts'
 export * from './money.ts'
 export * from './canonical.ts'
 export * from './product-state.ts'

@@ -16,6 +16,8 @@ export interface PutResult {
 export interface GetOptions {
   /** Re-hash the stored file before returning a stream; throws `checksum_mismatch` on a difference. */
   verifySha256?: string
+  /** Task C09: stream only bytes `start`..`end` (both inclusive, 0 <= start <= end < size). The route validates the range against the row's size first. */
+  range?: { start: number; end: number }
 }
 
 export interface ListEntry {

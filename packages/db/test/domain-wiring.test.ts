@@ -17,6 +17,7 @@ const CHECKS: Record<string, keyof typeof VALUE_LISTS> = {
   memberships_role_valid: 'MEMBERSHIP_ROLES',
   products_review_status_valid: 'REVIEW_STATUSES',
   product_images_upload_state_valid: 'UPLOAD_STATES',
+  product_images_media_kind_valid: 'MEDIA_KINDS',
   ai_generations_status_valid: 'AI_STATUSES',
   incoming_events_status_valid: 'EVENT_STATUSES',
   customer_orders_payment_state_valid: 'PAYMENT_STATES',

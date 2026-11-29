@@ -45,12 +45,14 @@ export type ProductImageDto = {
   productId: string
   position: number
   isPrimary: boolean
+  /** Task C09: `video` rows are an original only (no variants, no thumbnail); `image` rows have derivatives. */
+  kind: 'image' | 'video'
   mime: string
   bytes: number
   sha256: string
   /**
    * READINESS RULE (single definition, docs/ui-data-contract.md): `ready` only when the row is `uploaded` AND has at least one valid
-   * variant; `processing` while the original is stored and derivatives are not made yet (`pending`, or `uploaded` without variants);
+   * variant (a VIDEO is `ready` as soon as its original is stored: `uploaded`, no variants by design); `processing` while the original is stored and derivatives are not made yet (`pending`, or `uploaded` without variants);
    * `derivatives_failed`: the original is stored but thumbnails could not be made; show `urls.original`.
    */
   state: 'processing' | 'ready' | 'derivatives_failed'
@@ -101,8 +103,11 @@ export const imageUrl = (imageId: string, variant: string) => `/api/images/${ima
 export function toImageDto(row: ProductImageRow): ProductImageDto {
   const variants = parseImageVariants(row.variants)
   return {
-    id: row.id, productId: row.productId, position: row.position, isPrimary: row.isPrimary, mime: row.mime, bytes: row.bytes, sha256: row.sha256,
-    state: row.uploadState === 'failed' ? 'derivatives_failed' : row.uploadState === 'uploaded' && variants.length > 0 ? 'ready' : 'processing',
+    id: row.id, productId: row.productId, position: row.position, isPrimary: row.isPrimary, kind: row.mediaKind === 'video' ? 'video' : 'image',
+    mime: row.mime, bytes: row.bytes, sha256: row.sha256,
+    state: row.mediaKind === 'video'
+      ? (row.uploadState === 'uploaded' ? 'ready' : 'processing')
+      : row.uploadState === 'failed' ? 'derivatives_failed' : row.uploadState === 'uploaded' && variants.length > 0 ? 'ready' : 'processing',
     variants: variants.map(({ variant, width, height, bytes, mime }) => ({ variant, width, height, bytes, mime })),
     urls: { original: imageUrl(row.id, 'original'), ...Object.fromEntries(variants.map((v) => [v.variant, imageUrl(row.id, v.variant)])) },
     createdAt: iso(row.createdAt),

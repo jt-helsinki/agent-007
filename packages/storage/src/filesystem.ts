@@ -142,7 +142,9 @@ export class FilesystemStorage implements Storage {
         if (hash.digest('hex') !== options.verifySha256.toLowerCase()) throw new StorageError('checksum_mismatch')
       }
       // Streams from the already opened descriptor: the path is never resolved again.
-      return { stream: handle.createReadStream({ start: 0 }), bytes: info.size }
+      const { start, end } = options.range ?? { start: 0, end: undefined }
+      if (options.range && !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end! >= start && end! < info.size)) throw new StorageError('io_error', 'range outside the file')
+      return { stream: handle.createReadStream({ start, ...(end !== undefined ? { end } : {}) }), bytes: info.size }
     } catch (e) {
       await handle.close().catch(() => {})
       if (e instanceof StorageError) throw e

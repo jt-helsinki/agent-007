@@ -99,6 +99,8 @@ services:
       # X-Forwarded-For value, which Better Auth accepts without it.
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       STORAGE_ROOT: /data/storage
+      # Task C09: largest video the web upload accepts, in MiB (streamed to disk, not held in memory). Telegram's own cap is fixed at 20 MB.
+      MEDIA_VIDEO_MAX_MB: ${MEDIA_VIDEO_MAX_MB:-200}
     volumes:
       - app_storage:/data/storage
     networks: [internal]

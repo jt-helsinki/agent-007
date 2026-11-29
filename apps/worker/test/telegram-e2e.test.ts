@@ -158,7 +158,7 @@ describe('Telegram intake to notification, through the real worker', { skip: ski
     const [file] = (await h.owner.query(`select f.download_state, f.last_error, f.product_image_id from telegram_files f join telegram_messages m on m.id = f.message_id where m.message_id = 23`)).rows
     assert.deepEqual({ ...file }, { download_state: 'failed', last_error: 'late_needs_confirmation', product_image_id: null })
     assert.equal((await imageRows(h.owner, product.id)).length, 2)
-    assert.match(sender.sent[1]!.text, /^A photo arrived for <b>Lamp<\/b>.*not added automatically.*product page in the app/)
+    assert.match(sender.sent[1]!.text, /^A photo or video arrived for <b>Lamp<\/b>.*not added automatically.*product page in the app/)
     assert.equal((await notifications('late_needs_confirmation')).length, 1)
     assert.equal((await notifications('product_received')).length, 1)
     assert.equal((await jobsOf(h.owner, 'media.download_file')).length, 2) // the held-back file never had a job
@@ -177,7 +177,7 @@ describe('Telegram intake to notification, through the real worker', { skip: ski
     const files = (await h.owner.query(`select download_state, last_error, product_image_id from telegram_files`)).rows
     assert.deepEqual(files.map((f) => ({ ...f })), [{ download_state: 'failed', last_error: 'late_needs_confirmation', product_image_id: null }])
     assert.equal((await imageRows(h.owner, productId)).length, 0)
-    assert.match(sender.sent[0]!.text, /^A photo arrived for <b>Chair<\/b>/)
+    assert.match(sender.sent[0]!.text, /^A photo or video arrived for <b>Chair<\/b>/)
     await noSecrets()
   })
 

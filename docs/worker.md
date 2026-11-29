@@ -27,7 +27,7 @@ Graphile Worker on PostgreSQL (decision #5, A05), one process of its own (A01). 
 |---|---|---|---|
 | `system.ping` | `{ note? }` | 3 | Liveness probe. |
 | `media.download_file` (C03) | `{ workspaceId, fileRowId }` | 8 (`low` priority, queue `media:download`) | Telegram file -> private original + `pending` image row. `docs/storage.md`, *Media pipeline*. |
-| `media.derive_image` (C03) | `{ workspaceId, imageId }` | 5 | Thumbnail and web variant in a worker thread; named queue `media:derive` (one at a time). |
+| `media.derive_image` (C03) | `{ workspaceId, imageId }` | 5 | Thumbnail and web variant in a worker thread; named queue `media:derive` (one at a time). Never enqueued for a video (task C09: originals only). |
 | `storage.sweep_tmp` (C03) | `{}` | 3 | Removes stale `tmp/*.part` (older than 1 h) and reschedules itself. |
 | `storage.report_orphans` (C03) | `{ olderThanMs >= 1 h }` | 2 | Report only (counts and bytes in the log); never deletes; not scheduled. |
 

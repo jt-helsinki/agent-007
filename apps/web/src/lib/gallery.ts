@@ -28,8 +28,9 @@ export function movedOrder(images: readonly ProductImageDto[], imageId: string, 
 /** Positions for the batch update of the images collection: id -> index in the new order. */
 export const positionsFor = (order: readonly string[]): Map<string, number> => new Map(order.map((id, index) => [id, index]))
 
-/** "Photo 2 of 5" style position text for assistive technology and for the visible badge. */
+/** "Photo 2 of 5" / "Video 2 of 5" style position text for assistive technology and for the visible badge (the position counts photos and videos together). */
 export const positionLabel = (images: readonly ProductImageDto[], imageId: string): string => {
   const ordered = sortImages(images)
-  return `Photo ${ordered.findIndex((i) => i.id === imageId) + 1} of ${ordered.length}`
+  const index = ordered.findIndex((i) => i.id === imageId)
+  return `${ordered[index]?.kind === 'video' ? 'Video' : 'Photo'} ${index + 1} of ${ordered.length}`
 }
