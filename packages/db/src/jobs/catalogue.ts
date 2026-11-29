@@ -81,6 +81,15 @@ export const TASKS = {
   // --- Telegram submission grouping (task C02) ---
   /** The persisted completion timer of a Telegram submission: creates the product exactly once. Ids only (never a caption or chat id). */
   'telegram.finalise_submission': task({ schema: z.object({ workspaceId: z.uuid(), submissionId: z.uuid() }).strict(), maxAttempts: 5, priority: 'normal' }),
+  // --- Media pipeline (task C03): ids only, the bytes never travel through the queue. Worker handlers: apps/worker/src/tasks/media-*.ts, storage-*.ts.
+  /** Downloads one Telegram file (a `telegram_files` row), validates it, stores the private original and links a `pending` product image. */
+  'media.download_file': task({ schema: z.object({ workspaceId: z.uuid(), fileRowId: z.uuid() }).strict(), maxAttempts: 8, priority: 'low' }),
+  /** Derives the thumbnail and web variants of one stored original (off the event loop, one at a time) and marks the image `uploaded` or `failed`. */
+  'media.derive_image': task({ schema: z.object({ workspaceId: z.uuid(), imageId: z.uuid() }).strict(), maxAttempts: 5, priority: 'normal' }),
+  /** Removes stale temp files of the storage root (every 6 hours, self-rescheduling application schedule; docs/worker.md). */
+  'storage.sweep_tmp': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  /** REPORT-ONLY listing of stored objects no database row refers to; `olderThanMs` (at least one hour) is required. Never deletes. */
+  'storage.report_orphans': task({ schema: z.object({ olderThanMs: z.number().int().min(3_600_000).max(31_536_000_000) }).strict(), maxAttempts: 2, priority: 'low' }),
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

@@ -97,4 +97,12 @@ describe('ImageGallery', () => {
     const region = await screen.findByTestId('upload-summary')
     expect(region.getAttribute('role')).toBe('status')
   })
+
+  it('a processing photo shows a plain Processing state, no image element and no broken thumbnail', async () => {
+    const processing = image('p1', 0, { state: 'processing', urls: { original: '/api/images/p1/original' } })
+    await renderInRouter(<Host initial={[processing, image('b', 1)]} />)
+    expect((await screen.findAllByRole('status')).some((node) => node.textContent?.includes('Processing'))).toBe(true)
+    expect(document.querySelector('img[src="/api/images/p1/original"]')).toBeNull()
+    expect(document.querySelector('img[src*="/p1/"]')).toBeNull()
+  })
 })

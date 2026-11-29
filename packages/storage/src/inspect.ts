@@ -6,6 +6,11 @@ export interface ImageLimits {
   maxHeight: number
   /** width * height; the decompression-bomb guard. Checked from the header, before any decoder runs. */
   maxPixels: number
+  /**
+   * Optional lower pixel limit for formats whose decoder needs much more memory per pixel: progressive JPEG (SOF2), interlaced PNG
+   * (Adam7) and lossless WebP (VP8L). Checked from the header with the same rule as `maxPixels`, before any decoder runs.
+   */
+  maxPixelsHeavy?: number
 }
 
 /**
@@ -17,6 +22,10 @@ export const DEFAULT_IMAGE_LIMITS: ImageLimits = {
   maxWidth: 12000,
   maxHeight: 12000,
   maxPixels: 24_000_000,
+  // Task C03 (docs/storage.md, Memory): progressive JPEG, interlaced PNG and lossless WebP peaked at 485 to 509 MB (24 MP noisy input,
+  // arm64 macOS, whole thread-deriver process) against about 380 MB for baseline JPEG; with Graphile, pg and two download buffers that
+  // leaves little margin in 768m, so these formats are limited to 16 MP (about 405 MB by the linear fit). Phones write baseline JPEG.
+  maxPixelsHeavy: 16_000_000,
 }
 
 export type ImageRejection = 'empty' | 'too_large' | 'unsupported_type' | 'truncated' | 'corrupt' | 'dimensions_too_large' | 'extension_mismatch'
@@ -55,7 +64,7 @@ const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b
 export function inspectImage(bytes: Uint8Array, limits: ImageLimits = DEFAULT_IMAGE_LIMITS, declaredExt?: string): ImageInfo {
   if (bytes.length === 0) throw new ImageRejectedError('empty')
   if (bytes.length > limits.maxBytes) throw new ImageRejectedError('too_large')
-  let parsed: { mime: ImageMime; width: number; height: number }
+  let parsed: { mime: ImageMime; width: number; height: number; heavy: boolean }
   if (startsWith(bytes, PNG_SIG)) parsed = { mime: 'image/png', ...parsePng(bytes) }
   else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) parsed = { mime: 'image/jpeg', ...parseJpeg(bytes) }
   else if (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') parsed = { mime: 'image/webp', ...parseWebp(bytes) }
@@ -63,6 +72,7 @@ export function inspectImage(bytes: Uint8Array, limits: ImageLimits = DEFAULT_IM
   const { width, height } = parsed
   if (width < 1 || height < 1) throw new ImageRejectedError('corrupt')
   if (width > limits.maxWidth || height > limits.maxHeight || width * height > limits.maxPixels) throw new ImageRejectedError('dimensions_too_large')
+  if (parsed.heavy && limits.maxPixelsHeavy !== undefined && width * height > limits.maxPixelsHeavy) throw new ImageRejectedError('dimensions_too_large')
   const ext = EXT_FOR[parsed.mime]
   if (declaredExt !== undefined && !ALIASES[ext].includes(declaredExt.toLowerCase().replace(/^\./, ''))) throw new ImageRejectedError('extension_mismatch')
   return { mime: parsed.mime, width, height, ext }
@@ -73,7 +83,7 @@ function parsePng(b: Uint8Array) {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
   const tail = b.subarray(b.length - 12)
   if (!(tail[0] === 0 && tail[1] === 0 && tail[2] === 0 && tail[3] === 0 && ascii(tail, 4, 4) === 'IEND')) throw new ImageRejectedError('truncated')
-  return { width: v.getUint32(16), height: v.getUint32(20) }
+  return { width: v.getUint32(16), height: v.getUint32(20), heavy: b[28] === 1 }
 }
 
 function parseJpeg(b: Uint8Array) {
@@ -92,7 +102,7 @@ function parseJpeg(b: Uint8Array) {
     const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc
     if (isSof) {
       if (i + 9 > b.length) throw new ImageRejectedError('truncated')
-      return { height: (b[i + 5]! << 8) | b[i + 6]!, width: (b[i + 7]! << 8) | b[i + 8]! }
+      return { height: (b[i + 5]! << 8) | b[i + 6]!, width: (b[i + 7]! << 8) | b[i + 8]!, heavy: marker !== 0xc0 && marker !== 0xc1 }
     }
     i += 2 + len
   }
@@ -106,15 +116,23 @@ function parseWebp(b: Uint8Array) {
   const kind = ascii(b, 12, 4)
   // VP8X flag 0x02 = animation. Animated WebP is refused: one frame would silently stand for the whole file.
   if (kind === 'VP8X' && (b[20]! & 0x02) !== 0) throw new ImageRejectedError('unsupported_type')
-  if (kind === 'VP8X') return { width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)), height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)) }
+  if (kind === 'VP8X') {
+    // Lossless data is a VP8L chunk after the VP8X header (and optional ICCP/ALPH chunks): find it to apply the heavy-format limit.
+    let heavy = false
+    for (let at = 30; at + 8 <= b.length; ) {
+      if (ascii(b, at, 4) === 'VP8L') { heavy = true; break }
+      at += 8 + v.getUint32(at + 4, true) + (v.getUint32(at + 4, true) & 1)
+    }
+    return { width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)), height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)), heavy }
+  }
   if (kind === 'VP8L') {
     if (b[20] !== 0x2f) throw new ImageRejectedError('corrupt')
     const bits = v.getUint32(21, true)
-    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1, heavy: true }
   }
   if (kind === 'VP8 ') {
     if (!(b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a)) throw new ImageRejectedError('corrupt')
-    return { width: v.getUint16(26, true) & 0x3fff, height: v.getUint16(28, true) & 0x3fff }
+    return { width: v.getUint16(26, true) & 0x3fff, height: v.getUint16(28, true) & 0x3fff, heavy: false }
   }
   throw new ImageRejectedError('corrupt')
 }

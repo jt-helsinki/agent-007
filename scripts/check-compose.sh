@@ -162,6 +162,15 @@ for s in ("web", "worker", "migrate"):
         chk("no-new-privileges:true" in (v.get("security_opt") or []), f"{name}: {s} no-new-privileges missing")
         chk(v.get("read_only") is True, f"{name}: {s} not read_only")
         chk(v.get("mem_limit") and v.get("pids_limit"), f"{name}: {s} limits missing")
+def to_bytes(value):
+    text = str(value).strip().lower()
+    for suffix, factor in (("g", 1 << 30), ("m", 1 << 20), ("k", 1 << 10), ("b", 1)):
+        if text.endswith(suffix):
+            return int(float(text[:-1]) * factor)
+    return int(text)
+for name, cfg in (("base", base), ("prod", prod)):
+    # Task C03: the worker derives 12 to 24 MP images in a thread; below 768 MiB a 24 MP photo can be OOM-killed (docs/storage.md, Memory).
+    chk(to_bytes(cfg["services"]["worker"]["mem_limit"]) >= 768 * (1 << 20), f"{name}: worker mem_limit is below 768m (media derivation)")
 pg = base["services"]["postgres"]
 chk("no-new-privileges:true" in (pg.get("security_opt") or []) and pg.get("mem_limit"), "postgres: no-new-privileges or memory limit missing")
 px = base["services"]["proxy"]

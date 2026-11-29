@@ -1,3 +1,6 @@
+import { mediaDeriveImage } from './media-derive.ts'
+import { mediaDownloadFile } from './media-download.ts'
+import { storageReportOrphans, storageSweepTmp } from './storage-sweep.ts'
 import { failNTimes } from './fail-n-times.ts'
 import { ping } from './ping.ts'
 import { sleep } from './sleep.ts'
@@ -15,4 +18,9 @@ export const handlers: TaskHandlers = {
   'system.fail_n_times': failNTimes,
   'system.sleep': sleep,
   'telegram.finalise_submission': telegramFinaliseSubmission,
+  // Media pipeline (task C03)
+  'media.download_file': mediaDownloadFile,
+  'media.derive_image': mediaDeriveImage,
+  'storage.sweep_tmp': storageSweepTmp,
+  'storage.report_orphans': storageReportOrphans,
 }

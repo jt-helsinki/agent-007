@@ -11,13 +11,17 @@ import { defineConfig } from 'vite'
 // deployed tree can resolve them.
 export default defineConfig({
   build: {
-    ssr: 'src/index.ts',
+    // Two entries: the process and the derivation thread it spawns (src/media/derive-pool.ts starts dist/derive-thread.js).
+    ssr: true,
     outDir: 'dist',
     emptyOutDir: true,
     target: 'node26',
     minify: false, // readable stack traces in the container logs
     sourcemap: false,
-    rollupOptions: { output: { format: 'es', entryFileNames: 'index.js' } },
+    rollupOptions: {
+      input: { index: 'src/index.ts', 'derive-thread': 'src/media/derive-thread.ts' },
+      output: { format: 'es', entryFileNames: '[name].js' },
+    },
   },
   ssr: {
     noExternal: [/^@marketplace\//],

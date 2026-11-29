@@ -1,0 +1,15 @@
+import type { Storage } from '@marketplace/storage'
+import type { TelegramFileClient } from '../telegram/file-client.ts'
+import type { DeriveFn } from './derive-pool.ts'
+
+/** What the media and storage handlers need besides the database; built once by the process (worker.ts) and given to every handler. */
+export type WorkerServices = {
+  /** Null when STORAGE_ROOT is not set: the media tasks then fail the attempt (retryable) instead of the process refusing to start. */
+  storage: Storage | null
+  /** Rooted for the sweep task only (the filesystem adapter has `sweepTmp`; the `Storage` interface does not). */
+  sweepTmp: ((maxAgeMs: number) => Promise<number>) | null
+  telegramFiles: TelegramFileClient
+  derive: DeriveFn
+  /** Download time bounds (defaults: 90 s overall, 30 s without a byte); tests shorten them. */
+  downloadTimeouts?: { deadlineMs: number; idleMs: number }
+}

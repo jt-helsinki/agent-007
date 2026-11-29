@@ -48,8 +48,12 @@ export type ProductImageDto = {
   mime: string
   bytes: number
   sha256: string
-  /** `ready`: derivatives exist. `derivatives_failed`: the original is stored but thumbnails could not be made; show `urls.original`. */
-  state: 'ready' | 'derivatives_failed'
+  /**
+   * READINESS RULE (single definition, docs/ui-data-contract.md): `ready` only when the row is `uploaded` AND has at least one valid
+   * variant; `processing` while the original is stored and derivatives are not made yet (`pending`, or `uploaded` without variants);
+   * `derivatives_failed`: the original is stored but thumbnails could not be made; show `urls.original`.
+   */
+  state: 'processing' | 'ready' | 'derivatives_failed'
   variants: ImageVariantDto[]
   /** Same-origin, cookie-authenticated GET urls. A missing variant (failed derivation) is not listed. */
   urls: { original: string } & Record<string, string>
@@ -98,7 +102,7 @@ export function toImageDto(row: ProductImageRow): ProductImageDto {
   const variants = parseImageVariants(row.variants)
   return {
     id: row.id, productId: row.productId, position: row.position, isPrimary: row.isPrimary, mime: row.mime, bytes: row.bytes, sha256: row.sha256,
-    state: row.uploadState === 'failed' ? 'derivatives_failed' : 'ready',
+    state: row.uploadState === 'failed' ? 'derivatives_failed' : row.uploadState === 'uploaded' && variants.length > 0 ? 'ready' : 'processing',
     variants: variants.map(({ variant, width, height, bytes, mime }) => ({ variant, width, height, bytes, mime })),
     urls: { original: imageUrl(row.id, 'original'), ...Object.fromEntries(variants.map((v) => [v.variant, imageUrl(row.id, v.variant)])) },
     createdAt: iso(row.createdAt),
