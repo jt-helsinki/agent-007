@@ -105,8 +105,12 @@ Screens: `_authed` layout (requireAuth via `getSession`, workspace via `getWorks
 - Conflicts: `version_conflict` opens `ConflictPanel` with the latest values; "keep my changes" rebases the draft, nothing is saved silently.
 - Photos: upload is XHR (progress) to `POST /api/products/<id>/images`, one file at a time, per-file results (`src/hooks/use-upload-queue.ts`). Reorder uses "Move earlier/later" (no drag). Remove needs confirmation.
 - Theme: `src/lib/theme.ts` (localStorage in try/catch, pre-paint script in `__root.tsx`). Look and tokens: `DESIGN.md`. Untitled UI copies and local changes: `THIRD_PARTY_NOTICES.md`.
-- Tests: `apps/web/test/ui/*` (pure logic, SSR render of states; no DOM library). Browser checks were done by hand with a throwaway database (`marketplace_i05_shots`), not in CI.
-- Not built: listing approvals, stock adjustments, archive, saved views, bulk actions, export, image alt text, derivation retry, a global search results panel, and the axe-core automated accessibility check.
+- Tests: `apps/web/test/ui/*` (pure logic and jsdom + Testing Library + axe-core DOM tests, light and dark; `color-contrast` and `region` are OFF in jsdom, contrast is measured in a real browser). Browser checks were done by hand with a throwaway database (`marketplace_i05_shots`), not in CI.
+- Not built: listing approvals, stock adjustments, archive, saved views, bulk actions, export, image alt text, derivation retry, a global search results panel.
+
+## AI suggestion review (task C05)
+
+Review UI and server functions over `ai_generations` rows; no AI call, no generation (C04). Contract and rules: `docs/ui-data-contract.md` *AI suggestion review*. Pure comparison/selection and the regeneration rule are in `packages/domain/src/suggestions.ts`; repository (`Db|Tx`, audit events) in `packages/db/src/ai-suggestions.ts`; cores `apps/web/src/server/suggestions.core.ts`; panel `components/app/suggestion-panel.tsx` (tab "AI suggestions" on the product page). Per-field apply is version-checked and atomic; fields edited since the suggestion (from the audit log) need explicit confirmation; keywords/attributes are additive. Dismiss/applied/requested states are derived from audit events; AI switch is the setting `ai.enabled`. Test fixtures: `apps/web/test/ai-test-helpers.ts` (never production code). Review pass: only the newest succeeded generation is reviewable (dismiss never resurrects an older one); staleness fails closed when the version chain is unexplained; the payload is read per field (one bad field = unknown, not a failed suggestion); announcing is one persistent `role=status` region, focus goes to the panel heading. Not built: C04 generation (a regeneration request is only recorded and can be withdrawn), a settings screen for `ai.enabled`, channel suggestions.
 
 ## Docker stack (task F03)
 

@@ -5,20 +5,23 @@ import { z } from 'zod'
 import { HistoryPanel } from '@/components/app/history-panel'
 import { ImageGallery, type GalleryActions } from '@/components/app/image-gallery'
 import { ProductEditor } from '@/components/app/product-editor'
+import { SuggestionPanel } from '@/components/app/suggestion-panel'
 import { EmptyState, ErrorState, Skeleton } from '@/components/app/states'
 import { Button } from '@/components/base/buttons/button'
 import { ProductDetailView } from '@/components/screens/product-detail-view'
-import { useProductAudit, useProductDetail, useProductImages } from '@/hooks/use-products'
+import { useProductAudit, useProductDetail, useProductImages, useProductSuggestion } from '@/hooks/use-products'
 import { useUnsavedGuard } from '@/hooks/use-unsaved-guard'
 import { useUploadQueue } from '@/hooks/use-upload-queue'
 import { movedOrder, positionsFor, type Direction } from '@/lib/gallery'
 import { recallProductsSearch } from '@/lib/list-memory'
 import { publicMessage } from '@/lib/messages'
 import { productDetailKey } from '@/collections'
+import { isSelectable } from '@/lib/suggestions'
 import { updateProduct } from '../../../server/products'
+import { applySuggestionFields, dismissSuggestion, getProductSuggestion, requestSuggestionRegeneration, withdrawSuggestionRegeneration } from '../../../server/suggestions'
 
 const tabSchema = z.object({
-  tab: z.enum(['overview', 'history']).optional().catch(undefined),
+  tab: z.enum(['overview', 'ai', 'history']).optional().catch(undefined),
   hpage: z.coerce.number().int().min(1).max(100_000).optional().catch(undefined),
 })
 
@@ -38,6 +41,7 @@ function ProductPage() {
   const detail = useProductDetail(session, id)
   const gallery = useProductImages(session, id)
   const tab = search.tab ?? 'overview'
+  const suggestion = useProductSuggestion(session.queryClient, id, detail.product?.version, (productId) => getProductSuggestion({ data: { productId } }))
 
   // Photo uploads live HERE, above the tab panels: switching to History must not drop a running upload.
   const refreshProduct = useCallback(() => session.queryClient.invalidateQueries({ queryKey: productDetailKey(id) }), [session, id])
@@ -100,7 +104,7 @@ function ProductPage() {
       timeZone={workspace.timezone}
       back={back}
       tab={tab}
-      onTab={(next) => void navigate({ search: { tab: next === 'history' ? 'history' : undefined } })}
+      onTab={(next) => void navigate({ search: { tab: next === 'overview' ? undefined : next } })}
       banner={detail.stale ? <ErrorState title="Showing older values" message={`The latest refresh failed. ${publicMessage(detail.error)}`} actions={<Button size="sm" color="secondary" onPress={() => void detail.refetch()}>Retry</Button>} /> : null}
       guard={uploadGuard}
       photos={<Photos productId={id} title={displayTitle} gallery={gallery} uploads={uploads} />}
@@ -114,6 +118,30 @@ function ProductPage() {
             return result
           }}
           onSaved={() => void session.queryClient.invalidateQueries({ queryKey: ['products'] })}
+        />
+      }
+      aiBadge={suggestion.data?.suggestion?.fields.filter(isSelectable).length ?? 0}
+      ai={
+        <SuggestionPanel
+          status={suggestion.status}
+          data={suggestion.data}
+          error={suggestion.error ? publicMessage(suggestion.error) : undefined}
+          updating={suggestion.isPlaceholderData}
+          sku={product.sku}
+          timeZone={workspace.timezone}
+          onRetry={() => void suggestion.refetch()}
+          onOpenOverview={() => void navigate({ search: {} })}
+          apply={async (request) => {
+            const result = await applySuggestionFields({ data: { productId: id, ...request } })
+            // Same as the editor's save: seed the cache with the product the server returned so no render shows the old values.
+            session.queryClient.setQueryData(productDetailKey(id), [result.ok ? result.product : result.latest])
+            void session.queryClient.invalidateQueries({ queryKey: ['products'] })
+            return result
+          }}
+          dismiss={async (generationId) => { await dismissSuggestion({ data: { productId: id, generationId } }) }}
+          regenerate={() => requestSuggestionRegeneration({ data: { productId: id } })}
+          withdraw={async () => { await withdrawSuggestionRegeneration({ data: { productId: id } }) }}
+          onChanged={() => void session.queryClient.invalidateQueries({ queryKey: ['products', 'suggestion', id] })}
         />
       }
       history={<History productId={id} page={search.hpage ?? 1} onPage={(p) => void navigate({ search: { tab: 'history', hpage: p > 1 ? p : undefined } })} timeZone={workspace.timezone} />}

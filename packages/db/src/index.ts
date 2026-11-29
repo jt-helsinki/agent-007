@@ -23,3 +23,10 @@ export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './i
 export type { ImageVariant } from './image-variants.ts'
 export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
+export {
+  suggestionPayloadSchema, parseSuggestionPayload, getAiAvailability, getSuggestionOverview, fieldsChangedSince, applySuggestionFields, dismissSuggestion,
+  requestRegeneration, withdrawRegeneration, SuggestionError, SUGGESTION_FIELD_SCHEMAS, SUPPORTED_SCHEMA_VERSIONS, IMAGE_ACTIONS, AI_ENABLED_KEY, AI_ACTIONS, currentValuesOf,
+} from './ai-suggestions.ts'
+export type {
+  GenerationRow, AiAvailability, SuggestionOverview, ApplySuggestionInput, ApplySuggestionResult, RegenerationRequestResult, SuggestionErrorCode,
+} from './ai-suggestions.ts'

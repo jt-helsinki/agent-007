@@ -99,7 +99,7 @@ describe('crash recovery and shutdown (src entry)', { skip: skipDb }, () => {
       await worker.waitFor('started, database reachable')
       const killed = await h.owner.query(
         `select pg_terminate_backend(l.pid) as ok from pg_locks l join pg_stat_activity a on a.pid = l.pid
-         where l.locktype = 'advisory' and l.granted and a.application_name = 'worker'`,
+         where l.locktype = 'advisory' and l.granted and a.application_name = 'worker' and a.datname = current_database()`,
       )
       assert.equal(killed.rowCount, 1, 'exactly one session holds the worker lock')
       assert.equal(await worker.exited, 1)

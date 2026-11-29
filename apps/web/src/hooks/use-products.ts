@@ -1,9 +1,10 @@
 import { useLiveQuery } from '@tanstack/react-db'
-import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { productAuditKey, productDetailKey, productImagesKey, productListKey, type ProductApi, type ProductSession } from '@/collections'
 import type { ProductAuditDto, ProductDto, ProductImageDto, ProductListDto, ProductListItemDto } from '@/server/product-dto'
 import type { ListProductsInput } from '@/server/product-schemas'
+import type { SuggestionPanelDto } from '@/server/suggestion-dto'
 import { errorCode } from '@/lib/messages'
 import { sortImages } from '@/lib/gallery'
 import { useQueryState } from './use-query-state'
@@ -102,4 +103,17 @@ export function useProductCount(queryClient: QueryClient, api: ProductApi, param
     error,
     refetch,
   }
+}
+
+export const productSuggestionKey = (productId: string, version: number) => ['products', 'suggestion', productId, version] as const
+
+/**
+ * The AI suggestion panel data (task C05): a plain query (no optimistic writes). The product version is part of the key, so the field
+ * statuses are always computed for the version on screen; the previous data stays visible while the new version loads.
+ */
+export function useProductSuggestion(queryClient: QueryClient, productId: string, version: number | undefined, fetcher: (productId: string) => Promise<SuggestionPanelDto>) {
+  const { data, status, error, refetch, isPlaceholderData } = useQuery({
+    queryKey: productSuggestionKey(productId, version ?? 0), queryFn: () => fetcher(productId), enabled: version !== undefined, placeholderData: keepPreviousData,
+  }, queryClient)
+  return { status: (status === 'pending' ? 'loading' : status === 'error' ? 'error' : 'ready') as LoadState, data, error, refetch, /** The data is for an older product version while the new one loads. */ isPlaceholderData }
 }
