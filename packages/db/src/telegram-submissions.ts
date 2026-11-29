@@ -13,10 +13,13 @@
 import { createHash } from 'node:crypto'
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import {
-  albumKey, decideCompletion, finalisationKey, isCurrency, latePartPolicy, MoneyError, nextQuietUntil, normaliseCaptureTimings, parseAddArgument, parseCaption, parseCommand,
+  NotificationError, albumKey, decideCompletion, finalisationKey, isCurrency, latePartPolicy, MoneyError, nextQuietUntil, normaliseCaptureTimings, parseAddArgument, parseCaption, parseCommand,
   parseMoney, transitionSubmission, windowFor, type CaptureTimings, type CommandName, type Money, type ParsedAmount, type SubmissionKind, type SubmissionState,
 } from '@marketplace/domain'
-import type { DbOrTx } from './client.ts'
+import type { DbOrTx, Tx } from './client.ts'
+import { enqueueNotification, NotificationStoreError, notifyHeldBack } from './notifications.ts'
+import { FILE_ERROR_CANCELLED, heldBackCode } from './telegram-file-errors.ts'
+import { enqueueFileDownloads } from './telegram-media.ts'
 import { cancelJobByKey } from './jobs/cancel.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
 import { ADVISORY_LOCKS } from './locks.ts'
@@ -27,9 +30,6 @@ import { inTransaction } from './tx.ts'
 export type SubmissionRow = typeof telegramSubmissions.$inferSelect
 export const FINALISE_TASK = 'telegram.finalise_submission' as const
 export const CAPTURE_SETTING_KEY = 'telegram.capture'
-/** `telegram_files.last_error` codes set by this module (open vocabulary of the column; C03 owns the download errors). */
-export const FILE_ERROR_LATE = 'late_needs_confirmation'
-export const FILE_ERROR_CANCELLED = 'submission_cancelled'
 const MAX_FILES_PER_MESSAGE = 10
 const MAX_TEXT = 4096
 const DEFAULT_CURRENCY = 'EUR'
@@ -85,8 +85,9 @@ export class SubmissionConflictError extends Error {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- hooks
-// SEAMS for C03 and C06 (docs/telegram-grouping.md, "Contracts"). Both are no-ops until they wire them; each is called INSIDE the
-// transaction that changed the data, so what they enqueue or insert commits or rolls back with it. They are the ONLY call sites.
+// SEAMS to the media pipeline (C03) and notifications (C06), WIRED BY DEFAULT: `DEFAULT_TELEGRAM_HOOKS` is what every call uses, so
+// production cannot forget a registration step. Each is called INSIDE the transaction that changed the data, so what it enqueues or
+// inserts commits or rolls back with it. They are the ONLY call sites. `setTelegramHooks` exists for tests (spies, failure injection).
 export type FilesPendingEvent = {
   workspaceId: string
   submissionId: string
@@ -97,16 +98,69 @@ export type FilesPendingEvent = {
 export type TelegramSubmissionEvent =
   | { workspaceId: string; submissionId: string; event: 'created'; productId: string }
   | { workspaceId: string; submissionId: string; event: 'needs_title' }
-  | { workspaceId: string; submissionId: string; event: 'late_needs_confirmation'; productId: string | null }
+  /** `fileIds`: the rows of THIS late message that were held back (the notification is keyed by the first one: one per late message). */
+  | { workspaceId: string; submissionId: string; event: 'late_needs_confirmation'; productId: string | null; fileIds: readonly string[] }
 export type TelegramHooks = {
-  /** TODO(C03): call `enqueueFileDownloads(tx, workspaceId, submissionId, { onlyFileIds: fileIds })`. */
   onFilesPending: (tx: DbOrTx, event: FilesPendingEvent) => Promise<void>
-  /** TODO(C06): write the notification (created, ask for a title, ask to confirm a late image), deduplicated by submission id. */
   onSubmissionEvent: (tx: DbOrTx, event: TelegramSubmissionEvent) => Promise<void>
 }
-const NO_HOOKS: TelegramHooks = { onFilesPending: async () => undefined, onSubmissionEvent: async () => undefined }
-let hooks: TelegramHooks = NO_HOOKS
-/** Wires the seams (integration, and tests). Returns a function that restores the previous hooks. */
+
+/** Number of photos of a submission (all its file rows; only a cancelled or held-back file is not counted by the callers' states). */
+async function countSubmissionFiles(tx: DbOrTx, workspaceId: string, submissionId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(telegramFiles)
+    .innerJoin(telegramMessages, and(eq(telegramMessages.id, telegramFiles.messageId), eq(telegramMessages.workspaceId, telegramFiles.workspaceId)))
+    .where(and(eq(telegramMessages.submissionId, submissionId), eq(telegramFiles.workspaceId, workspaceId)))
+  return row?.n ?? 0
+}
+
+/** The real behaviour: downloads queued by C03 (`enqueueFileDownloads`), notifications by C06 (`enqueueNotification`, deduplicated). */
+export const DEFAULT_TELEGRAM_HOOKS: TelegramHooks = {
+  onFilesPending: async (tx, event) => {
+    await enqueueFileDownloads(tx as Tx, event.workspaceId, event.submissionId, { onlyFileIds: event.fileIds, correlationId: event.submissionId })
+  },
+  onSubmissionEvent: async (tx, event) => {
+    switch (event.event) {
+      case 'created': {
+        const photoCount = Math.min(1000, await countSubmissionFiles(tx, event.workspaceId, event.submissionId))
+        await enqueueNotification(tx as Tx, { workspaceId: event.workspaceId, kind: 'product_received', params: { productId: event.productId, photoCount }, correlationId: event.submissionId })
+        return
+      }
+      case 'needs_title':
+        await enqueueNotification(tx as Tx, { workspaceId: event.workspaceId, kind: 'needs_title', params: { submissionId: event.submissionId }, severity: 'warning', correlationId: event.submissionId })
+        return
+      case 'late_needs_confirmation': {
+        if (!event.productId || event.fileIds.length === 0) return // nothing new was held back (all duplicates), or no product to point at
+        await notifyHeldBack(tx as Tx, event.workspaceId, event.submissionId, event.productId)
+        return
+      }
+    }
+  },
+}
+let hooks: TelegramHooks = DEFAULT_TELEGRAM_HOOKS
+/**
+ * DECISION (docs/telegram-grouping.md, *Hook failure*): notifications are BEST EFFORT, files are not. The event hook runs in its own
+ * savepoint and only a DETERMINISTIC notification failure (`NotificationStoreError`, `NotificationError`: a missing subject, bad
+ * params) is swallowed, so it can never block product creation or poison an update's intake; a fixed code is logged (no ids, no text).
+ * Anything else (database outage, bug) still rolls the whole transaction back. `onFilesPending` is never wrapped: FATAL.
+ */
+async function emit(tx: DbOrTx, event: TelegramSubmissionEvent): Promise<void> {
+  try {
+    await inTransaction(tx, (inner) => hooks.onSubmissionEvent(inner, event))
+  } catch (error) {
+    if (!(error instanceof NotificationStoreError || error instanceof NotificationError)) throw error
+    console.warn(`telegram: notification for ${event.event} skipped (${error.code})`)
+  }
+}
+
+/** Test aids: the default wiring is restored by `resetTelegramHooks`; `telegramHooksAreDefault` lets a guard assert nothing leaked. */
+export function resetTelegramHooks(): void {
+  hooks = DEFAULT_TELEGRAM_HOOKS
+}
+export const telegramHooksAreDefault = (): boolean => hooks === DEFAULT_TELEGRAM_HOOKS
+
+/** Replaces seams (tests: spies, failure injection). Returns a function that restores the previous hooks. Production never calls it. */
 export function setTelegramHooks(next: Partial<TelegramHooks>): () => void {
   const previous = hooks
   hooks = { ...hooks, ...next }
@@ -289,7 +343,7 @@ export async function recordIncomingMessage(db: DbOrTx, input: IncomingMessage):
         .insert(telegramFiles)
         .values(files.map((f) => ({
           workspaceId: input.workspaceId, messageId: message!.id, fileId: f.fileId, fileUniqueId: f.fileUniqueId ?? null,
-          ...(policy === 'needs_confirmation' ? { downloadState: 'failed', lastError: FILE_ERROR_LATE } : {}),
+          ...(policy === 'needs_confirmation' ? { downloadState: 'failed', lastError: heldBackCode({ status: product?.status ?? '', archived: product?.archived ?? false }) } : {}),
         })))
         .onConflictDoNothing()
         .returning({ id: telegramFiles.id })
@@ -303,7 +357,7 @@ export async function recordIncomingMessage(db: DbOrTx, input: IncomingMessage):
       return { outcome: 'late_attached', submissionId: row.id, productId: row.productId!, filesRecorded }
     }
     if (policy === 'needs_confirmation') {
-      await hooks.onSubmissionEvent(tx, { workspaceId: input.workspaceId, submissionId: row.id, event: 'late_needs_confirmation', productId: row.productId })
+      await emit(tx, { workspaceId: input.workspaceId, submissionId: row.id, event: 'late_needs_confirmation', productId: row.productId, fileIds })
       return { outcome: 'late_needs_confirmation', submissionId: row.id, productId: row.productId, filesRecorded }
     }
 
@@ -536,7 +590,7 @@ export async function finaliseSubmission(db: DbOrTx, input: { workspaceId: strin
     if (row.state === 'discarded') return { outcome: 'discarded' }
     const now = input.now ?? new Date()
     const needsTitle = async (): Promise<FinaliseResult> => {
-      await hooks.onSubmissionEvent(tx, { workspaceId: row.workspaceId, submissionId: row.id, event: 'needs_title' })
+      await emit(tx, { workspaceId: row.workspaceId, submissionId: row.id, event: 'needs_title' })
       return { outcome: 'needs_title', submissionId: row.id }
     }
 
@@ -607,7 +661,7 @@ export async function finaliseSubmission(db: DbOrTx, input: { workspaceId: strin
       finalisationKey: finalisationKey({ submissionId: row.id, chatId: row.chatId, mediaGroupId: row.mediaGroupId }),
     })
     await hooks.onFilesPending(tx, { workspaceId: row.workspaceId, submissionId: row.id, fileIds, reason: 'created' })
-    await hooks.onSubmissionEvent(tx, { workspaceId: row.workspaceId, submissionId: row.id, event: 'created', productId: product.id })
+    await emit(tx, { workspaceId: row.workspaceId, submissionId: row.id, event: 'created', productId: product.id })
     return { outcome: 'created', submissionId: row.id, productId: product.id, fileCount }
   })
 }

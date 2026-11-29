@@ -4,7 +4,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 EX="$T/example"
-printf 'POSTGRES_PASSWORD=dev_only_password\nAPP_DB_PASSWORD=\nBETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://127.0.0.1:8088\n' > "$EX"
+printf 'POSTGRES_PASSWORD=dev_only_password\nAPP_DB_PASSWORD=\nBETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://127.0.0.1:8088\nAPP_URL=http://127.0.0.1:8088\n' > "$EX"
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails+1)); }
@@ -56,5 +56,13 @@ out="$(STACK_ENV_FILE="$T/nogit/x.env" STACK_ENV_EXAMPLE="$EX" GIT_CEILING_DIREC
 # Inside a repo, a path that is not ignored must be refused.
 out="$(STACK_ENV_FILE="$ROOT/scripts/not-ignored.env.tmp" STACK_ENV_EXAMPLE="$EX" bash "$ROOT/scripts/stack-init.sh" 2>&1)"; rc=$?
 [[ $rc -eq 1 && "$out" == *"not git-ignored"* && ! -f "$ROOT/scripts/not-ignored.env.tmp" ]] && ok "not ignored: refused" || { bad "not ignored (rc=$rc)"; rm -f "$ROOT/scripts/not-ignored.env.tmp"; }
+
+# APP_URL (worker review link) is backfilled into a stack.env created before it existed; an existing value, even empty, is never overwritten.
+F="$T/appurl-missing.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=existing-app-password-value\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\n' > "$F"; run
+grep -qx 'APP_URL=http://127.0.0.1:8088' "$F" && [[ $(grep -c '^APP_URL=' "$F") -eq 1 ]] && grep -q 'added missing APP_URL' "$T/out" && ok "APP_URL backfilled into an existing stack.env" || bad "APP_URL backfill"
+F="$T/appurl-set.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=existing-app-password-value\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\nAPP_URL=https://shop.example.test\n' > "$F"; run
+grep -qx 'APP_URL=https://shop.example.test' "$F" && [[ $(grep -c '^APP_URL=' "$F") -eq 1 ]] && ok "existing APP_URL kept" || bad "existing APP_URL changed"
+F="$T/appurl-empty.env"; printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=existing-app-password-value\nBETTER_AUTH_SECRET=s\nBETTER_AUTH_URL=u\nAPP_URL=\n' > "$F"; run
+grep -qx 'APP_URL=' "$F" && ok "an explicitly empty APP_URL is kept (no link wanted)" || bad "empty APP_URL overwritten"
 
 [[ $fails -eq 0 ]] && echo "stack-init: all passed" || { echo "stack-init: $fails failed"; exit 1; }

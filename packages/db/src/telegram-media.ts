@@ -8,11 +8,12 @@
 // "Acknowledged" (download_state = downloaded) therefore always means: the file is durable AND the row exists.
 import { createHash } from 'node:crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { classifyEdit } from '@marketplace/domain'
+import { classifyEdit, latePartPolicy } from '@marketplace/domain'
 import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit } from './audit.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
 import { MAX_IMAGES_PER_PRODUCT } from './product-images.ts'
+import { FILE_ERROR_CANCELLED, FILE_ERROR_LATE, FILE_ERROR_PRODUCT_CLOSED, heldBackCode } from './telegram-file-errors.ts'
 import { inTransaction } from './tx.ts'
 import { productImages, products, telegramFiles, telegramMessages, telegramSubmissions } from './schema/index.ts'
 
@@ -66,22 +67,29 @@ export async function loadTelegramFileContext(db: DbOrTx, workspaceId: string, f
 }
 
 /**
- * Late-arrival policy (docs/storage.md, *Media pipeline*). A Telegram image reaches the pipeline after its product exists (the
- * product is created at finalisation; the images follow). Photos attach AUTOMATICALLY only while the product is still a draft:
- * UNLISTED, not archived, review status not `approved`. Anything else changes content the seller already approved, published or
- * closed, so the file is NOT attached and its row says why (`late_image_needs_confirmation`, `product_closed`); the seller confirms
- * through the Telegram flow (C02/C06) or the web gallery. Pure.
+ * Late-arrival policy, a thin MAPPING of the single source of truth, `latePartPolicy` in `@marketplace/domain` (decided there, used by
+ * C02 at intake): `attach_pending` attaches; `ignore` (a cancelled submission) is `submission_cancelled`; `needs_confirmation` is
+ * `product_closed` when the product is archived or sold, `late_needs_confirmation` otherwise (approved, listed, ...). The file row
+ * says why and the seller confirms through the Telegram flow (C06) or the web gallery. This function adds no rule of its own.
+ *
+ * `submissionState` defaults to `product_created`. The download job also runs for a file of a submission that still reads
+ * `collecting` (an `/add` session whose product exists from the start): the product rules apply then, as for `product_created`. A
+ * `failed` submission never receives files (decision L6) and is `product_closed`. Pure.
  */
-export type AttachRefusal = 'product_closed' | 'late_image_needs_confirmation'
-/**
- * `submissionState` (optional): a `discarded` or `failed` submission (the seller cancelled it, or finalisation failed) never receives
- * files, even when its product is still a draft: refused as `product_closed` (decision L6; a cancel must stay a cancel).
- */
-export function attachRefusal(product: NonNullable<TelegramFileContext['product']>, submissionState?: string): AttachRefusal | null {
-  if (submissionState === 'discarded' || submissionState === 'failed') return 'product_closed'
-  if (product.archivedAt || product.status === 'SOLD') return 'product_closed'
-  if (product.status !== 'UNLISTED' || product.reviewStatus === 'approved') return 'late_image_needs_confirmation'
-  return null
+export type AttachRefusal = typeof FILE_ERROR_LATE | typeof FILE_ERROR_CANCELLED | typeof FILE_ERROR_PRODUCT_CLOSED
+export function attachRefusal(product: NonNullable<TelegramFileContext['product']>, submissionState: string = 'product_created'): AttachRefusal | null {
+  if (submissionState === 'failed') return FILE_ERROR_PRODUCT_CLOSED
+  const state = submissionState === 'discarded' ? 'discarded' : 'product_created'
+  const policy = latePartPolicy(state, { status: product.status, reviewStatus: product.reviewStatus, archived: product.archivedAt !== null })
+  switch (policy) {
+    case 'attach_pending':
+      return null
+    case 'ignore':
+      return FILE_ERROR_CANCELLED
+    case 'accept': // unreachable for the two states passed above; refuse rather than attach if the policy ever grows one
+    case 'needs_confirmation':
+      return heldBackCode({ status: product.status, archived: product.archivedAt !== null })
+  }
 }
 
 /** A permanent refusal of the attach step; the caller records it on the file row and fails the job without retry. */
@@ -267,7 +275,7 @@ export async function enqueueFileDownloads(tx: Tx, workspaceId: string, submissi
   return rows.map((r) => r.id)
 }
 
-/** Failure reasons a person may retry (transient classes). Everything else (`late_*`, `product_closed`, `too_many_images`, `image_deleted`, `submission_cancelled`, rejected images) is a decision or a fact, not a fault. */
+/** Failure reasons a person may retry (transient classes). Everything else (`late_needs_confirmation`, `product_closed`, `too_many_images`, `image_deleted`, `submission_cancelled`, rejected images) is a decision or a fact, not a fault. */
 const RETRYABLE_REASON = /^(retries_exhausted:|network$|timeout$|rate_limited$|server_error$|internal$|storage_)/
 
 /**

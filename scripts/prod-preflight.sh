@@ -39,6 +39,12 @@ sec = env.get("BETTER_AUTH_SECRET", "")
 if len(sec) < 32: problems.append("BETTER_AUTH_SECRET is shorter than 32 characters")
 if "replace-with" in sec: problems.append("BETTER_AUTH_SECRET is a placeholder")
 if not env.get("BETTER_AUTH_URL", "").startswith("https://"): problems.append("BETTER_AUTH_URL is not https")
+# APP_URL (worker only: the review link in Telegram notifications). Empty falls back to BETTER_AUTH_URL in compose.yaml (checked above),
+# so empty is a warning; a value that is set must be https (a link to an http origin leaks the review path in clear text).
+app_url = env.get("APP_URL", "")
+warnings = []
+if not app_url: warnings.append("APP_URL is empty: the notification review link falls back to BETTER_AUTH_URL")
+elif not app_url.startswith("https://"): problems.append("APP_URL is not https")
 # Proxy config: render the prod stack and look at what the proxy mounts.
 r = subprocess.run(["docker", "compose", "--env-file", env_file, "-f", "compose.yaml", "-f", "compose.prod.yaml", "config", "--format", "json"],
                    cwd=root, capture_output=True, text=True)
@@ -48,6 +54,7 @@ else:
     vols = json.loads(r.stdout)["services"]["proxy"].get("volumes", [])
     if any(str(v.get("source", "")).endswith("infrastructure/proxy/Caddyfile") for v in vols):
         problems.append("proxy still uses the dev Caddyfile (production ingress is open decision #69)")
+for w in warnings: print("WARN", w)
 for p in problems: print("FAIL", p)
 print("preflight:", "FAILED" if problems else "passed")
 sys.exit(1 if problems else 0)

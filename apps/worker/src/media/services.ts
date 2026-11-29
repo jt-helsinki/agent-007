@@ -11,5 +11,7 @@ export type WorkerServices = {
   telegramFiles: TelegramFileClient
   derive: DeriveFn
   /** Download time bounds (defaults: 90 s overall, 30 s without a byte); tests shorten them. */
+  /** Test seam: replaces `notifyHeldBack` (the held-back notification of a refused file). */
+  notifyHeldBack?: typeof import('@marketplace/db').notifyHeldBack
   downloadTimeouts?: { deadlineMs: number; idleMs: number }
 }

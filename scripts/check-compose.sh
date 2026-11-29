@@ -195,6 +195,7 @@ chk("pnpm --filter @marketplace/worker build" in docker, "Dockerfile: the worker
 for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     w = cfg["services"]["worker"]
     chk(not any(k.startswith("BETTER_AUTH") or k == "TRUSTED_PROXY_CIDRS" for k in w["environment"]), f"{name}: worker must not get auth variables")
+    chk("APP_URL" in w["environment"], f"{name}: the worker needs APP_URL (review link in notifications)")
     chk("WORKER_ENABLE_TEST_TASKS" not in w["environment"] and "WORKER_ENABLE_TEST_TASKS" not in worker_stage, f"{name}: the worker must not enable the test-aid tasks")
     chk(not (w.get("deploy") or {}).get("replicas") or w["deploy"]["replicas"] == 1, f"{name}: worker must run exactly one replica")
     chk(not w.get("scale") or w["scale"] == 1, f"{name}: worker must run exactly one replica (scale)")

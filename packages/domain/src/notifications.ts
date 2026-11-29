@@ -10,7 +10,7 @@
 
 import { PRODUCT_STATUSES } from './values.ts'
 
-export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed'] as const
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation'] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 export const NOTIFICATION_LOCALES = ['en'] as const
@@ -25,12 +25,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REVISION = /^[A-Za-z0-9._-]{1,64}$/
 
 export type NotificationParams = {
-  productId: string
+  /** Every kind except `needs_title` (the submission has no product yet). */
+  productId?: string
   /** product_received: number of photos. */
   photoCount?: number
   /** ai_ready / ai_failed: which analysis (so a regeneration notifies again, a redelivery does not). */
   revision?: string
+  /** needs_title and late_needs_confirmation: the Telegram submission (id only: the caption text is never stored in the notification). */
+  submissionId?: string
 }
+
+/** Kinds whose subject is a product that must exist (and be read at send time for the title and SKU). */
+export const PRODUCT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation']
 
 export class NotificationError extends Error {
   readonly code: 'invalid_params' | 'invalid_base_url'
@@ -49,12 +55,23 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
   if (!(NOTIFICATION_KINDS as readonly string[]).includes(kind)) bad('unknown kind')
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return bad('params must be an object')
   const raw = input as Record<string, unknown>
-  if (typeof raw.productId !== 'string' || !UUID.test(raw.productId)) bad('productId must be a uuid')
-  const params: NotificationParams = { productId: (raw.productId as string).toLowerCase() }
+  const uuid = (key: string): string => {
+    const value = raw[key]
+    if (typeof value !== 'string' || !UUID.test(value)) bad(`${key} must be a uuid`)
+    return (value as string).toLowerCase()
+  }
+  const params: NotificationParams = {}
+  if (kind === 'needs_title') {
+    params.submissionId = uuid('submissionId')
+    return params
+  }
+  params.productId = uuid('productId')
   if (kind === 'product_received') {
     const count = raw.photoCount
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > 1000) bad('photoCount must be an integer from 0 to 1000')
     params.photoCount = count as number
+  } else if (kind === 'late_needs_confirmation') {
+    params.submissionId = uuid('submissionId')
   } else {
     const revision = raw.revision
     if (typeof revision !== 'string' || !REVISION.test(revision)) bad('revision must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
@@ -66,11 +83,21 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
 /**
  * The deterministic deduplication key of one LOGICAL event: kind + subject id (+ revision for AI events). The same event always gives
  * the same key; a different product or analysis revision gives a different one. product_received is once per product; its photo count
- * is deliberately NOT part of the key (a late photo must not send a second "received").
+ * is deliberately NOT part of the key (a late photo must not send a second "received"). needs_title is once per submission,
+ * late_needs_confirmation once per submission.
  */
 export function notificationDedupKey(kind: NotificationKind, params: NotificationParams): string {
   const parsed = parseNotificationParams(kind, params)
-  return kind === 'product_received' ? `${kind}:${parsed.productId}` : `${kind}:${parsed.productId}:${parsed.revision}`
+  switch (kind) {
+    case 'product_received':
+      return `${kind}:${parsed.productId}`
+    case 'needs_title':
+      return `${kind}:${parsed.submissionId}` // may fire many times for one submission: ONE notification
+    case 'late_needs_confirmation':
+      return `${kind}:${parsed.submissionId}` // ONE per submission, however many late parts or held-back files
+    default:
+      return `${kind}:${parsed.productId}:${parsed.revision}`
+  }
 }
 
 /**
@@ -143,6 +170,10 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<Notificat
     ai_ready: ({ title, sku, link }) => `AI suggestions are ready for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}).${reviewLine(link)}`,
     ai_failed: ({ title, sku, link }) =>
       `AI analysis failed for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}). Please review it manually.${reviewLine(link)}`,
+    // No caption text is ever echoed: the seller knows what they sent.
+    needs_title: () => 'Your photos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.',
+    late_needs_confirmation: ({ title, sku, link }) =>
+      `A photo arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.${reviewLine(link)}`,
   },
 }
 
@@ -153,7 +184,7 @@ export function renderNotification(kind: NotificationKind, params: NotificationP
   // An invalid public base URL must not stop the notification: render without the link.
   let link: string | null = null
   try {
-    link = buildReviewLink(context.baseUrl, parsed.productId)
+    link = parsed.productId ? buildReviewLink(context.baseUrl, parsed.productId) : null
   } catch (error) {
     if (!(error instanceof NotificationError) || error.code !== 'invalid_base_url') throw error
   }

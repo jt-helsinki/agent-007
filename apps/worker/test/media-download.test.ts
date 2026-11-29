@@ -319,8 +319,8 @@ describe('isolation, late arrival and rollback', { skip: skipDb }, () => {
 
   test('late image: a LISTED, approved, SOLD or archived product is NOT changed; the file row says why; nothing is downloaded', async () => {
     const cases: Array<[Parameters<typeof seedProduct>[2], string]> = [
-      [{ status: 'LISTED' }, 'late_image_needs_confirmation'],
-      [{ reviewStatus: 'approved' }, 'late_image_needs_confirmation'],
+      [{ status: 'LISTED' }, 'late_needs_confirmation'],
+      [{ reviewStatus: 'approved' }, 'late_needs_confirmation'],
       [{ status: 'SOLD' }, 'product_closed'],
       [{ archived: true }, 'product_closed'],
     ]
@@ -344,7 +344,7 @@ describe('isolation, late arrival and rollback', { skip: skipDb }, () => {
     await rejects(run(fileRowId), 'permanent')
     const file = await fileRow(h.owner, fileRowId)
     assert.equal(file!.download_state, 'failed')
-    assert.equal(file!.last_error, 'late_image_needs_confirmation')
+    assert.equal(file!.last_error, 'late_needs_confirmation')
     assert.equal(file!.product_image_id, null)
     assert.equal((await imageRows(h.owner, s.productId)).length, 0)
     assert.equal((await originals()).length, 1, 'kept (never deleted automatically); reported by the orphan report if it stays unreferenced')
@@ -388,5 +388,49 @@ describe('isolation, late arrival and rollback', { skip: skipDb }, () => {
     const [image] = await imageRows(h.owner, s.productId)
     assert.equal(image!.id, file!.product_image_id)
     assert.ok(await env.storage.exists(image!.storage_key))
+  })
+})
+
+describe('held-back notification is never lost (one transaction with the failed state; repaired on redelivery)', { skip: skipDb }, () => {
+  const heldNotifications = async () => (await h.owner.query(`select dedup_key, params from notifications where kind = 'late_needs_confirmation'`)).rows as Array<{ dedup_key: string; params: Record<string, string> }>
+
+  test('an enqueue that throws leaves the file pending and the job retryable; the redelivery writes the failure and EXACTLY ONE notification', async () => {
+    const { s, fileRowId } = await setup(fixture('photo.png'), { reviewStatus: 'approved' })
+    const failing = { ...env.services, notifyHeldBack: async () => { throw new Error('enqueue down') } }
+    const error = await mediaDownloadFile({ workspaceId, fileRowId }, makeContext(h.appDb, failing)).then(() => assert.fail('expected a rejection'), (e: unknown) => e)
+    assert.ok(!(error instanceof NonRetryableError), 'retryable, so the queue redelivers')
+    assert.equal((await fileRow(h.owner, fileRowId))!.download_state, 'pending', 'the failure write rolled back with the notification')
+    assert.deepEqual(await heldNotifications(), [])
+    await rejects(run(fileRowId), 'permanent')
+    assert.equal((await fileRow(h.owner, fileRowId))!.last_error, 'late_needs_confirmation')
+    assert.deepEqual((await heldNotifications()).map((n) => n.dedup_key), [`late_needs_confirmation:${s.submissionId}`])
+    await run(fileRowId) // a further redelivery of the failed file
+    assert.equal((await heldNotifications()).length, 1)
+  })
+
+  test('a file already failed as held back, whose notification was never written, gets it on redelivery (idempotent)', async () => {
+    for (const code of ['late_needs_confirmation', 'product_closed']) {
+      await h.reset()
+      workspaceId = await newWorkspace(h.owner)
+      const { s, fileRowId } = await setup(fixture('photo.png'))
+      await h.owner.query(`update telegram_files set download_state = 'failed', last_error = $2 where id = $1`, [fileRowId, code])
+      await run(fileRowId)
+      await run(fileRowId)
+      assert.deepEqual((await heldNotifications()).map((n) => n.dedup_key), [`late_needs_confirmation:${s.submissionId}`], code)
+    }
+  })
+
+  test('product_closed (archived) notifies too; a cancelled submission does not', async () => {
+    const closed = await setup(fixture('photo.png'), { archived: true })
+    await rejects(run(closed.fileRowId), 'permanent')
+    assert.equal((await fileRow(h.owner, closed.fileRowId))!.last_error, 'product_closed')
+    assert.equal((await heldNotifications()).length, 1)
+    await h.reset()
+    workspaceId = await newWorkspace(h.owner)
+    const cancelled = await setup()
+    await h.owner.query(`update telegram_submissions set state = 'discarded' where id = $1`, [cancelled.s.submissionId])
+    await rejects(run(cancelled.fileRowId), 'permanent')
+    assert.equal((await fileRow(h.owner, cancelled.fileRowId))!.last_error, 'submission_cancelled')
+    assert.deepEqual(await heldNotifications(), [])
   })
 })
