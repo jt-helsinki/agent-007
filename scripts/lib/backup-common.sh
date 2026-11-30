@@ -73,6 +73,21 @@ owner_psql() {
   "$fn" exec -T postgres sh -c 'exec psql -X -At -F "|" -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$0"' "$sql"
 }
 
+# record_backup_status RUN_ID STATUS STAGE [CHECK QUIESCED]: upserts settings['backup.status'] (task OPS02) so the Settings screen and the
+# attention banner can show the last run: the web service cannot read the host state file or the Restic repository. Best effort (a failed
+# write only warns; the run's result is already in backups.jsonl). The record holds a run id, ok/failed, a time, the stage name and two
+# flags: no path, no snapshot id, no secret. Every value is checked against a strict pattern before it is placed in SQL.
+record_backup_status() {
+  local run="$1" st="$2" stage="$3" check="${4:-}" quiesced="${5:-}"
+  [[ "$run" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$ && "$st" =~ ^(ok|failed)$ && "$stage" =~ ^[a-z_]{1,32}$ ]] || { echo "warning: backup status not recorded (unexpected value)" >&2; return 0; }
+  local extra=""
+  [[ "$check" =~ ^(structure|deep)$ ]] && extra="$extra, 'check', '$check'"
+  [[ "$quiesced" =~ ^(true|false)$ ]] && extra="$extra, 'quiesced', $quiesced"
+  local sql="insert into settings (workspace_id, key, value) select id, 'backup.status', jsonb_build_object('runId', '$run', 'status', '$st', 'finishedAt', to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'stage', '$stage'$extra) from workspaces limit 1 on conflict (workspace_id, key) do update set value = excluded.value, version = settings.version + 1"
+  owner_psql bk_compose "$sql" >/dev/null 2>&1 || echo "warning: could not record the backup status in the database (the Settings screen will show it as not reported)" >&2
+  return 0
+}
+
 # take_lock FILE: an exclusive, non-blocking flock(2) on FILE held for the life of the calling shell (fd 9). Python's fcntl.flock is
 # used because macOS has no flock(1); the lock belongs to the open file description shared with this shell, so it outlives the
 # python process and the kernel releases it when the shell exits (no stale lock after a crash).

@@ -94,6 +94,10 @@ See AGENTS.md (*Video input*) and `docs/storage.md` (*Video*). Originals only (n
 
 See `AGENTS.md` (*Mutation testing*) and `docs/mutation-testing.md`. Stryker 10.1.1 pinned at the root; no TypeScript checker (TypeScript 7 has no JS API); sandboxes sit at `<repo>/.stryker-tmp-<ws>/` so relative `../../../docs` reads in tests still resolve. Database workspaces run one runner unless `MUTATE_CONCURRENCY=n` (one test database per runner, named `<MARKETPLACE_TEST_DB>w<n>`: drop them afterwards with `scripts/drop-test-db.sh`). Never lower `thresholds.break` to pass; ignore only proven equivalents, with a named mutator and a reason.
 
+## Settings and operations (task OPS02)
+
+See AGENTS.md (*Settings and operations*) and `docs/ui-data-contract.md`. `/settings` is read-mostly; the only write is the Telegram notification setting (`saveNotificationSettings`: never log or return the chat id unmasked). Keep `telegram.*` and the allowlist ids out of any listing; show counts. `scripts/backup.sh` writes `settings['backup.status']` for the screen (`docs/backup.md`).
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

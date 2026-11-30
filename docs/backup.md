@@ -33,7 +33,7 @@ One run (`bash scripts/backup.sh`) does, in this order:
 Row counts are read right after the dump. A run without `--quiesce` while the app writes can drift; the restore comparison then
 fails and says so. One run at a time: `backup.sh` takes an exclusive `flock` on `$BACKUP_STATE_DIR/.lock` (default
 `temp/backup-state/.lock`) and refuses a second run. Every run, ok or failed (with the stage it failed at), appends one JSON line
-to `temp/backup-state/backups.jsonl` (git-ignored, local). With `--quiesce`, web and worker are started again whatever happens.
+to `temp/backup-state/backups.jsonl` (git-ignored, local) and, best effort, upserts the database setting `backup.status` (see *Status in the app*). With `--quiesce`, web and worker are started again whatever happens.
 
 ## Setup
 
@@ -103,6 +103,10 @@ network path requires the password); and the **storage reconcile**: every `produ
 size and sha256 in a container with no network, read-only root, `cap_drop: ALL` and uid 1000. Keys outside the storage key grammar
 (`..`, a leading `/`, control characters, `|`, `tmp/`) are reported INVALID and never read. Files without a row are reported as
 orphans and never deleted.
+
+### Status in the app (task OPS02)
+
+The web service cannot see the host state file or the Restic repository (no new volume mounts, and it must never touch the repository), so `scripts/backup.sh` writes ONE small record into the database through the same owner `psql` it already uses (`record_backup_status` in `scripts/lib/backup-common.sh`): `settings['backup.status']` = `{ runId, status: ok|failed, finishedAt (database clock), stage, check: structure|deep, quiesced }`. No path, snapshot id, hash, password or secret; every value is matched against a strict pattern before it goes into SQL. The write is best effort: if it fails the script only warns and the run's result stays in `backups.jsonl`; the Settings screen then shows "Not reported". The latest run wins, so a failed run replaces the last ok record (the Settings screen shows "Last run failed" and the stage; the last good time is in `backups.jsonl`). The record is written AFTER the dump, so a restored database carries the previous run's record. The Settings screen and the banner mark a run older than 48 hours or a failed one (`docs/ui-data-contract.md`, *Settings and operations*). Checked offline in `scripts/test-backup.sh`; the SQL was also run against a real PostgreSQL.
 
 ### Rolling back the live stack
 

@@ -1,19 +1,22 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Home02, LogOut01, Menu02, Monitor01, Moon01, Package, SearchLg, Sun, XClose } from '@untitledui/icons'
+import { Home02, LogOut01, Menu02, Monitor01, Moon01, Package, SearchLg, Settings01, Sun, XClose } from '@untitledui/icons'
 import { useEffect, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react'
 import { Button as AriaButton, Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from 'react-aria-components'
 import { Avatar } from '@/components/base/avatar/avatar'
 import { Dropdown } from '@/components/base/dropdown/dropdown'
 import { Input } from '@/components/base/input/input'
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme'
+import type { AttentionReasonDto } from '@/server/operations-dto'
 import { cx } from '@/utils/cx'
+import { AttentionBanner } from './attention-banner'
 import { useTheme } from './use-theme'
 
-// Navigation of docs/product-design.md §2 limited to the screens that exist (task I05): Overview and Products. The other destinations
-// (listings, accounts, sales, reports, automation, backups, settings) are not linked until their tasks build them: no dead links.
-const NAV: { to: '/' | '/products'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
+// Navigation of docs/product-design.md §2 limited to the screens that exist (task I05): Overview, Products and Settings (OPS02). The other destinations
+// (listings, accounts, sales, reports, automation) are not linked until their tasks build them: no dead links.
+const NAV: { to: '/' | '/products' | '/settings'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
   { to: '/', label: 'Overview', icon: Home02, exact: true },
   { to: '/products', label: 'Products', icon: Package },
+  { to: '/settings', label: 'Settings', icon: Settings01 },
 ]
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
@@ -90,7 +93,7 @@ function SearchBar() {
   )
 }
 
-export function AppShell({ workspaceName, email, onSignOut, signOutError, children }: { workspaceName: string; email: string; onSignOut: () => void; signOutError?: string; children: ReactNode }) {
+export function AppShell({ workspaceName, email, onSignOut, signOutError, attention = [], children }: { workspaceName: string; email: string; onSignOut: () => void; signOutError?: string; attention?: AttentionReasonDto[]; children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   // The Products screen has its own search landmark: one named search per page.
@@ -133,6 +136,8 @@ export function AppShell({ workspaceName, email, onSignOut, signOutError, childr
             <UserMenu email={email} onSignOut={onSignOut} />
           </div>
         </header>
+
+        <AttentionBanner reasons={attention} />
 
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-hidden sm:px-6 lg:py-8">
           {signOutError && (

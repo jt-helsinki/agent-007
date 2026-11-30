@@ -52,3 +52,7 @@ export {
   enqueueDownload, enqueueFileDownloads, retryTelegramFile, reconcileStrandedMedia, DOWNLOAD_QUEUE, DOWNLOAD_MAX_ATTEMPTS,
 } from './telegram-media.ts'
 export type { TelegramFileContext, AttachInput, AttachRefusal, TelegramPhotoCounts } from './telegram-media.ts'
+export {
+  readHealthSnapshot, readOperationsSnapshot, saveNotificationSettings, backupStatusSchema, BACKUP_STATUS_KEY, RECOVERY_MODE_KEY, CHAT_ID_PATTERN,
+} from './operations-status.ts'
+export type { OperationsSnapshot, OperationsSettingRow, BackupStatusRecord, SaveNotificationSettingsInput, SaveNotificationSettingsResult } from './operations-status.ts'

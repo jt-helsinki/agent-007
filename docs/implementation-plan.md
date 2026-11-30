@@ -147,7 +147,7 @@ Exit: adapter capabilities mapped to actual official API and test evidence; both
 | RPT03 Exports | CSV, XLSX, PDF summary with metadata, formula injection protection, private files, expiry, background generation. |
 | RPT04 Saved/scheduled reports | SHOULD: saved filters, recurrence/timezone, job history, notification and authorised download. |
 | OPS01 Automation centre | Job history, errors, safe retry, sync lag, alerts, correlation IDs, status dashboard. |
-| OPS02 Settings and backup UI | AI usage, account settings, storage/backup status, heartbeat, recovery mode banner. |
+| OPS02 Settings and backup UI | AI usage, account settings, storage/backup status, heartbeat, recovery mode banner. Built: `/settings` (worker heartbeat, Telegram status, backup status from `settings['backup.status']` written by `scripts/backup.sh`, notification chat id editor, AI usage, storage, account) and an app-wide attention banner (worker stale, Telegram 401/409, backup failed or over 48 h, `recovery.mode` reserved for H03). Left out: password change, AI provider setup, real recovery mode (H03). |
 
 Exit: J5 passes using known financial fixtures including refunds, mixed currencies, missing cost/fees; exported amounts match server queries; no AI calls. (R24–R34, N14)
 
