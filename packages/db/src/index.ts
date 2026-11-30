@@ -25,8 +25,15 @@ export { inTransaction } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
 export {
   suggestionPayloadSchema, parseSuggestionPayload, getAiAvailability, getSuggestionOverview, fieldsChangedSince, applySuggestionFields, dismissSuggestion,
-  requestRegeneration, withdrawRegeneration, SuggestionError, SUGGESTION_FIELD_SCHEMAS, SUPPORTED_SCHEMA_VERSIONS, IMAGE_ACTIONS, AI_ENABLED_KEY, AI_ACTIONS, currentValuesOf,
+  requestRegeneration, withdrawRegeneration, SuggestionError, SUGGESTION_FIELD_SCHEMAS, SUPPORTED_SCHEMA_VERSIONS, IMAGE_ACTIONS, AI_ENABLED_KEY, AI_ACTIONS, currentValuesOf, strictSuggestionPayloadSchema,
 } from './ai-suggestions.ts'
+export { AI_REQUEST_OUTCOMES } from './ai-actions.ts'
+export type { AiRequestOutcome } from './ai-actions.ts'
+export {
+  AI_CLAIM_LEASE_MS, readGenerationInput, findOpenRegenerationRequest, openRequestOf, consumeRegenerationRequest, findActiveGeneration, startGeneration, claimGeneration,
+  succeedGeneration, failGeneration, releaseGeneration, supersedeStaleGenerations, monthlySpendMicros, recentFailures, advanceBaseline,
+} from './ai-generation.ts'
+export type { GenerationInput, GenerationImage, GenerationKey, ActiveGeneration, GenerationResult } from './ai-generation.ts'
 export type {
   GenerationRow, AiAvailability, SuggestionOverview, ApplySuggestionInput, ApplySuggestionResult, RegenerationRequestResult, SuggestionErrorCode,
 } from './ai-suggestions.ts'

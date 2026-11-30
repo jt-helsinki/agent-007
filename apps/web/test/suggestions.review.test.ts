@@ -45,7 +45,7 @@ describe('supersession: only the newest succeeded suggestion can be reviewed or 
     const r = await panel(p.id)
     expect(r.suggestion).toBeNull()
     expect(r.dismissedAt).not.toBeNull()
-    expect(r.regenerate).toMatchObject({ allowed: true, reason: 'dismissed' })
+    expect(r.regenerate).toMatchObject({ allowed: false, reason: 'dismissed' })
     expect(await message(apply({ productId: p.id, generationId: g1.id, expectedVersion: 1, fields: ['title'] }))).toBe('suggestion_unavailable')
   })
 

@@ -3,6 +3,7 @@
 // assumes the default 2 and the serial media queues (one download buffer, one derivation); see docs/storage.md, Memory. No auth or marketplace variables.
 // Telegram (task C01, WORKER ONLY: the web service never receives these): TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_IDS, TELEGRAM_MODE
 // (polling only), TELEGRAM_API_BASE (tests point it at a local fake). Errors name the variable, never echo a value (the token above all).
+// AI (task C04, WORKER ONLY, no key): AI_PROVIDER (a registry key; only `fixture` exists; anything else = AI off), AI_MONTHLY_BUDGET_MICROS, AI_BUDGET_CURRENCY.
 export type TelegramSettings = {
   /** The bot token. Secret: never log it, never put it in an error, a URL that is printed, a payload or a client bundle. */
   token: string
@@ -13,6 +14,16 @@ export type TelegramSettings = {
   mode: 'polling'
   /** `https://api.telegram.org` unless TELEGRAM_API_BASE says otherwise (https only; http for loopback, for tests). No trailing slash. */
   apiBase: string
+}
+
+/** AI (task C04, WORKER ONLY; no key exists in this task). */
+export type AiSettings = {
+  /** AI_PROVIDER as written (trimmed); resolved against the registry by the worker. Undefined = unset. An unknown value is not an error: AI is off. */
+  provider: string | undefined
+  /** AI_MONTHLY_BUDGET_MICROS: millionths of the budget currency per calendar month (UTC). 0 or unset refuses every generation. */
+  monthlyBudgetMicros: bigint
+  /** AI_BUDGET_CURRENCY: three capital letters. Default EUR. */
+  budgetCurrency: string
 }
 
 export type WorkerSettings = {
@@ -28,6 +39,7 @@ export type WorkerSettings = {
   storageRoot: string | undefined
   /** Undefined when TELEGRAM_BOT_TOKEN is not set: no poller, unconfigured sender and file client (the behaviour before C01). */
   telegram: TelegramSettings | undefined
+  ai: AiSettings
 }
 
 export class ConfigError extends Error {}
@@ -89,6 +101,22 @@ function readApiBase(env: NodeJS.ProcessEnv): string {
   return url.origin
 }
 
+const MAX_BUDGET_MICROS = 1_000_000_000_000n // 1 000 000 units of the currency: far above any sane monthly budget, far below bigint overflow in the database
+
+/** Reads AI_PROVIDER, AI_MONTHLY_BUDGET_MICROS and AI_BUDGET_CURRENCY. Messages name the variable, never echo a value. */
+export function readAiSettings(env: NodeJS.ProcessEnv): AiSettings {
+  const provider = (env.AI_PROVIDER ?? '').trim()
+  const rawBudget = (env.AI_MONTHLY_BUDGET_MICROS ?? '').trim()
+  let monthlyBudgetMicros = 0n
+  if (rawBudget !== '') {
+    if (!/^\d{1,13}$/.test(rawBudget) || BigInt(rawBudget) > MAX_BUDGET_MICROS) throw new ConfigError('AI_MONTHLY_BUDGET_MICROS must be a whole number of millionths from 0 to 1000000000000')
+    monthlyBudgetMicros = BigInt(rawBudget)
+  }
+  const budgetCurrency = (env.AI_BUDGET_CURRENCY ?? '').trim() || 'EUR'
+  if (!/^[A-Z]{3}$/.test(budgetCurrency)) throw new ConfigError('AI_BUDGET_CURRENCY must be three capital letters (for example EUR)')
+  return { provider: provider === '' ? undefined : provider, monthlyBudgetMicros, budgetCurrency }
+}
+
 export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettings {
   const databaseUrl = env.DATABASE_URL
   if (!databaseUrl) throw new ConfigError('DATABASE_URL is not set')
@@ -106,5 +134,6 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettin
     lockWaitMs: intIn(env, 'WORKER_LOCK_WAIT_MS', 45_000, 0, 300_000),
     storageRoot: env.STORAGE_ROOT || undefined,
     telegram: readTelegramSettings(env),
+    ai: readAiSettings(env),
   }
 }

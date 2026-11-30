@@ -34,7 +34,7 @@ describe('SuggestionPanel states', () => {
     pending: () => setup({}, emptyPanel({ attempt: { status: 'pending', reason: 'failed', errorCode: null, provider: 'p', model: 'm', createdAt: '2026-11-29T09:00:00.000Z' }, regenerate: { allowed: false, reason: 'generation_in_progress', lastCost: null } })),
     failed: () => setup({}, emptyPanel({ attempt: { status: 'failed', reason: 'failed', errorCode: 'provider_timeout', provider: 'p', model: 'm', createdAt: '2026-11-29T09:00:00.000Z' }, regenerate: { allowed: true, reason: 'previous_failed', lastCost: null } })),
     'failed (unreadable result)': () => setup({}, emptyPanel({ attempt: { status: 'failed', reason: 'unreadable', errorCode: null, provider: 'p', model: 'm', createdAt: '2026-11-29T09:00:00.000Z' }, regenerate: { allowed: true, reason: 'previous_failed', lastCost: null } })),
-    dismissed: () => setup({}, emptyPanel({ dismissedAt: '2026-11-29T09:00:00.000Z', regenerate: { allowed: true, reason: 'dismissed', lastCost: null } })),
+    dismissed: () => setup({}, emptyPanel({ dismissedAt: '2026-11-29T09:00:00.000Z', regenerate: { allowed: false, reason: 'dismissed', lastCost: null } })),
     'regeneration requested': () => setup({}, emptyPanel({ requestedAt: '2026-11-29T09:00:00.000Z', regenerate: { allowed: false, reason: 'already_requested', lastCost: null } })),
     ready: () => setup(),
     'ready with a newer failed attempt, AI off': () => setup({}, readyPanel({ ai: { enabled: false, reason: 'disabled' }, attempt: { status: 'failed', reason: 'failed', errorCode: null, provider: 'p', model: 'm', createdAt: '2026-11-29T09:00:00.000Z' }, regenerate: { allowed: false, reason: 'ai_disabled', lastCost: null } })),
@@ -330,7 +330,7 @@ describe('SuggestionPanel review', () => {
     await waitFor(() => expect(s.regenerate).toHaveBeenCalledTimes(1))
     const status = screen.getByTestId('suggestion-status')
     await waitFor(() => expect(status.textContent).toContain('Request recorded'))
-    expect(status.textContent).toContain('Nothing will run until AI generation is switched on')
+    expect(status.textContent).toContain('The result appears here when it is ready')
     expect(status.textContent).not.toMatch(/picks it up|AI service/)
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'AI suggestions' })))
   })

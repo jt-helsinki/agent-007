@@ -85,6 +85,13 @@
       "when": 1795978910001,
       "tag": "0011_media_kind_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796070652567,
+      "tag": "0012_ai_generation",
+      "breakpoints": true
     }
   ]
 }

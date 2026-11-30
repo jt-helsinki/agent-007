@@ -94,6 +94,10 @@ export const TASKS = {
   /** Sends one stored notification (ids only: the text is rendered at send time). Idempotent through the row's sent state. */
   'notifications.send': task({ schema: z.object({ workspaceId: z.uuid(), notificationId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),
   // --- end C06 ---
+  // --- AI provider (task C04) ---
+  /** Serves one open regeneration request of a product: cache hit, or one provider call (fixture only for now), validated and stored. Ids only; the queue `ai:generate` runs one at a time. */
+  'ai.generate_suggestions': task({ schema: z.object({ workspaceId: z.uuid(), productId: z.uuid() }).strict(), maxAttempts: 4, priority: 'normal' }),
+  // --- end C04 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

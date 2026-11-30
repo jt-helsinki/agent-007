@@ -68,7 +68,7 @@ describe('sentences', () => {
     expect(Object.keys(REGENERATION_TEXT).sort()).toEqual(['ai_disabled', 'already_requested', 'dismissed', 'generation_in_progress', 'inputs_changed', 'no_suggestion', 'previous_failed', 'unchanged_input'])
     expect(REGENERATION_TEXT.no_suggestion).toMatch(/^No suggestion has been made yet/)
     expect(REGENERATION_TEXT.unchanged_input).toMatch(/^Not needed/)
-    expect(RECORDED_TEXT).toBe('Recorded. Nothing will run until AI generation is switched on.')
+    expect(RECORDED_TEXT).toBe('Requested. The result appears here when it is ready.')
     expect(AI_OFF_TEXT).toEqual({ disabled: 'AI suggestions are turned off for this workspace.', not_configured: 'AI suggestions are not set up yet.' })
   })
   it('joins lists in the viewer language and falls back when the locale is invalid', () => {

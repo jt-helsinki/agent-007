@@ -140,6 +140,11 @@ services:
       TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
       TELEGRAM_MODE: ${TELEGRAM_MODE:-}
       TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-}
+      # AI generation (task C04, WORKER ONLY; there is NO provider key anywhere: only the fixture provider exists, owner decision on #15).
+      # Empty AI_PROVIDER or an unknown value = AI off. Budget in millionths of AI_BUDGET_CURRENCY per calendar month; 0 or empty refuses every generation.
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MONTHLY_BUDGET_MICROS: ${AI_MONTHLY_BUDGET_MICROS:-}
+      AI_BUDGET_CURRENCY: ${AI_BUDGET_CURRENCY:-}
     # Same volume as web (task I03, docs/storage.md): the worker will write derivatives and read originals. One filesystem,
     # so the temp-then-link write works. Both containers run as the node user.
     volumes:

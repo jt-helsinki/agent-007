@@ -216,7 +216,7 @@ export type RegenerationReason =
   | 'previous_failed'
   /** Allowed: photos or the title changed since the last successful suggestion. */
   | 'inputs_changed'
-  /** Allowed: the owner dismissed the last suggestion. */
+  /** Refused: the owner dismissed the last suggestion and nothing changed since. The same input has the same stored result (one call per unchanged input: the unique key would collide), so asking again would only bring the dismissed result back; it is refused (C04, issue #33). A changed photo or title allows a new request. */
   | 'dismissed'
   /** Refused: AI is off or not set up for this workspace. */
   | 'ai_disabled'
@@ -251,7 +251,7 @@ export function decideRegeneration(input: RegenerationInput): RegenerationDecisi
   if (input.requested) return { allowed: false, reason: 'already_requested' }
   if (input.latest === 'none') return { allowed: true, reason: 'no_suggestion' }
   if (input.latest === 'failed') return { allowed: true, reason: 'previous_failed' }
-  if (input.dismissed) return { allowed: true, reason: 'dismissed' }
   if (input.inputsChanged) return { allowed: true, reason: 'inputs_changed' }
+  if (input.dismissed) return { allowed: false, reason: 'dismissed' }
   return { allowed: false, reason: 'unchanged_input' }
 }

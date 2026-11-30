@@ -4,7 +4,7 @@ export { TASKS, TASK_NAMES, MAX_PAYLOAD_BYTES, JobError, NonRetryableError, asse
 export type { TaskDefinition, TaskName, TaskPayload } from './catalogue.ts'
 export { JOB_PRIORITY, JOB_PRIORITY_NAMES } from './priority.ts'
 export type { JobPriorityName } from './priority.ts'
-export { GRAPHILE_SCHEMA } from './constants.ts'
+export { GRAPHILE_SCHEMA, AI_QUEUE_NAME } from './constants.ts'
 export { describeError, scrubText } from './redact.ts'
 export { markJobRunning, markJobSucceeded, markJobAttemptFailed } from './ledger.ts'
 export { releaseOrphanedLocks } from './recovery.ts'

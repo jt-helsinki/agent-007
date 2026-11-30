@@ -66,15 +66,16 @@ describe('panel data', () => {
     expect(JSON.stringify(r)).not.toContain('RAW-PROVIDER-TEXT')
   })
 
-  it('a running or failed newer attempt is shown next to the previous suggestion; a free-text error never reaches the client', async () => {
+  it('a running or failed newer attempt is shown next to the previous suggestion; an unlisted error code never reaches the client (free text is refused by the database)', async () => {
     const p = await newProduct()
     await setAiEnabled(ctx.workspace.id, true)
     await seedGeneration(ctx.workspace.id, p.id, { createdAt: new Date(Date.now() - 7_200_000) })
-    await seedGeneration(ctx.workspace.id, p.id, { status: 'failed', error: 'Provider said: key sk-LEAK was refused', createdAt: new Date(Date.now() - 600_000) })
+    await seedGeneration(ctx.workspace.id, p.id, { status: 'failed', error: 'sk_leak_not_a_known_code', createdAt: new Date(Date.now() - 600_000) })
     const r = await panel(p.id)
     expect(r.suggestion).not.toBeNull()
     expect(r.attempt).toMatchObject({ status: 'failed', reason: 'failed', errorCode: null })
-    expect(JSON.stringify(r)).not.toContain('sk-LEAK')
+    expect(JSON.stringify(r)).not.toContain('sk_leak')
+    await expect(seedGeneration(ctx.workspace.id, p.id, { status: 'failed', error: 'Provider said: key sk-LEAK was refused' })).rejects.toThrow() // ai_generations_error_is_code
     expect(r.regenerate).toMatchObject({ allowed: true, reason: 'previous_failed' })
     await seedGeneration(ctx.workspace.id, p.id, { status: 'pending', createdAt: new Date(Date.now() - 300_000) })
     const pending = await panel(p.id)
@@ -264,7 +265,7 @@ describe('dismiss', () => {
     const r = await panel(p.id)
     expect(r.suggestion).toBeNull()
     expect(r.dismissedAt).not.toBeNull()
-    expect(r.regenerate).toMatchObject({ allowed: true, reason: 'dismissed' })
+    expect(r.regenerate).toMatchObject({ allowed: false, reason: 'dismissed' })
     const [row] = await db.select({ n: count() }).from(schema.aiGenerations)
     expect(row?.n).toBe(1)
     const newer = await seedGeneration(ctx.workspace.id, p.id, { createdAt: new Date() })

@@ -129,7 +129,16 @@ export const aiGenerations = pgTable(
     costMicros: bigint('cost_micros', { mode: 'bigint' }),
     costCurrency: char('cost_currency', { length: 3 }),
     status: text('status').notNull().default('pending'),
+    /** An allowlisted snake_case failure code (`AI_FAILURE_CODES`), never provider text. */
     error: text('error'),
+    /** Task C04. The product as the generation saw it: `version`, and a hash per suggested field (never a copy of the values). Null on rows written before C04. */
+    baseVersion: integer('base_version'),
+    baseFields: jsonb('base_fields'),
+    /** Task C04: the claim lease. A generation is run by whoever holds the (unexpired) `claim_token`; every result write is conditional on it. */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    claimToken: uuid('claim_token'),
+    /** Provider calls started for this row (a bounded retry counter). */
+    attempts: integer('attempts').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -144,6 +153,9 @@ export const aiGenerations = pgTable(
     check('ai_generations_success_has_suggestions', sql`${t.status} <> 'succeeded' or ${t.validatedSuggestions} is not null`),
     check('ai_generations_cost_pair', sql`(${t.costMicros} is null) = (${t.costCurrency} is null)`),
     check('ai_generations_cost_currency_format', sql`${t.costCurrency} is null or ${t.costCurrency} ~ '^[A-Z]{3}$'`),
+    check('ai_generations_error_is_code', sql`${t.error} is null or ${t.error} ~ '^[a-z][a-z_]{0,40}$'`),
+    check('ai_generations_attempts_nonnegative', sql`${t.attempts} >= 0`),
+    check('ai_generations_claim_pair', sql`(${t.claimedAt} is null) = (${t.claimToken} is null)`),
     check('ai_generations_cost_nonnegative', sql`${t.costMicros} is null or ${t.costMicros} >= 0`),
   ],
 )

@@ -164,7 +164,7 @@ export function SuggestionPanel({ status, data, error, updating = false, sku, ti
       )}
       {data.requestedAt && (
         <Notice icon={Clock} title="A new suggestion was requested">
-          <p>Requested <time dateTime={data.requestedAt} className="tabular-nums">{formatDateTime(data.requestedAt, locale, timeZone)}</time>. Nothing will run until AI generation is switched on.</p>
+          <p>Requested <time dateTime={data.requestedAt} className="tabular-nums">{formatDateTime(data.requestedAt, locale, timeZone)}</time>. Waiting for the worker.</p>
           <div className="pt-1"><Button size="sm" color="secondary" isLoading={busy === 'withdraw'} showTextWhileLoading onPress={() => void doWithdraw()}>Withdraw request</Button></div>
         </Notice>
       )}

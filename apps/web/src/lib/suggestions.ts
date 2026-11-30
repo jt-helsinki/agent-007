@@ -64,15 +64,15 @@ export const REGENERATION_TEXT: Record<RegenerationReason, string> = {
   no_suggestion: 'No suggestion has been made yet. A request would use the photos and the title.',
   previous_failed: 'The last attempt failed. A new request would make one new AI call.',
   inputs_changed: 'Photos or the title changed after this suggestion was made. A new request would make one AI call.',
-  dismissed: 'You dismissed the last suggestion. A new request reuses the saved result if nothing changed, otherwise it makes one AI call.',
+  dismissed: 'Not available: you dismissed this suggestion and nothing changed since. Change a photo or the title to request a new one.',
   ai_disabled: 'Not available: AI suggestions are off for this workspace.',
   generation_in_progress: 'Not available: a suggestion is being generated.',
   already_requested: 'Not available: a request is already recorded.',
   unchanged_input: 'Not needed: the photos and title are the same as when this suggestion was made, so the saved suggestion is reused at no cost. Change a photo or the title to request a new one.',
 }
 
-/** Said after a request is recorded: until C04 exists nothing consumes it, so the sentence must not promise a start. */
-export const RECORDED_TEXT = 'Recorded. Nothing will run until AI generation is switched on.'
+/** Said after a request is recorded: the worker picks it up (task C04); the result, or the reason it failed, appears in this panel. */
+export const RECORDED_TEXT = 'Requested. The result appears here when it is ready.'
 
 /** "title and category", "title, category and keywords" in the viewer's language. */
 export function formatList(items: readonly string[], locale: string = browserLocale()): string {
@@ -118,6 +118,7 @@ const FAILURE_TEXT: Record<AiFailureCode, string> = {
   invalid_output: 'The AI provider returned a result that did not pass validation.',
   budget_exceeded: 'The AI budget limit was reached.',
   images_unavailable: 'The photos could not be read for the request.',
+  superseded: 'The photos or title changed while the request was running, so it was replaced.',
 }
 
 export function failureText(errorCode: string | null, reason: 'failed' | 'unreadable'): string {

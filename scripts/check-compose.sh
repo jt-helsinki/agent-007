@@ -201,6 +201,14 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
         chk(var in w["environment"], f"{name}: the worker needs {var}")
         for other in ("web", "migrate", "postgres", "proxy"):
             chk(var not in (cfg["services"][other].get("environment") or {}), f"{name}: {other} must not get {var}")
+    # AI generation (task C04): worker only, pass-through with no default (AI off by default), and no provider key variable anywhere.
+    for var in ("AI_PROVIDER", "AI_MONTHLY_BUDGET_MICROS", "AI_BUDGET_CURRENCY"):
+        chk(var in w["environment"], f"{name}: the worker needs {var}")
+        chk(w["environment"].get(var, "") == "", f"{name}: {var} must have no default value (AI is off until configured)")
+        for other in ("web", "migrate", "postgres", "proxy"):
+            chk(var not in (cfg["services"][other].get("environment") or {}), f"{name}: {other} must not get {var}")
+    for svc, v in cfg["services"].items():
+        chk(not any(re.search(r"(OPENAI|ANTHROPIC|GEMINI|GOOGLE_AI|AI_API|AI_KEY|PROVIDER_KEY)", k.upper()) for k in (v.get("environment") or {})), f"{name}: {svc} must not receive an AI provider key (none exists in task C04)")
     chk("TELEGRAM_ALLOW_TEST_API_BASE" not in w["environment"], f"{name}: the worker must not receive the test-only TELEGRAM_ALLOW_TEST_API_BASE")
     chk(w["environment"].get("TELEGRAM_BOT_TOKEN", "") == "", f"{name}: TELEGRAM_BOT_TOKEN must have no default value")
     chk(w["environment"].get("TELEGRAM_API_BASE", "") == "", f"{name}: TELEGRAM_API_BASE must have no default value")

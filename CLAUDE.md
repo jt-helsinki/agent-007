@@ -49,6 +49,10 @@ Screens, state and rules: AGENTS.md *Product UI*. Look and tokens as built: `DES
 
 See AGENTS.md *AI suggestion review* and `docs/ui-data-contract.md`. Server functions in `src/server/suggestions.ts` (cores in `suggestions.core.ts`, tested on real PostgreSQL); UI `src/components/app/suggestion-panel.tsx`; domain rules `packages/domain/src/suggestions.ts`. Never call an AI provider from here; seed `ai_generations` only in tests (`test/ai-test-helpers.ts`).
 
+## AI provider (task C04)
+
+Fixtures only (owner decision on #15): no real adapter, no key, no network. See AGENTS.md (*AI provider*) and `docs/worker.md` (*AI generation*). Job `ai.generate_suggestions` (`apps/worker/src/ai/`), enqueued by `requestRegeneration` in the same transaction; provider registry keyed by `AI_PROVIDER` (only `fixture`); worker-only `AI_PROVIDER`, `AI_MONTHLY_BUDGET_MICROS`, `AI_BUDGET_CURRENCY`. Tests: `apps/worker/test/ai-generate.test.ts`, `packages/db/test/ai-generation.test.ts`, `packages/domain/test/ai-generation.test.ts`.
+
 ## Backup (task I06)
 
 Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.

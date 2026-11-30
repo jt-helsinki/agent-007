@@ -92,7 +92,7 @@ Exit: manual UNLISTED creation, editing, approval revision and restart persisten
 | C01 Telegram ingress | Allowlist, default long polling local, persist update before cursor acknowledgement; optional verified webhook mode. |
 | C02 Submission grouping | Album IDs, persisted completion timer, `/done`, `/cancel`, title parser, add images, duplicate/out-of-order/restart tests. |
 | C03 Media pipeline | Download, validate limits, private original/derivatives, retry, photo count, late-arrival handling; acknowledge only persisted state. |
-| C04 AI provider | Configurable multimodal provider interface, strict output schema, hash/cache, durable claim, bounded retries, usage tracking, no tools or operational permissions. |
+| C04 AI provider | Configurable multimodal provider interface, strict output schema, hash/cache, durable claim, bounded retries, usage tracking, no tools or operational permissions. Built with the FIXTURE provider only (owner decision on #15, 2026-11-30): registry keyed by `AI_PROVIDER`, no real adapter, no key, no network; a real adapter is a later task (decision #107). |
 | C05 Review UI | Suggested vs manual data, per-field apply, verification warnings, regenerate rules, AI disabled/manual fallback. |
 | C06 Notifications | Templated product received, AI ready/failed, review link; deduplicated and no secrets. |
 | C07 Capture sessions | `/new [title]` session for a new product: several single photos and albums join one product until `/done`, `/cancel`, `/new` or the window lapses (finalises); `/end` ends an `/add` session; tests on real PostgreSQL and the fake Bot API. Added after the first live run. |

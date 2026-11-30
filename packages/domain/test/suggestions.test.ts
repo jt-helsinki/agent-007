@@ -107,11 +107,15 @@ describe('decideRegeneration', () => {
     expect(reason({ latest: 'pending' })).toEqual({ allowed: false, reason: 'generation_in_progress' })
     expect(reason({ requested: true, inputsChanged: true })).toEqual({ allowed: false, reason: 'already_requested' })
   })
-  it('allows with a stated reason: none, failed, dismissed, changed inputs', () => {
+  it('allows with a stated reason: none, failed, changed inputs', () => {
     expect(reason({ latest: 'none' })).toEqual({ allowed: true, reason: 'no_suggestion' })
     expect(reason({ latest: 'failed' })).toEqual({ allowed: true, reason: 'previous_failed' })
-    expect(reason({ dismissed: true })).toEqual({ allowed: true, reason: 'dismissed' })
+    expect(reason({ dismissed: true, inputsChanged: true })).toEqual({ allowed: true, reason: 'inputs_changed' })
     expect(reason({ inputsChanged: true })).toEqual({ allowed: true, reason: 'inputs_changed' })
+  })
+  it('refuses a dismissed suggestion while its input is unchanged (the same input has the same stored result)', () => {
+    expect(reason({ dismissed: true })).toEqual({ allowed: false, reason: 'dismissed' })
+    expect(reason({ dismissed: true, latest: 'failed' })).toEqual({ allowed: true, reason: 'previous_failed' })
   })
   it('reuses the cached suggestion when the inputs are unchanged', () => {
     expect(reason({})).toEqual({ allowed: false, reason: 'unchanged_input' })
@@ -149,8 +153,8 @@ describe('decideRegeneration: all 64 combinations against an independent stateme
       [i.requested, false, 'already_requested'],
       [i.latest === 'none', true, 'no_suggestion'],
       [i.latest === 'failed', true, 'previous_failed'],
-      [i.dismissed, true, 'dismissed'],
       [i.inputsChanged, true, 'inputs_changed'],
+      [i.dismissed, false, 'dismissed'],
       [true, false, 'unchanged_input'],
     ]
     const [, allowed, reason] = rules.find(([when]) => when)!

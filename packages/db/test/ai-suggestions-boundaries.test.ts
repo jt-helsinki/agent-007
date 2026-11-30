@@ -166,7 +166,7 @@ describe('getSuggestionOverview', () => {
     expect(o.attempt).toMatchObject({ status: 'failed', reason: 'unreadable', generation: { id: g.id } })
     expect(o.regenerate).toEqual({ allowed: true, reason: 'previous_failed' })
   })
-  it('a dismissed suggestion is hidden and regeneration is allowed', async () => {
+  it('a dismissed suggestion is hidden and, while its input is unchanged, regeneration is refused', async () => {
     const { ws, product, base } = await world()
     const g = await gen(ws.id, product.id)
     await setAi(ws.id, { enabled: true })
@@ -175,7 +175,7 @@ describe('getSuggestionOverview', () => {
     expect(o.suggestion).toBeNull()
     expect(o.dismissedAt).toBeInstanceOf(Date)
     expect(o.attempt).toBeNull()
-    expect(o.regenerate).toEqual({ allowed: true, reason: 'dismissed' })
+    expect(o.regenerate).toEqual({ allowed: false, reason: 'dismissed' })
   })
   it('lists applied fields of the current suggestion', async () => {
     const { ws, product, base } = await world()
@@ -294,8 +294,10 @@ describe('regeneration requests', () => {
     await setAi(ws.id, { enabled: true })
     const g = await gen(ws.id, product.id)
     await dismissSuggestion(db, { ...base, productId: product.id, generationId: g.id })
+    expect(await requestRegeneration(db, { ...base, productId: product.id })).toEqual({ kind: 'refused', reason: 'dismissed' })
+    await updateProduct(db, { ...base, id: product.id, expectedVersion: 1, patch: { title: 'Changed by hand' } }) // the input changed: asking is allowed again
     const r = await requestRegeneration(db, { ...base, productId: product.id })
-    expect(r).toMatchObject({ kind: 'requested', reason: 'dismissed' })
+    expect(r).toMatchObject({ kind: 'requested', reason: 'inputs_changed' })
     expect((await audits(AI_ACTIONS.regenerate))[0].change.basedOnGenerationId).toBeNull() // dismissed: no current suggestion or attempt
   })
   it('a request older than a newer generation no longer counts, and a withdrawn one does not', async () => {

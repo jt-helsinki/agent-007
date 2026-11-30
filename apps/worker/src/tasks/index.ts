@@ -9,6 +9,7 @@ import { createNotificationsSend } from '../notifications/send.ts'
 import { createAppUrlProvider } from '../notifications/app-url.ts'
 import { unconfiguredSender, type NotificationSender } from '../notifications/sender.ts'
 // end C06
+import { aiGenerateSuggestions } from '../ai/generate.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -26,6 +27,8 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     // C06: `sender` is the real Telegram sender (C01) when a bot token is configured, else `unconfiguredSender`; APP_URL is the public base URL of the web app (review link).
     'notifications.send': createNotificationsSend({ sender, appUrl: createAppUrlProvider(process.env.APP_URL, (line) => console.warn(line)) }),
     'telegram.finalise_submission': telegramFinaliseSubmission,
+    // AI provider (task C04): fixtures only for now
+    'ai.generate_suggestions': aiGenerateSuggestions,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

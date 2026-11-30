@@ -9,6 +9,9 @@ import { makeGraphileLogger } from './logger.ts'
 import { FilesystemStorage } from '@marketplace/storage'
 import { threadDeriver } from './media/derive-pool.ts'
 import type { WorkerServices } from './media/services.ts'
+import { AI_CALL_TIMEOUT_MS } from './ai/generate.ts'
+import type { AiRuntime } from './ai/provider.ts'
+import { resolveProvider } from './ai/registry.ts'
 import { unconfiguredTelegramFileClient } from './telegram/file-client.ts'
 import { BotApi } from './telegram/api.ts'
 import { startTelegramPoller, type PollerTuning, type RunningPoller } from './telegram/poller.ts'
@@ -82,11 +85,16 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   const api = telegram ? new BotApi({ token: telegram.token, apiBase: telegram.apiBase }) : undefined
   if (telegram) secrets.push(telegram.token)
   const alertUnauthorized = once(() => log('worker: ALERT Telegram rejected the bot token (telegram_unauthorized); replace the bot token in the worker environment and restart it'))
+  // AI (task C04): fixtures only. An unset or unknown AI_PROVIDER means AI is off; the value is never logged unless it is a registered key.
+  const aiProvider = resolveProvider(settings.ai.provider, { currency: settings.ai.budgetCurrency })
+  const aiRuntime: AiRuntime = { provider: aiProvider, monthlyBudgetMicros: settings.ai.monthlyBudgetMicros, budgetCurrency: settings.ai.budgetCurrency, callTimeoutMs: AI_CALL_TIMEOUT_MS }
+  if (settings.ai.provider !== undefined) log(aiProvider ? `worker: AI provider "${aiProvider.id}" is active` : 'worker: AI_PROVIDER does not name a registered provider; AI is off')
   const services: WorkerServices = {
     storage: fsStorage,
     sweepTmp: fsStorage ? (maxAgeMs) => fsStorage.sweepTmp(maxAgeMs) : null,
     telegramFiles: api ? createTelegramFileClient(api, { timeouts: options.telegramTuning?.files, onUnauthorized: alertUnauthorized }) : unconfiguredTelegramFileClient,
     derive: threadDeriver,
+    ai: aiRuntime,
     ...options.services,
   }
 

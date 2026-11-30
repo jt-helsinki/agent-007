@@ -5,9 +5,13 @@
 // State that has no column of its own is derived from the audit log (no schema change):
 // - dismissed: an event `product.ai.dismiss` whose change holds the generation id;
 // - applied fields: `product.ai.apply` events (the same change carries before and after);
-// - a requested regeneration: `product.ai.regenerate_requested`, newer than the newest generation and not withdrawn
-//   (`product.ai.regenerate_withdrawn`); C04 consumes it;
-// - fields edited since the suggestion: `product.update` events after the generation's `created_at` that did not come from applying
+// - a requested regeneration: `product.ai.regenerate_requested`, not withdrawn (`product.ai.regenerate_withdrawn`) and not consumed by the
+//   worker (`product.ai.regenerate_consumed`, task C04: written for EVERY outcome, a cache hit included, so nothing waits forever); the
+//   request also enqueues the `ai.generate_suggestions` job in its own transaction;
+// - fields edited since the suggestion: for a C04 row, the BASE SNAPSHOT stored when the generation was created (`base_fields`: one hash per
+//   suggested field; applying a field advances its baseline) and `input_hash` (title + web-size photos + prompt/schema versions) for
+//   "inputs changed". Rows without a snapshot (written before C04, tests only) keep the audit rule below:
+//   `product.update` events after the generation's `created_at` that did not come from applying
 //   THIS generation (matched by correlation id). The suggestion stores no copy of the product it was based on (a base snapshot is C04's
 //   job, issue #33). FAIL CLOSED: if `products.version` is not explained by the audited version chain (1 + the version steps of every
 //   `product.update` + one per image event), something changed outside the audit log and EVERY field counts as edited since.
@@ -20,13 +24,18 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm'
 import {
-  SUGGESTION_FIELDS, SUGGESTION_LIMITS, compareSuggestion, decideRegeneration, selectFields,
+  SUGGESTION_FIELDS, SUGGESTION_LIMITS, compareSuggestion, decideRegeneration, fieldsChangedFromSnapshot, selectFields, suggestionFieldHashes,
   type CurrentValues, type EditClassification, type FieldComparison, type RegenerationDecision, type SuggestionContent, type SuggestionField,
 } from '@marketplace/domain'
 import { z } from 'zod'
-import type { DbOrTx } from './client.ts'
+import type { DbOrTx, Tx } from './client.ts'
 import { inTransaction } from './tx.ts'
 import { recordAudit } from './audit.ts'
+import { AI_ACTIONS, IMAGE_ACTIONS } from './ai-actions.ts'
+
+import { advanceBaseline, openRequestOf, readGenerationInput } from './ai-generation.ts'
+import { enqueueJob } from './jobs/enqueue.ts'
+import { AI_QUEUE_NAME } from './jobs/constants.ts'
 import { ProductError, updateProduct, type ProductRow } from './products.ts'
 import { aiGenerations, auditLogs, products, settings } from './schema/index.ts'
 
@@ -64,6 +73,9 @@ export const suggestionPayloadSchema = z.object({
   ...SUGGESTION_FIELD_SCHEMAS,
   uncertainty: z.partialRecord(z.enum(SUGGESTION_FIELDS), note(300)).nullish(),
 }) satisfies z.ZodType<SuggestionContent, unknown>
+
+/** What the worker validates a provider result against BEFORE the insert: the same schema with unknown top-level keys refused, so an invalid result is a failed row, never a succeeded-but-unreadable one. */
+export const strictSuggestionPayloadSchema = suggestionPayloadSchema.strict()
 
 /**
  * Reads a stored payload field by field. One bad field (blank text, over-length, a float attribute, a 61-character keyword, a
@@ -115,17 +127,15 @@ export async function getAiAvailability(db: DbOrTx, workspaceId: string): Promis
 
 // -------------------------------------------------------------------------------------------------------------- audit lookups
 
-export const AI_ACTIONS = {
-  apply: 'product.ai.apply', dismiss: 'product.ai.dismiss', regenerate: 'product.ai.regenerate_requested', withdraw: 'product.ai.regenerate_withdrawn',
-} as const
+export { AI_ACTIONS, IMAGE_ACTIONS }
 
-type AuditRow = { action: string; change: unknown; correlationId: string | null; occurredAt: Date }
+type AuditRow = { id: string; action: string; change: unknown; correlationId: string | null; occurredAt: Date }
 const objectOf = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
 
 /** Audit events of one product after `since` (all when null), oldest first. */
 async function productEvents(db: DbOrTx, workspaceId: string, productId: string, actions: string[], since: Date | null): Promise<AuditRow[]> {
   return db
-    .select({ action: auditLogs.action, change: auditLogs.change, correlationId: auditLogs.correlationId, occurredAt: auditLogs.occurredAt })
+    .select({ id: auditLogs.id, action: auditLogs.action, change: auditLogs.change, correlationId: auditLogs.correlationId, occurredAt: auditLogs.occurredAt })
     .from(auditLogs)
     .where(and(
       eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.targetType, 'product'), eq(auditLogs.targetId, productId), inArray(auditLogs.action, actions),
@@ -139,8 +149,6 @@ const generationIdOf = (row: AuditRow): string | undefined => {
   return typeof id === 'string' ? id : undefined
 }
 
-/** Audit actions that change the product's input photos (and bump the version). */
-export const IMAGE_ACTIONS = ['product.image.add', 'product.image.delete', 'product.image.reorder', 'product.image.set_primary'] as const
 
 /** Version steps the audit log explains: every `product.update` (versionTo - versionFrom) and one per image event. */
 async function auditedVersion(db: DbOrTx, workspaceId: string, productId: string): Promise<number> {
@@ -157,7 +165,15 @@ async function auditedVersion(db: DbOrTx, workspaceId: string, productId: string
  * The product fields edited after `generation` was created, by anyone except applying that same generation, and whether the inputs
  * (photos, title) changed. Fails closed: when the product's version is not explained by the audit log, every field counts as edited.
  */
-export async function fieldsChangedSince(db: DbOrTx, workspaceId: string, productId: string, generation: Pick<GenerationRow, 'id' | 'createdAt'>): Promise<{ suggestion: SuggestionField[]; inputs: boolean; unexplained: boolean }> {
+export async function fieldsChangedSince(db: DbOrTx, workspaceId: string, productId: string, generation: Pick<GenerationRow, 'id' | 'createdAt'> & Partial<Pick<GenerationRow, 'baseFields' | 'inputHash'>>): Promise<{ suggestion: SuggestionField[]; inputs: boolean; unexplained: boolean }> {
+  if (generation.baseFields !== null && generation.baseFields !== undefined && generation.inputHash !== undefined) {
+    // C04 row: compare with the snapshot taken when the generation was created. Exact per field, whatever the audit log says (fail closed: an
+    // unhashable or missing entry counts as edited), and the input hash decides whether photos or the title changed.
+    const input = await readGenerationInput(db, workspaceId, productId)
+    if (!input) return { suggestion: [...SUGGESTION_FIELDS], inputs: true, unexplained: true }
+    const changed = fieldsChangedFromSnapshot(generation.baseFields, suggestionFieldHashes(input.values))
+    return { suggestion: changed, inputs: input.inputHash !== generation.inputHash, unexplained: false }
+  }
   const events = await productEvents(db, workspaceId, productId, ['product.update', ...IMAGE_ACTIONS, AI_ACTIONS.apply], generation.createdAt)
   const ownApply = new Set(events.filter((e) => e.action === AI_ACTIONS.apply && generationIdOf(e) === generation.id && e.correlationId).map((e) => e.correlationId))
   const fields = new Set<SuggestionField>()
@@ -234,14 +250,14 @@ export async function getSuggestionOverview(db: DbOrTx, workspaceId: string, pro
   else if (current && !content && !currentDismissed) attempt = { generation: current, status: 'failed', reason: 'unreadable' }
 
   const inputs = current ? (await fieldsChangedSince(db, workspaceId, productId, current)).inputs : false
-  const lastRequest = [...events].reverse().find((e) => e.action === AI_ACTIONS.regenerate) ?? null
-  const lastWithdraw = [...events].reverse().find((e) => e.action === AI_ACTIONS.withdraw) ?? null
-  const requested = lastRequest !== null && (top === null || lastRequest.occurredAt > top.createdAt) && !(lastWithdraw && lastWithdraw.occurredAt > lastRequest.occurredAt)
+  // Open = not withdrawn and not consumed by the worker (any outcome), and no generation row started since (that row IS the pickup).
+  const open = openRequestOf(events)
+  const requested = open !== null && (top === null || open.requestedAt > top.createdAt)
   const latest: 'none' | 'pending' | 'failed' | 'succeeded' = !top ? 'none' : top.status === 'pending' ? 'pending' : top.status === 'failed' || (current && !content && !currentDismissed) ? 'failed' : 'succeeded'
   const regenerate = decideRegeneration({ aiEnabled: ai.enabled, latest, dismissed: currentDismissed !== null, inputsChanged: inputs, requested })
   const costed = rows.find((r) => r.costMicros !== null && r.costCurrency !== null)
   return {
-    ai, product, suggestion, attempt, dismissedAt: currentDismissed, requestedAt: requested ? lastRequest!.occurredAt : null, regenerate,
+    ai, product, suggestion, attempt, dismissedAt: currentDismissed, requestedAt: requested ? open!.requestedAt : null, regenerate,
     lastCost: costed ? { micros: costed.costMicros!, currency: costed.costCurrency! } : null,
   }
 }
@@ -310,6 +326,7 @@ export async function applySuggestionFields(db: DbOrTx, input: ApplySuggestionIn
     if (result.kind === 'conflict') return { kind: 'conflict', latest: result.latest }
     if (result.kind === 'unchanged') return { kind: 'unchanged', product: result.product, skippedFields: selection.skipped }
 
+    await advanceBaseline(tx, generation.id, (await tx.select().from(products).where(eq(products.id, input.productId)))[0]!, selection.apply)
     const byField = new Map(comparisons.map((c) => [c.field, c]))
     const replacedStale = selection.apply.filter((f) => byField.get(f)!.status === 'stale')
     await recordAudit(tx, {
@@ -350,8 +367,8 @@ export type RegenerationRequestResult =
 
 /**
  * Records that the owner asked for a new suggestion, if the rules allow it (`decideRegeneration`). It NEVER calls an AI provider and
- * creates no `ai_generations` row: it writes one `product.ai.regenerate_requested` audit event that C04's worker reads (newest request
- * newer than the newest generation and not withdrawn = wanted). Locks the product row, so two clicks record one request.
+ * creates no `ai_generations` row: it writes one `product.ai.regenerate_requested` audit event and enqueues `ai.generate_suggestions` in the same
+ * transaction; the worker consumes the request (`product.ai.regenerate_consumed`, any outcome) and creates the row. Locks the product row, so two clicks record one request.
  */
 export async function requestRegeneration(
   db: DbOrTx,
@@ -366,6 +383,11 @@ export async function requestRegeneration(
     await recordAudit(tx, {
       workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: 'ui', action: AI_ACTIONS.regenerate, targetType: 'product', targetId: input.productId,
       correlationId: input.correlationId, change: { reason: overview.regenerate.reason, basedOnGenerationId: overview.suggestion?.generation.id ?? overview.attempt?.generation.id ?? null },
+    })
+    // The job is enqueued in THIS transaction (same commit as the request). One pending job per product (the key); the handler re-checks everything at pickup.
+    await enqueueJob(tx as Tx, {
+      workspaceId: input.workspaceId, task: 'ai.generate_suggestions', payload: { workspaceId: input.workspaceId, productId: input.productId },
+      jobKey: `${input.productId}`, queueName: AI_QUEUE_NAME, entity: { type: 'product', id: input.productId }, ...(input.correlationId ? { correlationId: input.correlationId } : {}),
     })
     return { kind: 'requested', reason: overview.regenerate.reason, requestedAt: new Date(stamp!.now) }
   })

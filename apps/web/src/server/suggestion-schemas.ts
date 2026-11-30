@@ -1,5 +1,5 @@
 // Input schemas of the AI suggestion server functions (task C05). Browser-safe: only zod and the pure domain package.
-import { SUGGESTION_FIELDS } from '@marketplace/domain'
+import { AI_FAILURE_CODES, SUGGESTION_FIELDS, type AiFailureCode } from '@marketplace/domain'
 import { z } from 'zod'
 
 const uuid = z.uuid()
@@ -20,6 +20,5 @@ export type ApplySuggestionInput = z.input<typeof applySuggestionInput>
 
 export const dismissSuggestionInput = z.strictObject({ productId: uuid, generationId: uuid })
 
-/** The only failure codes a worker may report to the browser (anything else shows as a generic failure). The UI has a sentence for each. */
-export const AI_FAILURE_CODES = ['provider_timeout', 'timeout', 'rate_limited', 'provider_error', 'invalid_output', 'budget_exceeded', 'images_unavailable'] as const
-export type AiFailureCode = (typeof AI_FAILURE_CODES)[number]
+/** The only failure codes a worker may report to the browser (anything else shows as a generic failure): `AI_FAILURE_CODES` in the domain package, the same list the worker writes. The UI has a sentence for each. */
+export { AI_FAILURE_CODES, type AiFailureCode }
