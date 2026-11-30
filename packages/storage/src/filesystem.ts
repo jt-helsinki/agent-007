@@ -34,11 +34,13 @@ export class FilesystemStorage implements Storage {
 
   constructor(root: string, opts: FilesystemStorageOptions = {}) {
     if (!root || root.includes('\0') || !root.startsWith(sep)) throw new StorageError('invalid_key', 'storage root must be an absolute path')
+    // Stryker disable next-line ConditionalExpression,EqualityOperator,MethodExpression: path.join normalises a trailing separator, so stripping it changes no path that is built
     this.#root = root.length > 1 && root.endsWith(sep) ? root.slice(0, -1) : root
     this.#opts = opts
   }
 
   async #base(): Promise<string> {
+    // Stryker disable next-line ConditionalExpression: caching the resolved root is an optimisation: resolving it again gives the same path
     if (!this.#realRoot) {
       await mkdir(this.#root, { recursive: true, mode: DIR_MODE })
       this.#realRoot = await realpath(this.#root)
@@ -66,6 +68,7 @@ export class FilesystemStorage implements Storage {
         } catch (e2) {
           if ((e2 as NodeJS.ErrnoException).code !== 'EEXIST') throw new StorageError('io_error')
         }
+        // Stryker disable next-line ArrowFunction: a failing lstat gives undefined instead of null; both fail the next check the same way
         info = await lstat(current).catch(() => null)
       }
       if (!info || !info.isDirectory()) throw new StorageError('escape_attempt')
@@ -120,6 +123,7 @@ export class FilesystemStorage implements Storage {
       return { key, sha256, bytes }
     } catch (e) {
       await handle.close().catch(() => {})
+      // Stryker disable next-line ConditionalExpression,ObjectLiteral,BooleanLiteral: best-effort removal of an already unlinked temp file (force: true only silences ENOENT, which the catch below swallows too)
       if (!finalised) await rm(tmpPath, { force: true }).catch(() => {})
       if (e instanceof StorageError) throw e
       throw new StorageError('io_error')
@@ -199,6 +203,7 @@ export class FilesystemStorage implements Storage {
         if (entry.isDirectory()) await walk(next)
         else if (entry.isFile()) {
           // symlinks and other types are never listed; a file that vanished since readdir is skipped
+          // Stryker disable next-line ArrowFunction: a failing lstat gives undefined instead of null; both are skipped by the next line
           const info = await lstat(join(base, next)).catch(() => null)
           if (info?.isFile()) out.push({ key: next, bytes: info.size, mtimeMs: info.mtimeMs })
         }
@@ -262,6 +267,7 @@ export class FilesystemStorage implements Storage {
   }
 }
 
+// Stryker disable BlockStatement: directory fsync is best effort (the catch swallows every failure), so an empty body is indistinguishable
 async function syncDir(dir: string): Promise<void> {
   try {
     const h = await open(dir, 'r')
@@ -270,6 +276,7 @@ async function syncDir(dir: string): Promise<void> {
     // directory fsync is best effort (not supported everywhere)
   }
 }
+// Stryker restore BlockStatement
 
 /**
  * Startup self-test: proves that hard links work under `root` (finalising depends on them). Named Docker volumes and local
@@ -290,7 +297,9 @@ export async function assertHardLinkSupport(root: string): Promise<void> {
   } catch {
     throw new StorageError('io_error', 'storage root does not support hard links')
   } finally {
+    // Stryker disable next-line ObjectLiteral,BooleanLiteral: best-effort cleanup in a finally block: the error is swallowed either way
     await rm(a, { force: true }).catch(() => {})
+    // Stryker disable next-line ObjectLiteral,BooleanLiteral: best-effort cleanup in a finally block: the error is swallowed either way
     await rm(b, { force: true }).catch(() => {})
   }
 }

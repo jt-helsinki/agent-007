@@ -78,6 +78,7 @@ export async function enqueueJob<T extends TaskName>(tx: Tx, input: EnqueueJobIn
   const definition = TASKS[input.task] as TaskDefinition
   if (definition.testOnly && !testTasksEnabled()) throw new JobError('test_task_disabled', `task ${input.task} is a test aid and is disabled here`)
   const payload = parsePayload(input.task, input.payload)
+  // Stryker disable next-line CallExpression: parsePayload above already runs assertSafePayload on the same value; this is a second, identical check
   assertSafePayload(payload)
 
   const priorityName = input.priority ?? definition.priority
@@ -89,8 +90,10 @@ export async function enqueueJob<T extends TaskName>(tx: Tx, input: EnqueueJobIn
   }
   if (input.runAt !== undefined && !(input.runAt instanceof Date && Number.isFinite(input.runAt.getTime()))) throw new JobError('invalid_options', 'runAt must be a valid Date')
   for (const [name, value] of [['queueName', input.queueName], ['correlationId', input.correlationId], ['entity.type', input.entity?.type]] as const) {
+    // Stryker disable next-line ConditionalExpression: the string 'undefined' also matches SHORT_TEXT, so testing an absent option against the pattern gives the same answer
     if (value !== undefined && !SHORT_TEXT.test(value)) throw new JobError('invalid_options', `${name} must be 1 to 100 characters of A-Z a-z 0-9 . _ : / -`)
   }
+  // Stryker disable next-line ConditionalExpression: the string 'undefined' also matches JOB_KEY, so testing an absent key against the pattern gives the same answer
   if (input.jobKey !== undefined && !JOB_KEY.test(input.jobKey)) throw new JobError('invalid_options', 'jobKey must be 1 to 255 characters of A-Z a-z 0-9 . _ : / % ~ -')
   if (input.entity !== undefined && !UUID.test(input.entity.id)) throw new JobError('invalid_options', 'entity.id must be a uuid')
   if (input.operationIntentId !== undefined && !UUID.test(input.operationIntentId)) throw new JobError('invalid_options', 'operationIntentId must be a uuid')
@@ -114,6 +117,7 @@ export async function enqueueJob<T extends TaskName>(tx: Tx, input: EnqueueJobIn
       priority => ${priority}::int
     )`)
   const job = added.rows[0]
+  // Stryker disable next-line ConditionalExpression,StringLiteral: unreachable: add_job always returns the job it created, replaced or (unsafe_dedupe) found
   if (!job) throw new JobError('invalid_options', 'the queue returned no job') // unreachable with job_key_mode = replace
   const queueJobId = job.id
   const replaced = job.revision > 0
@@ -143,6 +147,7 @@ export async function enqueueJob<T extends TaskName>(tx: Tx, input: EnqueueJobIn
     const [created] = await insert.onConflictDoNothing().returning({ id: jobRecords.id })
     if (created) return { ledgerId: created.id, queueJobId, replaced: false }
     const [existing] = await tx.select({ id: jobRecords.id }).from(jobRecords).where(sql`${jobRecords.workspaceId} = ${input.workspaceId} and ${jobRecords.queueJobId} = ${queueJobId}`)
+    // Stryker disable next-line ConditionalExpression,StringLiteral: unreachable: an unsafe_dedupe conflict means the ledger row exists
     if (!existing) throw new JobError('invalid_options', 'the ledger returned no row')
     return { ledgerId: existing.id, queueJobId, replaced: true }
   }
@@ -153,6 +158,7 @@ export async function enqueueJob<T extends TaskName>(tx: Tx, input: EnqueueJobIn
       set: { ...values, version: sql`${jobRecords.version} + 1` },
     })
     .returning({ id: jobRecords.id })
+  // Stryker disable next-line ConditionalExpression,StringLiteral: unreachable: an upsert with returning always yields a row
   if (!row) throw new JobError('invalid_options', 'the ledger returned no row')
   return { ledgerId: row.id, queueJobId, replaced }
 }

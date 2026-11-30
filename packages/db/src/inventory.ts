@@ -154,8 +154,10 @@ export async function applyInventoryMovement(executor: DbOrTx, input: ApplyMovem
  * throws, the whole call is undone. See the header for the deadlock retry rule (retry the outermost transaction).
  */
 export async function applyInventoryMovements(executor: DbOrTx, items: readonly ApplyMovementInput[]): Promise<InventoryResult[]> {
+  // Stryker disable next-line ConditionalExpression,EqualityOperator,ArithmeticOperator: the first comparison decides every pair of different ids (tested); for equal ids the engine's insertion sort keeps the caller's order whatever positive number the tie-break returns
   const order = items.map((item, index) => ({ item, index })).sort((a, b) => (a.item.productId < b.item.productId ? -1 : a.item.productId > b.item.productId ? 1 : a.index - b.index))
   return run(executor, async (tx) => {
+    // Stryker disable next-line ArrayDeclaration: results are assigned by index, so the pre-sized length is only a hint
     const results: InventoryResult[] = new Array(items.length)
     for (const { item, index } of order) results[index] = await applyLocked(tx, item)
     return results
@@ -221,8 +223,10 @@ async function applyLocked(tx: DbOrTx, input: ApplyMovementInput): Promise<Inven
       let status: ProductStatus = locked.status
       if (taken.reason === 'sale') {
         const next = nextProductStatus(locked.status, { type: 'sale_committed', onHandAfter: taken.after.onHand })
+        // Stryker disable next-line ConditionalExpression,LogicalOperator: a sale that does not change the status assigns the status it already has, so skipping the condition gives the same row
         if (next.ok && next.changed) {
           status = next.status
+          // Stryker disable next-line ConditionalExpression: only reached when the status changed through a sale, and the only status a sale reaches is SOLD
           becameSold = next.status === 'SOLD'
         }
       }

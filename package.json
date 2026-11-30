@@ -13,6 +13,12 @@
     "lint": "oxlint",
     "test": "pnpm --filter @marketplace/domain test && pnpm --filter @marketplace/db test && pnpm --filter @marketplace/storage test && pnpm --filter @marketplace/worker test && pnpm --filter @marketplace/web test",
     "smoke": "pnpm --filter @marketplace/web test:smoke",
+    "mutate": "pnpm mutate:domain && pnpm mutate:storage && pnpm mutate:db && pnpm mutate:worker && pnpm mutate:web",
+    "mutate:domain": "pnpm --filter @marketplace/domain exec stryker run",
+    "mutate:db": "pnpm --filter @marketplace/db exec stryker run",
+    "mutate:storage": "pnpm --filter @marketplace/storage exec stryker run",
+    "mutate:web": "pnpm --filter @marketplace/web exec stryker run",
+    "mutate:worker": "pnpm --filter @marketplace/worker exec stryker run",
     "db:up": "bash scripts/stack-init.sh && docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml up -d --wait postgres",
     "db:down": "docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml stop postgres",
     "stack:init": "bash scripts/stack-init.sh",
@@ -34,9 +40,12 @@
     "test:stack-init": "bash scripts/test-stack-init.sh",
     "test:backup": "bash scripts/test-backup.sh",
     "test:drop-test-db": "bash scripts/test-drop-test-db.sh",
-    "test:prod-preflight": "bash scripts/test-prod-preflight.sh"
+    "test:prod-preflight": "bash scripts/test-prod-preflight.sh",
+    "check:mutation-config": "node scripts/check-stryker-configs.mjs"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "oxlint": "1.95.0"
   },
   "packageManager": "pnpm@12.23.0"

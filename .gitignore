@@ -84,3 +84,7 @@ infrastructure/docker/stack.env*
 # Restic repository settings and password file for scripts/backup.sh (task I06)
 infrastructure/docker/backup.env*
 infrastructure/docker/backup.password
+
+# Mutation testing (task C10): StrykerJS reports, incremental files and sandboxes
+.stryker/
+.stryker-tmp-*/

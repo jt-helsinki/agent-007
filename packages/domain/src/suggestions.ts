@@ -72,6 +72,7 @@ export type FieldComparison = {
 const blank = (v: string | null | undefined): boolean => v === null || v === undefined || v.trim() === ''
 const text = (v: string | null | undefined): string | null => (blank(v) ? null : v!.trim())
 
+// Stryker disable next-line all: compared against primitive suggested values only: key order cannot make a stored object equal a primitive, the sorting is defensive
 const stable = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as object).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x))
 
 const isSafeAttribute = (v: SuggestedAttributeValue): v is string | boolean | number => v !== null && (typeof v !== 'number' || Number.isSafeInteger(v))
@@ -178,6 +179,7 @@ export type Selection =
  * (`field_not_suggested`); a selected `stale` field must also be in `confirmStale` (`stale_unconfirmed`); a selected field that already
  * matches is skipped. Confirming a field that is not stale is harmless.
  */
+// Stryker disable next-line ArrayDeclaration: a placeholder string in the default list never equals a real field name
 export function selectFields(comparisons: readonly FieldComparison[], selected: readonly SuggestionField[], confirmStale: readonly SuggestionField[] = []): Selection {
   const chosen = SUGGESTION_FIELDS.filter((f) => selected.includes(f))
   if (chosen.length === 0) return { ok: false, reason: 'nothing_selected', fields: [] }
@@ -191,8 +193,10 @@ export function selectFields(comparisons: readonly FieldComparison[], selected: 
   const patch: FieldPatch = {}
   for (const field of apply) {
     const after = by.get(field)!.after
+    // Stryker disable ConditionalExpression,StringLiteral: the generic branch below assigns the same property, so skipping a specific branch gives the same patch
     if (field === 'keywords') patch.keywords = after as string[]
     else if (field === 'attributes') patch.attributes = after as Record<string, unknown>
+    // Stryker restore ConditionalExpression,StringLiteral
     else patch[field] = after as string
   }
   return { ok: true, patch, apply, skipped }

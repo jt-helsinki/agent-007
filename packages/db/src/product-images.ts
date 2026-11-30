@@ -44,6 +44,7 @@ async function lockProduct(tx: DbOrTx, workspaceId: string, productId: string) {
 
 /** Material edit: bumps the version once (image order and the primary image are part of the listing payload). */
 async function bumpVersion(tx: DbOrTx, workspaceId: string, productId: string): Promise<number> {
+  // Stryker disable next-line ConditionalExpression,StringLiteral,CallExpression: a self-check of the domain classification (images are a version-bumping field): it cannot fire while that constant holds
   if (!classifyEdit(['images']).bumpsVersion) throw new Error('images must be a version-bumping field')
   const [row] = await tx
     .update(products)
@@ -166,12 +167,14 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
       .update(telegramFiles)
       .set({ productImageId: null, downloadState: 'failed', lastError: FILE_ERROR_IMAGE_DELETED, version: sql`${telegramFiles.version} + 1` })
       .where(and(eq(telegramFiles.productImageId, removed.id), eq(telegramFiles.workspaceId, input.workspaceId)))
+    // Stryker disable BlockStatement,ConditionalExpression,EqualityOperator,StringLiteral: the only foreign key to an image row that can still exist here is the Telegram file row detached just above, so the 23503 branch has no reachable cause today; it is a guard for a future reference
     try {
       await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.id, removed.id), eq(productImages.workspaceId, input.workspaceId))))
     } catch (error) {
       if (pgErrorOf(error).code === '23503') throw new ProductError('image_in_use')
       throw error
     }
+    // Stryker restore BlockStatement,ConditionalExpression,EqualityOperator,StringLiteral
     const rest = images.filter((i) => i.id !== removed.id)
     const nextPrimary = rest.find((i) => i.mediaKind === 'image') // never a video; none when only videos remain
     for (const [position, image] of rest.entries()) {

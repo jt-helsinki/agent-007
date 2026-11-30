@@ -24,6 +24,21 @@ export function testDatabaseName(env: Record<string, string | undefined> = proce
   const raw = env.MARKETPLACE_TEST_DB
   return raw === undefined || raw === '' ? DEFAULT_TEST_DATABASE_NAME : assertTestDatabaseName(raw)
 }
+/**
+ * Mutation testing (task C10, docs/mutation-testing.md): with MARKETPLACE_TEST_DB_PER_WORKER=1 inside a Stryker test runner process
+ * (STRYKER_MUTATOR_WORKER, a number), rewrites MARKETPLACE_TEST_DB to `<base>w<n>` (`marketplace_test_w<n>` for the default) and
+ * consumes the opt-in, so every runner uses its own database and parallel sandboxes never share one. Called once, when the vitest
+ * config is loaded; tests that set MARKETPLACE_TEST_DB themselves are unaffected. Returns the name in effect.
+ */
+export function applyPerWorkerTestDatabase(env: Record<string, string | undefined> = process.env): string {
+  const base = testDatabaseName(env)
+  const worker = env.STRYKER_MUTATOR_WORKER
+  if (env.MARKETPLACE_TEST_DB_PER_WORKER !== '1' || worker === undefined || !/^[0-9]{1,4}$/.test(worker)) return base
+  const name = assertTestDatabaseName(base === DEFAULT_TEST_DATABASE_NAME ? `${base}_w${worker}` : `${base}w${worker}`)
+  env.MARKETPLACE_TEST_DB = name
+  delete env.MARKETPLACE_TEST_DB_PER_WORKER
+  return name
+}
 /** Scratch database for the "migrations apply from an empty database" test: `<name>_empty`. */
 export function testEmptyDatabaseName(env: Record<string, string | undefined> = process.env): string {
   return `${testDatabaseName(env)}_empty`

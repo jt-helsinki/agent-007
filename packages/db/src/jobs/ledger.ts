@@ -32,6 +32,7 @@ export async function markJobSucceeded(db: Db, queueJobId: string, attempts: num
  * to `queued` with `run_at` set to Graphile's next attempt time, `now + exp(least(attempts, 10))` seconds (the same formula
  * Graphile applies; the queue's own `run_at` is authoritative and reconciliation can resync).
  */
+// Stryker disable next-line ArrayDeclaration: the default list of extra secrets: a placeholder entry never occurs in an error message
 export async function markJobAttemptFailed(db: Db, queueJobId: string, attempts: number, maxAttempts: number, error: unknown, secrets: readonly string[] = [], forceFinal = false): Promise<'retrying' | 'failed'> {
   const final = forceFinal || attempts >= maxAttempts
   const lastError = describeError(error, secrets)

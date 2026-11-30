@@ -12,6 +12,7 @@ const SCRUBBERS: Array<[RegExp, string]> = [
 ]
 
 /** One scrubbed line: literal `extraSecrets` removed, URLs, bearer tokens, `password=...` pairs and long opaque strings masked, truncated. */
+// Stryker disable next-line ArrayDeclaration: the default list of extra secrets: a placeholder entry never occurs in a message
 export function scrubText(text: string, extraSecrets: readonly string[] = [], max: number = MAX_MESSAGE): string {
   let message = text
   for (const secret of extraSecrets) if (secret.length >= 4) message = message.replaceAll(secret, '[redacted]')
@@ -21,6 +22,7 @@ export function scrubText(text: string, extraSecrets: readonly string[] = [], ma
 }
 
 /** `Name: short message`, single line, scrubbed, at most 200 characters. `extraSecrets` are literal strings to remove first. */
+// Stryker disable next-line ArrayDeclaration: the default list of extra secrets: a placeholder entry never occurs in a message
 export function describeError(error: unknown, extraSecrets: readonly string[] = []): string {
   const name = error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(error.name) ? error.name : 'Error'
   const message = scrubText(error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown error', extraSecrets)

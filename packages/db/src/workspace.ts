@@ -29,17 +29,21 @@ export async function findWorkspaceForUser(db: DbOrTx, userId: string): Promise<
  */
 export async function ensureWorkspaceForOwner(db: Db, userId: string): Promise<WorkspaceInfo> {
   const existing = await findWorkspaceForUser(db, userId)
+  // Stryker disable next-line ConditionalExpression: a fast path: the transaction below finds the same membership again and returns the same workspace
   if (existing) return existing
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(${ADVISORY_LOCKS.ensureWorkspace})`)
     const again = await findWorkspaceForUser(tx, userId)
+    // Stryker disable next-line ConditionalExpression: the same fast path after the lock: without it the code below finds the existing workspace and membership and returns the same value
     if (again) return again
     let [workspace] = await tx.select().from(workspaces).limit(1)
     if (!workspace) [workspace] = await tx.insert(workspaces).values({ name: 'Marketplace' }).returning()
     const [owner] = await tx
+      // Stryker disable next-line ObjectLiteral: selecting every column instead of one gives the same owner row
       .select({ userId: memberships.userId })
       .from(memberships)
       .where(and(eq(memberships.workspaceId, workspace!.id), eq(memberships.role, 'owner')))
+    // Stryker disable next-line ConditionalExpression: the same user is answered by the lookup above before this point, so `owner.userId !== userId` is always true here
     if (owner && owner.userId !== userId) throw new Error('workspace already has a different owner')
     await tx.insert(memberships).values({ workspaceId: workspace!.id, userId, role: 'owner' }).onConflictDoNothing()
     return infoOf(workspace!)

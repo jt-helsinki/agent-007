@@ -39,6 +39,7 @@ function write(value: unknown, depth: number, path: string): string {
   if (depth > MAX_DEPTH) throw new CanonicalError(`${path}: nested deeper than ${MAX_DEPTH} levels`)
   if (value === null) return 'null'
   switch (typeof value) {
+    // Stryker disable next-line ConditionalExpression: a boolean falling through to the string case still serialises as true or false
     case 'boolean':
       return value ? 'true' : 'false'
     case 'string':
@@ -48,6 +49,7 @@ function write(value: unknown, depth: number, path: string): string {
       return JSON.stringify(value.toString())
     case 'number':
       if (!Number.isSafeInteger(value)) throw new CanonicalError(`${path}: only safe integers are allowed (no floats, NaN or Infinity)`)
+      // Stryker disable next-line ConditionalExpression: String(-0) is already '0'
       return value === 0 ? '0' : String(value)
     case 'undefined':
       throw new CanonicalError(`${path}: undefined is not allowed (omit the key or use null)`)
@@ -70,6 +72,7 @@ function write(value: unknown, depth: number, path: string): string {
         const descriptor = Object.getOwnPropertyDescriptor(value, key)!
         if (!('value' in descriptor)) throw new CanonicalError(`${path}.${key}: getters and setters are not allowed`)
         const item: unknown = descriptor.value
+        // Stryker disable next-line ConditionalExpression: without it write(undefined) throws the same message for the same path
         if (item === undefined) throw new CanonicalError(`${path}.${key}: undefined is not allowed (omit the key or use null)`)
         parts.push(`${JSON.stringify(key)}:${write(item, depth + 1, `${path}.${key}`)}`)
       }
@@ -101,12 +104,14 @@ export function sha256Bytes(bytes: Uint8Array): string {
   data.set(bytes)
   data[bytes.length] = 0x80
   const view = new DataView(data.buffer)
+  // Stryker disable next-line ArithmeticOperator,CallExpression: the high word of the bit length only differs for inputs of 512 MiB and more, and setUint32 wraps the product to zero anyway
   view.setUint32(paddedLength - 8, Math.floor(bitLength / 2 ** 32))
   view.setUint32(paddedLength - 4, bitLength >>> 0)
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
   const w = new Uint32Array(64)
   for (let offset = 0; offset < paddedLength; offset += 64) {
     for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4)
+    // Stryker disable next-line EqualityOperator: w is a Uint32Array(64): a write to index 64 is dropped
     for (let i = 16; i < 64; i++) {
       const w15 = w[i - 15]!
       const w2 = w[i - 2]!

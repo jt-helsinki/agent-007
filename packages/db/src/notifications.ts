@@ -93,6 +93,7 @@ export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInpu
       .select({ id: notifications.id })
       .from(notifications)
       .where(and(eq(notifications.workspaceId, input.workspaceId), eq(notifications.channel, TELEGRAM_CHANNEL), eq(notifications.dedupKey, dedupKey)))
+    // Stryker disable next-line ConditionalExpression,StringLiteral: unreachable: the insert only conflicts with a row that exists, and rows are never deleted
     if (!existing) throw new NotificationStoreError('not_found', 'the notification vanished during enqueue')
     return { notificationId: existing.id, dedupKey, created: false }
   }
@@ -197,6 +198,7 @@ export async function markNotificationSuppressed(db: DbOrTx, workspaceId: string
  * Records a failure with a scrubbed `Name: short message` (`secrets` are literals to remove first, for example the chat id).
  * `final` true: pending -> failed (terminal). False: stays pending, the queue retries.
  */
+// Stryker disable next-line ArrayDeclaration: the default list of extra secrets: a placeholder entry never occurs in an error message
 export async function recordNotificationFailure(db: DbOrTx, workspaceId: string, notificationId: string, error: unknown, final: boolean, secrets: readonly string[] = []): Promise<void> {
   await db
     .update(notifications)
@@ -210,6 +212,7 @@ export type NotificationSettings = { enabled: boolean; chatId: string | null }
 export async function readNotificationSettings(db: DbOrTx, workspaceId: string): Promise<NotificationSettings> {
   const [row] = await db.select({ value: settings.value }).from(settings).where(and(eq(settings.workspaceId, workspaceId), eq(settings.key, NOTIFICATION_SETTINGS_KEY)))
   const value = row?.value as { enabled?: unknown; chatId?: unknown } | undefined
+  // Stryker disable next-line ConditionalExpression: a non-object value has no `enabled` property, so the last test also answers disabled for it
   if (!value || typeof value !== 'object' || value.enabled !== true) return { enabled: false, chatId: null }
   const chatId = typeof value.chatId === 'string' && /^-?\d{1,20}$/.test(value.chatId) ? value.chatId : null
   return { enabled: chatId !== null, chatId }

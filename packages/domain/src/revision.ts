@@ -161,6 +161,7 @@ export type PublishAccount = {
 function isMissing(value: unknown): boolean {
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return /^[\s ]*$/.test(value)
+  // Stryker disable next-line ConditionalExpression: the object branch below gives the same answer for arrays (Object.keys of an empty array is empty)
   if (Array.isArray(value)) return value.length === 0
   if (typeof value === 'object') return Object.keys(value).length === 0
   return false

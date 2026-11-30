@@ -182,6 +182,7 @@ export async function deriveImage(
   } catch {
     throw new ImageRejectedError('corrupt')
   }
+  // Stryker disable next-line ConditionalExpression,EqualityOperator,ArithmeticOperator,StringLiteral: a second check after decoding; for every file inspectImage accepted, the decoded size equals the header size, so it cannot fire
   if (bitmap.width * bitmap.height > (options.limits ?? DEFAULT_IMAGE_LIMITS).maxPixels) throw new ImageRejectedError('dimensions_too_large')
 
   const variants: DerivedVariant[] = []

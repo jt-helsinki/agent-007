@@ -61,9 +61,11 @@ export const PRODUCT_TRANSITIONS: readonly { readonly from: ProductStatus; reado
 const NO_FLAGS: ProductFlags = { criticalExposure: false, uncertain: false, waitingForStock: false }
 const flags = (over: Partial<ProductFlags>): ProductFlags => ({ ...NO_FLAGS, ...over })
 
+// Stryker disable next-line ConditionalExpression: Number.isSafeInteger is already false for every non-number
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 
 const stay = (from: ProductStatus, over: Partial<ProductFlags> = {}): ProductTransition => ({ ok: true, from, status: from, changed: false, flags: flags(over) })
+// Stryker disable next-line ConditionalExpression: move() is only called with a different target status, so changed is always true
 const move = (from: ProductStatus, status: ProductStatus): ProductTransition => ({ ok: true, from, status, changed: from !== status, flags: NO_FLAGS })
 const fail = (code: ProductStateError['code'], from: ProductStatus, event: ProductEventType): ProductTransition => ({ ok: false, error: { code, from, event } })
 
@@ -83,6 +85,7 @@ export function nextProductStatus(from: ProductStatus, event: ProductEvent): Pro
     case 'sale_committed': {
       const e = event as Extract<ProductEvent, { type: typeof type }>
       if (!isCount(e.onHandAfter)) return fail('invalid_event', from, type)
+      // Stryker disable next-line ConditionalExpression,StringLiteral: without it a SOLD product with no units on hand takes move(SOLD, SOLD), which is the same result as stay()
       if (from === 'SOLD') return stay(from)
       return e.onHandAfter === 0 ? move(from, 'SOLD') : stay(from) // units still on hand (even if all reserved) are not SOLD (A19)
     }
