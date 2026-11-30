@@ -21,3 +21,5 @@ infrastructure/docker/stack.env
 *.key
 *.log
 .DS_Store
+**/.stryker
+.stryker-tmp-*

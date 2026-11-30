@@ -135,7 +135,9 @@ describe('intake: albums, duplicates and order', () => {
     expect(job!.payload).toEqual({ workspaceId: w, submissionId: a.submissionId })
     expect(job!.run_at.getTime()).toBe(at(2000 + 4000).getTime())
     expect(job!.queue_name).toMatch(/^tg:[0-9a-f]{16}$/)
-    expect(JSON.stringify(job)).not.toContain('111') // the chat id is not in the queue
+    // the chat id is not in the queue: no payload field holds it (compared as values, not as a substring of random UUIDs and timestamps)
+    expect(Object.values(job!.payload).map(String)).not.toContain(String(CHAT))
+    expect(Object.keys(job!.payload).sort()).toEqual(['submissionId', 'workspaceId'])
     const ledger = (await pool.query(`select status, entity_type from job_records where job_type = 'telegram.finalise_submission'`)).rows
     expect(ledger).toEqual([{ status: 'queued', entity_type: 'telegram_submission' }])
   })

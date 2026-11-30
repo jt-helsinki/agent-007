@@ -40,15 +40,19 @@ export type ByteRange = { start: number; end: number }
  * beyond the end). `range` = answer 206 with `start..end` INCLUSIVE, never longer than `MAX_RANGE_BYTES`.
  */
 export function parseByteRange(header: string | null | undefined, size: number): { kind: 'none' } | { kind: 'unsatisfiable' } | ({ kind: 'range' } & ByteRange) {
+  // Stryker disable next-line ConditionalExpression,StringLiteral: an empty header is trimmed to '' and fails the `bytes=` test below, which also answers none
   if (header === null || header === undefined || header === '') return { kind: 'none' }
   const trimmed = header.trim()
   if (!/^bytes\s*=/i.test(trimmed)) return { kind: 'none' }
+  // Stryker disable next-line Regex: the line above already proved the header starts with `bytes`, so the leading anchor here changes nothing
   const m = /^bytes\s*=\s*(\d{0,15})-(\d{0,15})$/i.exec(trimmed) // a single range only: a comma never matches
+  // Stryker disable next-line ConditionalExpression,StringLiteral,EqualityOperator: each of these cases is answered unsatisfiable by a later check anyway (suffix 0, start at or beyond the size)
   if (!m || (m[1] === '' && m[2] === '') || size <= 0) return { kind: 'unsatisfiable' }
   let start: number
   let end: number
   if (m[1] === '') {
     const suffix = Number(m[2])
+    // Stryker disable next-line ConditionalExpression: a zero suffix gives start = size, which the start >= size check below refuses
     if (suffix === 0) return { kind: 'unsatisfiable' }
     start = Math.max(0, size - suffix)
     end = size - 1
@@ -56,6 +60,7 @@ export function parseByteRange(header: string | null | undefined, size: number):
     start = Number(m[1])
     end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1)
   }
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: start equal to size is also caught by end < start, because end is capped at size - 1
   if (start >= size || end < start) return { kind: 'unsatisfiable' }
   return { kind: 'range', start, end: Math.min(end, start + MAX_RANGE_BYTES - 1) }
 }

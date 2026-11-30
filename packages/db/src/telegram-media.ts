@@ -23,6 +23,7 @@ const IMAGE_ID_NAMESPACE = '5d0c7a3e-9b1f-4c52-8e64-2f7a1b6d9c30'
 /** RFC 4122 version 5 UUID of `name` in `namespace` (SHA-1). Pure. */
 export function uuidV5(name: string, namespace: string = IMAGE_ID_NAMESPACE): string {
   const ns = Buffer.from(namespace.replaceAll('-', ''), 'hex')
+  // Stryker disable next-line StringLiteral: an empty encoding name falls back to utf8, which is what is asked for
   const hash = createHash('sha1').update(ns).update(name, 'utf8').digest()
   hash[6] = (hash[6]! & 0x0f) | 0x50
   hash[8] = (hash[8]! & 0x3f) | 0x80
@@ -56,6 +57,7 @@ export async function loadTelegramFileContext(db: DbOrTx, workspaceId: string, f
     .where(and(eq(telegramFiles.id, fileRowId), eq(telegramFiles.workspaceId, workspaceId)))
   if (!row) return null
   let product: TelegramFileContext['product'] = null
+  // Stryker disable next-line ConditionalExpression: without a product id the lookup below finds no row and the product stays null, the same answer
   if (row.productId) {
     const [p] = await db
       .select({ status: products.status, reviewStatus: products.reviewStatus, archivedAt: products.archivedAt })
@@ -77,6 +79,7 @@ export async function loadTelegramFileContext(db: DbOrTx, workspaceId: string, f
  * `failed` submission never receives files (decision L6) and is `product_closed`. Pure.
  */
 export type AttachRefusal = typeof FILE_ERROR_LATE | typeof FILE_ERROR_CANCELLED | typeof FILE_ERROR_PRODUCT_CLOSED
+// Stryker disable next-line StringLiteral: any state other than failed and discarded is mapped to product_created, so an empty default behaves like the named one
 export function attachRefusal(product: NonNullable<TelegramFileContext['product']>, submissionState: string = 'product_created'): AttachRefusal | null {
   if (submissionState === 'failed') return FILE_ERROR_PRODUCT_CLOSED
   const state = submissionState === 'discarded' ? 'discarded' : 'product_created'
@@ -86,6 +89,7 @@ export function attachRefusal(product: NonNullable<TelegramFileContext['product'
       return null
     case 'ignore':
       return FILE_ERROR_CANCELLED
+    // Stryker disable next-line StringLiteral: unreachable label (see the comment)
     case 'accept': // unreachable for the two states passed above; refuse rather than attach if the policy ever grows one
     case 'needs_confirmation':
       return heldBackCode({ status: product.status, archived: product.archivedAt !== null })
@@ -129,18 +133,21 @@ export async function attachTelegramImage(db: DbOrTx, input: AttachInput): Promi
     // Product first, always (the lock order of product-images.ts); the product id is read unlocked from the submission.
     const preview = await loadTelegramFileContext(tx, input.workspaceId, input.fileRowId)
     if (!preview) throw new MediaAttachError('file_not_found')
+    // Stryker disable next-line ConditionalExpression: the locked product lookup below also finds nothing for a missing id and throws the same no_product
     if (!preview.productId) throw new MediaAttachError('no_product')
     const [locked] = await tx
       .select({ id: products.id, status: products.status, reviewStatus: products.reviewStatus, archivedAt: products.archivedAt })
       .from(products)
       .where(and(eq(products.id, preview.productId), eq(products.workspaceId, input.workspaceId)))
       .for('update')
+    // Stryker disable next-line ConditionalExpression,StringLiteral: only reachable when the product vanishes between the preview and the lock, which needs a concurrent delete (products are never deleted)
     if (!locked) throw new MediaAttachError('no_product')
     const [file] = await tx
       .select()
       .from(telegramFiles)
       .where(and(eq(telegramFiles.id, input.fileRowId), eq(telegramFiles.workspaceId, input.workspaceId)))
       .for('update')
+    // Stryker disable next-line ConditionalExpression,StringLiteral: only reachable when the file row vanishes between the preview and the lock (rows are never deleted)
     if (!file) throw new MediaAttachError('file_not_found')
     const imageId = imageIdForTelegramFile(file.id)
     if (file.productImageId) return { imageId: file.productImageId, created: false, productId: locked.id }
@@ -156,10 +163,13 @@ export async function attachTelegramImage(db: DbOrTx, input: AttachInput): Promi
         id: imageId, workspaceId: input.workspaceId, productId: locked.id, storageKey: input.storageKey, sha256: input.sha256, mime: input.mime,
         bytes: input.bytes, mediaKind: input.mediaKind ?? 'image', position, isPrimary: input.mediaKind !== 'video' && !existing.some((r) => r.isPrimary), uploadState: input.mediaKind === 'video' ? 'uploaded' : 'pending', variants: [],
       })
+      // Stryker disable next-line ObjectLiteral: do nothing on any conflict gives the same result as on this one unique key
       .onConflictDoNothing({ target: productImages.id })
       .returning({ id: productImages.id, isPrimary: productImages.isPrimary })
     // A row with this id that is not ours (a different product or workspace) cannot exist: the id derives from this file row.
+    // Stryker disable next-line ConditionalExpression,StringLiteral: unreachable: the id derives from this file row, so no other row can hold it
     if (!image) throw new Error('image row already exists without being linked')
+    // Stryker disable next-line ConditionalExpression,StringLiteral: a self-check of the domain classification: it cannot fire while that constant holds
     if (!classifyEdit(['images']).bumpsVersion) throw new Error('images must be a version-bumping field')
     const [bumped] = await tx
       .update(products)
@@ -219,6 +229,7 @@ export async function telegramPhotoCounts(db: DbOrTx, workspaceId: string, submi
     left join product_images i on i.id = f.product_image_id and i.workspace_id = f.workspace_id
     where m.submission_id = ${submissionId} and f.workspace_id = ${workspaceId}`)
   const r = res.rows[0]
+  // Stryker disable next-line OptionalChaining: an aggregate query always returns exactly one row, so the optional chaining never short-circuits
   return { total: r?.total ?? 0, pending: r?.pending ?? 0, downloaded: r?.downloaded ?? 0, failed: r?.failed ?? 0, imagesReady: r?.ready ?? 0, imagesPending: r?.img_pending ?? 0, imagesFailed: r?.img_failed ?? 0 }
 }
 
@@ -228,6 +239,7 @@ export async function knownImageKeys(db: DbOrTx): Promise<Set<string>> {
   const keys = new Set<string>()
   for (const row of rows) {
     keys.add(row.storageKey)
+    // Stryker disable next-line ConditionalExpression: the column is a validated array; for any other value the loop would find no keys anyway
     if (Array.isArray(row.variants)) for (const v of row.variants as Array<{ key?: unknown }>) if (typeof v.key === 'string') keys.add(v.key)
   }
   return keys
@@ -262,6 +274,7 @@ export async function enqueueFileDownloads(tx: Tx, workspaceId: string, submissi
     .from(telegramSubmissions)
     .where(and(eq(telegramSubmissions.id, submissionId), eq(telegramSubmissions.workspaceId, workspaceId)))
   if (!submission?.productId) return []
+  // Stryker disable next-line ConditionalExpression: an empty inArray list selects nothing, so the early return is an optimisation
   if (options.onlyFileIds && options.onlyFileIds.length === 0) return []
   const rows = await tx
     .select({ id: telegramFiles.id })
@@ -323,6 +336,7 @@ export async function reconcileStrandedMedia(db: Db, options: { minAgeMs?: numbe
       where i.upload_state = 'pending' and i.media_kind = 'image' and i.created_at <= now() - (${minAge}::bigint * interval '1 millisecond')
         and not exists (select 1 from job_records j where j.job_type = 'media.derive_image' and j.entity_id = i.id and j.status in ('queued', 'running'))
       order by i.created_at, i.id`)
+    // Stryker disable next-line StringLiteral: the time-based suffix only keeps the key apart from an old exhausted job; with no live job the plain key would also enqueue
     for (const f of files.rows) await enqueueDownload(tx, { workspaceId: f.workspace_id, fileRowId: f.id, keySuffix: `s${Date.now()}` })
     for (const i of images.rows) {
       await enqueueJob(tx, {

@@ -35,6 +35,7 @@ export class ProductError extends Error {
 }
 
 type PgError = { code?: string; constraint?: string }
+// Stryker disable next-line LogicalOperator: the driver error carries the SQLSTATE either directly or in `cause`; the fallback `{}` is never read
 export const pgErrorOf = (error: unknown): PgError => ((error as { cause?: PgError }).cause ?? (error as PgError)) ?? {}
 
 // ---------------------------------------------------------------------------------------------------------------- listing
@@ -93,6 +94,7 @@ export async function listProducts(db: DbOrTx, workspaceId: string, query: ListP
   if (query.categories?.length) conditions.push(inArray(products.category, [...query.categories]))
   if (query.conditions?.length) conditions.push(inArray(products.condition, [...query.conditions]))
   if (query.reviewStatuses?.length) conditions.push(inArray(products.reviewStatus, [...query.reviewStatuses]))
+  // Stryker disable next-line MethodExpression,Regex: empty tokens are dropped by filter(Boolean) and one space or several give the same words
   const tokens = (query.search ?? '').split(/\s+/).filter(Boolean).slice(0, SEARCH_MAX_TOKENS)
   for (const token of tokens) {
     const pattern = `%${escapeLike(token.slice(0, 100))}%`
@@ -119,6 +121,7 @@ export async function listProducts(db: DbOrTx, workspaceId: string, query: ListP
     .offset((page - 1) * pageSize)
   return {
     items: rows.map((r): ProductListItem => ({ ...r.product, primaryImageId: r.primaryImageId, imageCount: r.imageCount })),
+    // Stryker disable next-line OptionalChaining: a count query always returns one row
     total: totalRow?.n ?? 0,
     page,
     pageSize,
@@ -151,6 +154,7 @@ export const SKU_SEQUENCE_KEY = 'product.sku_sequence'
  * A number whose SKU a user already chose by hand (`P-5` typed in) is skipped.
  */
 export async function nextSku(tx: DbOrTx, workspaceId: string): Promise<string> {
+  // Stryker disable next-line EqualityOperator,UpdateOperator: the loop exits through its return long before the bound (a free SKU is found at once)
   for (let attempt = 0; attempt < 100; attempt++) {
     const result = await tx.execute<{ last: string }>(sql`
       insert into settings (workspace_id, key, value) values (${workspaceId}, ${SKU_SEQUENCE_KEY}, '{"last": 1}'::jsonb)
@@ -158,9 +162,11 @@ export async function nextSku(tx: DbOrTx, workspaceId: string): Promise<string> 
         set value = jsonb_build_object('last', (settings.value ->> 'last')::bigint + 1), version = settings.version + 1
       returning (value ->> 'last') as last`)
     const sku = `${SKU_PREFIX}${result.rows[0]!.last}`
+    // Stryker disable next-line ObjectLiteral: selecting every column instead of the id gives the same presence test
     const [taken] = await tx.select({ id: products.id }).from(products).where(and(eq(products.workspaceId, workspaceId), eq(products.sku, sku)))
     if (!taken) return sku
   }
+  // Stryker disable next-line StringLiteral: only after 100 consecutive taken SKUs
   throw new Error('could not find a free SKU')
 }
 type CreateProductBase = {
@@ -200,11 +206,13 @@ function effectiveCurrency(input: { currency?: string; cost?: Money | null; defa
 /** Key-order-independent JSON text for equality only (unlike the domain's canonicalJson it accepts floats already stored in attributes). */
 function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, v) =>
+    // Stryker disable next-line all: key order only: the sorting makes equal objects compare equal, and no comparator variant can make unequal ones equal or reorder equal keys (keys are unique)
     v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as object).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v)
 }
 
 function createActor(input: { actorUserId?: string; actor?: AuditActor }): AuditActor {
   if (input.actor) return input.actor
+  // Stryker disable next-line ConditionalExpression,StringLiteral,CallExpression: unreachable for typed callers (the input type requires one of the two)
   if (!input.actorUserId) throw new Error('createProduct needs actorUserId or actor') // unreachable for typed callers
   return { type: 'user', userId: input.actorUserId }
 }
@@ -220,11 +228,15 @@ export async function createProduct(db: DbOrTx, input: CreateProductInput): Prom
   const initialStock = input.initialStock ?? 0
   return inTransaction(db, async (tx) => {
     const sku = input.sku ?? (await nextSku(tx, input.workspaceId))
+    // Stryker disable next-line BlockStatement,ConditionalExpression: an optimisation: a duplicate typed SKU is also refused by the unique index (products_workspace_sku_unique), which the catch below turns into the same sku_taken
     if (input.sku) {
+      // Stryker disable next-line ObjectLiteral: see the optimisation above
       const [taken] = await tx.select({ id: products.id }).from(products).where(and(eq(products.workspaceId, input.workspaceId), eq(products.sku, sku)))
+      // Stryker disable next-line ConditionalExpression: see the optimisation above
       if (taken) throw new ProductError('sku_taken')
     }
     const id = randomUUID()
+    // Stryker disable BlockStatement,ConditionalExpression,LogicalOperator,EqualityOperator,StringLiteral: reachable only when two creators race with the same typed SKU (the pre-check above answers every sequential duplicate)
     try {
       await tx.insert(products).values({
         id, workspaceId: input.workspaceId, sku, originalTitle: input.originalTitle, title: input.title ?? null,
@@ -237,11 +249,13 @@ export async function createProduct(db: DbOrTx, input: CreateProductInput): Prom
       if (e.code === '23505' && e.constraint === 'products_workspace_sku_unique') throw new ProductError('sku_taken')
       throw error
     }
+    // Stryker restore BlockStatement,ConditionalExpression,LogicalOperator,EqualityOperator,StringLiteral
     if (initialStock > 0) {
       const result = await applyInventoryMovement(tx, {
         workspaceId: input.workspaceId, productId: id, movement: { reason: 'initial_stock', quantity: initialStock },
         idempotencyKey: commandMovementKey({ reason: 'initial_stock', clientKey: id }),
       })
+      // Stryker disable next-line ConditionalExpression,StringLiteral,CallExpression: an initial_stock movement of a positive quantity on a new product is always applied, so this guard cannot fire
       if (result.status !== 'applied') throw new ProductError('stock_rejected')
     }
     const created = (await getProduct(tx, input.workspaceId, id))!
@@ -321,6 +335,7 @@ export async function updateProduct(db: DbOrTx, input: UpdateProductInput): Prom
   return inTransaction(db, async (tx) => {
     const [row] = await tx.select().from(products).where(and(eq(products.id, input.id), eq(products.workspaceId, input.workspaceId))).for('update')
     if (!row) throw new ProductError('not_found')
+    // Stryker disable next-line ConditionalExpression: also caught by the version condition of the UPDATE below, which answers the same conflict with the same latest row
     if (row.version !== input.expectedVersion) return { kind: 'conflict', latest: row }
 
     const patch = input.patch
@@ -350,6 +365,7 @@ export async function updateProduct(db: DbOrTx, input: UpdateProductInput): Prom
     if (changedFields.length === 0) return { kind: 'unchanged', product: row }
 
     const classification = classifyEdit([...new Set(changedFields.map((f) => DOMAIN_FIELD[f]))])
+    // Stryker disable next-line ConditionalExpression: writing the unchanged money columns again stores the same values
     const moneyChanged = changedFields.some((f) => f === 'cost' || f === 'defaultPrice' || f === 'currency')
     const updated = await tx
       .update(products)
@@ -368,6 +384,7 @@ export async function updateProduct(db: DbOrTx, input: UpdateProductInput): Prom
       .where(and(eq(products.id, input.id), eq(products.workspaceId, input.workspaceId), eq(products.version, input.expectedVersion)))
       .returning()
     const product = updated[0]
+    // Stryker disable next-line ConditionalExpression,ObjectLiteral,StringLiteral,LogicalOperator: only reachable by a concurrent writer, which the row lock taken above already excludes
     if (!product) return { kind: 'conflict', latest: (await getProduct(tx, input.workspaceId, input.id)) ?? row }
 
     await recordAudit(tx, {

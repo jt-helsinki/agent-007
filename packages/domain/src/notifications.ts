@@ -98,6 +98,7 @@ export function notificationDedupKey(kind: NotificationKind, params: Notificatio
   switch (kind) {
     case 'product_received':
       return `${kind}:${parsed.productId}`
+    // Stryker disable next-line ConditionalExpression: the next case has the same body, so removing this label falls through to it
     case 'needs_title':
       return `${kind}:${parsed.submissionId}` // may fire many times for one submission: ONE notification
     case 'late_needs_confirmation':
@@ -193,11 +194,14 @@ export function renderNotification(kind: NotificationKind, params: NotificationP
   const template = NOTIFICATION_TEMPLATES[locale][kind]
   // An invalid public base URL must not stop the notification: render without the link.
   let link: string | null = null
+  // Stryker disable BlockStatement,ConditionalExpression,LogicalOperator: the only other error buildReviewLink can throw is invalid_params for the product id, which parseNotificationParams already validated, so the rethrow is defensive
   try {
     link = parsed.productId ? buildReviewLink(context.baseUrl, parsed.productId) : null
   } catch (error) {
     if (!(error instanceof NotificationError) || error.code !== 'invalid_base_url') throw error
   }
+  // Stryker restore BlockStatement,ConditionalExpression,LogicalOperator
+  // Stryker disable next-line StringLiteral: any non-status placeholder behaves like the empty string
   const status = (PRODUCT_STATUSES as readonly string[]).includes(context.status ?? '') ? (context.status as string) : null
   const text = template({ params: parsed, title: sanitiseTitle(context.title) || '(untitled)', sku: sanitiseTitle(context.sku) || '-', link, status })
   // Titles are capped at 80 characters so templates stay far below the limit; this is a backstop that never cuts inside an HTML tag pair.

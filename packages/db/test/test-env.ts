@@ -1,5 +1,7 @@
 import { loadEnv } from 'vite'
-import { testDatabaseName } from '../src/testing.ts'
+import { applyPerWorkerTestDatabase, testDatabaseName } from '../src/testing.ts'
+
+applyPerWorkerTestDatabase() // mutation runs only (task C10): one database per Stryker runner, before anything reads the name
 
 /** The OWNER connection string pointed at the test database (marketplace_test or MARKETPLACE_TEST_DB; from the environment or apps/web/.env), or undefined. */
 export function ownerTestUrl(mode = 'test'): string | undefined {

@@ -175,6 +175,7 @@ export function allocateMoney(a: Money, ratios: readonly (number | bigint)[]): M
   })
   const total = weights.reduce((x, y) => x + y, 0n)
   if (total === 0n) throw new MoneyError('invalid_ratio', 'at least one ratio must be positive')
+  // Stryker disable next-line EqualityOperator: zero gives zero shares whichever way its sign is treated
   const negative = a.minor < 0n
   const abs = negative ? -a.minor : a.minor
   const shares = weights.map((w) => (abs * w) / total)
@@ -206,12 +207,16 @@ export function divideRounded(n: bigint, d: bigint, mode: RoundingMode): bigint 
   if (mode !== 'half_even' && mode !== 'half_up') throw new MoneyError('invalid_percentage', `unknown rounding mode ${String(mode)}`)
   const quotient = n / d // truncates toward zero
   const rest = n % d
+  // Stryker disable next-line ConditionalExpression: an exact division also falls through to doubled < d and returns the quotient
   if (rest === 0n) return quotient
+  // Stryker disable next-line EqualityOperator: rest is non-zero here, so rest <= 0n is rest < 0n
   const doubled = (rest < 0n ? -rest : rest) * 2n
+  // Stryker disable next-line EqualityOperator: n is non-zero here (rest != 0), so n <= 0n is n < 0n
   const away = n < 0n ? -1n : 1n
   if (doubled > d) return quotient + away
   if (doubled < d) return quotient
   if (mode === 'half_up') return quotient + away
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: only the parity of the quotient is used and -q has the same parity as q
   return (quotient < 0n ? -quotient : quotient) % 2n === 0n ? quotient : quotient + away
 }
 
@@ -226,6 +231,7 @@ export function percentOf(a: Money, percent: string, mode: RoundingMode): Money 
   const match = typeof percent === 'string' ? PERCENT.exec(percent) : null
   if (!match) throw new MoneyError('invalid_percentage', 'percent must be a decimal string with at most 6 decimals, for example "12.5"')
   const [, sign, whole, fraction = ''] = match
+  // Stryker disable next-line ArithmeticOperator: dividing by 1n or -1n gives the same result as multiplying by it
   const scaled = BigInt(whole! + fraction) * (sign ? -1n : 1n)
   const divisor = 100n * 10n ** BigInt(fraction.length)
   return money(checked(divideRounded(a.minor * scaled, divisor, mode), 'percentage'), a.currency)

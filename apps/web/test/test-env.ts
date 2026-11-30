@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadEnv } from 'vite'
 
-import { testDatabaseName } from '@marketplace/db/testing'
+import { applyPerWorkerTestDatabase, testDatabaseName } from '@marketplace/db/testing'
+
+applyPerWorkerTestDatabase() // mutation runs only (task C10): one database per Stryker runner, before anything reads the name
 
 // NOTE (shared cluster): by default every checkout uses the one database marketplace_test on the shared Docker Postgres. Parallel
 // worktrees/agents should each `export MARKETPLACE_TEST_DB=marketplace_test_<suffix>` (see docs/agentic-kit.md). A "drifted: drop it

@@ -2,7 +2,7 @@ import { Pool } from 'pg'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ensureAppRole } from '../src/app-role.ts'
 import {
-  assertTestDatabaseUrl, databaseUrlFor, dropStrayTestObjects, dropTestDatabase, prepareTestDatabase, TEST_APP_PASSWORD, testAppRoleName, testAppRoleUrl, testDatabaseName, testEmptyDatabaseName,
+  applyPerWorkerTestDatabase, assertTestDatabaseUrl, databaseUrlFor, dropStrayTestObjects, dropTestDatabase, prepareTestDatabase, TEST_APP_PASSWORD, testAppRoleName, testAppRoleUrl, testDatabaseName, testEmptyDatabaseName,
   truncateAllPublicTables,
 } from '../src/testing.ts'
 
@@ -19,6 +19,30 @@ describe('test database name (MARKETPLACE_TEST_DB)', () => {
     expect(testDatabaseName({ MARKETPLACE_TEST_DB: 'marketplace_test_i07' })).toBe('marketplace_test_i07')
     expect(testEmptyDatabaseName({ MARKETPLACE_TEST_DB: 'marketplace_test_i07' })).toBe('marketplace_test_i07_empty')
     expect(testDatabaseName({ MARKETPLACE_TEST_DB: `marketplace_test_${'a'.repeat(24)}` })).toContain('aaaa')
+  })
+
+  it('gives each Stryker test runner its own database only when asked (task C10)', () => {
+    const run = (extra: Record<string, string>) => {
+      const env: Record<string, string | undefined> = { STRYKER_MUTATOR_WORKER: '3', ...extra }
+      return { name: applyPerWorkerTestDatabase(env), env }
+    }
+    expect(run({}).name).toBe('marketplace_test')
+    expect(run({ MARKETPLACE_TEST_DB: 'marketplace_test_c10' }).name).toBe('marketplace_test_c10')
+    expect(run({ MARKETPLACE_TEST_DB_PER_WORKER: '1' }).name).toBe('marketplace_test_w3')
+    const { name, env } = run({ MARKETPLACE_TEST_DB_PER_WORKER: '1', MARKETPLACE_TEST_DB: 'marketplace_test_c10' })
+    expect(name).toBe('marketplace_test_c10w3')
+    // The environment now carries the final name and the opt-in is consumed, so a child process or a second call does not add another suffix.
+    expect(env.MARKETPLACE_TEST_DB).toBe('marketplace_test_c10w3')
+    expect(env.MARKETPLACE_TEST_DB_PER_WORKER).toBeUndefined()
+    expect(applyPerWorkerTestDatabase(env)).toBe('marketplace_test_c10w3')
+    expect(testEmptyDatabaseName(env)).toBe('marketplace_test_c10w3_empty')
+    expect(testAppRoleName(env)).toBe('marketplace_app_test_c10w3')
+    expect(applyPerWorkerTestDatabase({ MARKETPLACE_TEST_DB_PER_WORKER: '1' })).toBe('marketplace_test') // no Stryker worker: unchanged
+    for (const bad of ['', 'x', '1e3', '-1', '12345', '1;drop']) {
+      expect(applyPerWorkerTestDatabase({ MARKETPLACE_TEST_DB_PER_WORKER: '1', STRYKER_MUTATOR_WORKER: bad })).toBe('marketplace_test')
+    }
+    // The suffix must still fit the 24 character limit of the name pattern.
+    expect(() => applyPerWorkerTestDatabase({ MARKETPLACE_TEST_DB_PER_WORKER: '1', STRYKER_MUTATOR_WORKER: '1', MARKETPLACE_TEST_DB: `marketplace_test_${'a'.repeat(24)}` })).toThrow(/Invalid MARKETPLACE_TEST_DB/)
   })
 
   it.each([
@@ -83,7 +107,7 @@ describe('two test databases coexist on one cluster', () => {
     } finally {
       for (const p of pools) await p.end()
     }
-  })
+  }, 90_000) // two full migrations; the default 20 s timed out on a loaded machine (task C10)
 })
 
 describe('test role hygiene', () => {

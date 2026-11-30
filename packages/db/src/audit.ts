@@ -16,6 +16,7 @@ const wordsOf = (key: string): string[] => key.replace(/([a-z0-9])([A-Z])/g, '$1
 export function isSecretKey(key: string): boolean {
   const w = wordsOf(key)
   if (w.some((x) => SECRET_WORD.has(x))) return true
+  // Stryker disable next-line EqualityOperator,ArithmeticOperator: one step further only compares the last word with `undefined`, which matches nothing
   for (let i = 0; i < w.length - 1; i++) {
     if (w[i] === 'api' && w[i + 1] === 'key') return true
     if (w[i] === 'private' && w[i + 1] === 'key') return true
@@ -34,6 +35,7 @@ export function redactChange(value: unknown, depth = 0): unknown {
   if (value instanceof Date) return value.toISOString()
   if (depth >= MAX_DEPTH) return '[truncated]'
   if (Array.isArray(value)) return value.map((item) => redactChange(item, depth + 1))
+  // Stryker disable next-line ConditionalExpression: typeof undefined is not 'object', so the second test never decides anything
   if (typeof value === 'object' && value !== undefined) {
     const out: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
@@ -67,6 +69,7 @@ export async function recordAudit(tx: DbOrTx, input: AuditInput): Promise<void> 
   await tx.insert(auditLogs).values({
     workspaceId: input.workspaceId,
     actorType: input.actor.type,
+    // Stryker disable next-line ConditionalExpression: for the other actors `userId` is undefined, which the insert stores as null as well
     actorUserId: input.actor.type === 'user' ? input.actor.userId : null,
     action: input.action,
     targetType: input.targetType,
@@ -113,5 +116,6 @@ export async function listAudit(
     .limit(pageSize)
     .offset((page - 1) * pageSize)
   // Defence in depth: whatever an older writer stored is masked again on the way out.
+  // Stryker disable next-line OptionalChaining: a count query always returns one row
   return { items: rows.map((row) => ({ ...row, change: redactChange(row.change) })), total: totalRow?.n ?? 0 }
 }

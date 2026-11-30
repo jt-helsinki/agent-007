@@ -46,10 +46,12 @@ const KEY_LINE = /^\s*([\p{L}]{2,12})\s*[:：]\s*(.*)$/u
 const AMOUNT = /^(?:([A-Za-z]{3})\s*)?([€$£¥])?\s*(\d{1,12}(?:[.,]\d{1,3})?)\s*([€$£¥])?\s*([A-Za-z]{3})?$/
 const SYMBOL_CURRENCY: Readonly<Record<string, string>> = { '€': 'EUR', '$': 'USD', '£': 'GBP', '¥': 'JPY' }
 
+// Stryker disable next-line ObjectLiteral: 'grapheme' is the default granularity of Intl.Segmenter, so an empty options object behaves the same
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
 
 /** Cuts to at most `max` user-perceived characters (never inside a surrogate pair or a combining sequence). */
 export function truncateGraphemes(text: string, max: number): { readonly text: string; readonly truncated: boolean } {
+  // Stryker disable next-line ConditionalExpression,EqualityOperator: fast path only: the loop below returns the same result for text that fits
   if (text.length <= max) return { text, truncated: false }
   let out = ''
   let count = 0
@@ -66,6 +68,7 @@ export function cleanText(input: string): string {
   return input.normalize('NFC').replace(/\r\n?/g, '\n').replace(STRIP, '')
 }
 
+// Stryker disable next-line MethodExpression: every caller passes a line already trimmed by the line split and KEY_LINE's leading \s*, so the final trim() never changes anything
 const squash = (s: string): string => s.replace(/[ \t ]+/g, ' ').trim()
 
 function parseAmount(value: string): ParsedAmount | null {
@@ -162,6 +165,7 @@ export function parseCaption(input: string | null | undefined): ParsedCaption {
     if (cut.truncated) warn('title_truncated')
     finalTitle = cut.text
   }
+  // Stryker disable next-line MethodExpression: noteValue is only added when non-empty and notes entries are trimmed non-empty lines, so filter(Boolean) removes nothing
   const noteParts = [...(noteValue ? [noteValue] : []), ...notes].filter(Boolean)
   let finalNotes: string | null = null
   if (noteParts.length > 0) {

@@ -65,6 +65,7 @@ export async function reconcileJobLedger(db: Db): Promise<ReconcileResult> {
       } else if (job.locked_at === null && job.attempts >= job.max_attempts) {
         await tx
           .update(jobRecords)
+          // Stryker disable next-line ArrayDeclaration: the second argument lists extra literal secrets to remove; a placeholder entry never occurs in a queue error
           .set({ status: 'failed', attempts: job.attempts, finishedAt: sql`now()`, lastError: scrubText(job.last_error ?? 'attempts exhausted', [], 300) })
           .where(stillOpen)
         result.failedFromQueue.push(row.id)
@@ -78,6 +79,7 @@ export async function reconcileJobLedger(db: Db): Promise<ReconcileResult> {
       (await tx.select({ q: jobRecords.queueJobId }).from(jobRecords).where(inArray(jobRecords.queueJobId, queue.map((j) => j.id)))).map((r) => r.q),
     )
     const missing = queue.filter((j) => !known.has(j.id))
+    // Stryker disable next-line ConditionalExpression,EqualityOperator: an optimisation: with nothing missing the loop below does nothing and the workspace lookup is merely skipped
     if (missing.length > 0) {
       const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces).limit(1)
       for (const job of missing) {

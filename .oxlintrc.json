@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
-  "ignorePatterns": ["**/routeTree.gen.ts", "**/.output/**", "**/.nitro/**", "**/.tanstack/**", "**/drizzle/meta/**", "temp/**"],
+  "ignorePatterns": ["**/routeTree.gen.ts", "**/.output/**", "**/.nitro/**", "**/.tanstack/**", "**/drizzle/meta/**", "temp/**", "**/.stryker/**", "**/.stryker-tmp-*/**"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],

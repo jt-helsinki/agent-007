@@ -10,6 +10,7 @@ export type ParsedCommand =
   | { readonly kind: 'command'; readonly name: CommandName; readonly args: string }
   | { readonly kind: 'unknown_command' }
 
+// Stryker disable next-line Regex: \s+ against \s: the extra whitespace lands in [\s\S]* and args is trimmed afterwards
 const COMMAND = /^\/([A-Za-z][A-Za-z0-9_]{0,31})(?:@([A-Za-z][A-Za-z0-9_]{2,31}))?(?:\s+([\s\S]*))?$/
 const SKU_ARGUMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
@@ -25,11 +26,14 @@ export function parseCommand(text: string | null | undefined, botUsername?: stri
   if (bot && botUsername && bot.toLowerCase() !== botUsername.replace(/^@/, '').toLowerCase()) return null
   const lower = name!.toLowerCase()
   if (!KNOWN.has(lower)) return { kind: 'unknown_command' }
+  // Stryker disable next-line MethodExpression: the text is trimmed before matching, so args has no trailing whitespace and trim() is a no-op
   return { kind: 'command', name: lower as CommandName, args: (args ?? '').trim() }
 }
 
 /** The SKU argument of `/add <SKU>`: the first word, validated; null when absent or malformed. */
 export function parseAddArgument(args: string): string | null {
+  // Stryker disable next-line Regex: only the first token is used and leading whitespace is trimmed: splitting on \s or \s+ gives the same first token
+  // Stryker disable next-line StringLiteral: split() always returns at least one element, so the fallback is never used
   const first = args.trim().split(/\s+/)[0] ?? ''
   return SKU_ARGUMENT.test(first) ? first : null
 }

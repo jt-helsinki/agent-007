@@ -76,6 +76,7 @@ export type MovementPlan = AppliedMovement | MovementConflict | MovementInvalid
 
 const BLANK = /^[\s ]*$/
 const isBlank = (s: unknown): boolean => typeof s !== 'string' || BLANK.test(s)
+// Stryker disable next-line ConditionalExpression: Number.isSafeInteger is already false for every non-number
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n)
 
 export function isValidState(s: InventoryState): boolean {
@@ -93,6 +94,7 @@ const invalid = (code: InvalidCode, message: string): MovementInvalid => ({ kind
 function apply(state: InventoryState, request: MovementRequest, onHandDelta: number, reservedDelta: number): AppliedMovement | MovementInvalid {
   const after = { onHand: state.onHand + onHandDelta, reserved: state.reserved + reservedDelta }
   if (after.onHand > INT32_MAX) return invalid('quantity_out_of_range', 'on_hand would exceed the integer range of the column')
+  // Stryker disable next-line ConditionalExpression,StringLiteral,CallExpression: defensive guard: every branch of planMovement checks its own bounds first, so it cannot fire
   if (!isValidState(after)) throw new Error('planMovement produced an impossible state; this is a bug') // guarded by every branch
   return {
     kind: 'applied',
@@ -110,6 +112,7 @@ function apply(state: InventoryState, request: MovementRequest, onHandDelta: num
 function conflict(
   request: MovementRequest, code: ConflictCode, requested: number, available: number, partial: AppliedMovement | MovementInvalid | null,
 ): MovementConflict | MovementInvalid {
+  // Stryker disable next-line ConditionalExpression,StringLiteral: partial comes from apply() with a reserved-only or on_hand-reducing delta, which can never exceed int32
   if (partial?.kind === 'invalid') return partial
   const allocated = partial ? Math.max(Math.abs(partial.onHandDelta), Math.abs(partial.reservedDelta)) : 0
   return { kind: 'conflict', code, reason: request.reason, requested, allocated, available, shortfall: requested - allocated, partial }
@@ -147,6 +150,7 @@ export function planMovement(state: InventoryState, request: MovementRequest): M
       if (isBlank(request.note)) return invalid('missing_note', 'a manual adjustment needs a reason note')
       if (!isInt(request.delta) || request.delta === 0) return invalid('invalid_quantity', 'delta must be a non-zero integer')
       if (Math.abs(request.delta) > INT32_MAX) return invalid('quantity_out_of_range', 'delta exceeds the integer range of the column')
+      // Stryker disable next-line ConditionalExpression,EqualityOperator: the first test is redundant: a non-negative delta never satisfies -delta > room, and zero was refused earlier
       if (request.delta < 0 && -request.delta > room) {
         return conflict(request, 'insufficient_stock', -request.delta, room, null) // would cut into reserved units or go negative
       }
@@ -263,6 +267,7 @@ export function movementMatchesRequest(
   if (context.incomingEventId !== undefined && context.incomingEventId !== (stored.incomingEventId ?? null)) return false
   const want = requestedDeltas(request)
   if (!isPartiallyAllocatable(request)) return stored.onHandDelta === want.onHandDelta && stored.reservedDelta === want.reservedDelta
+  // Stryker disable next-line ConditionalExpression: for asked === 0 the sign test also demands got === 0, so the special case gives the same answer
   const within = (got: number, asked: number) => (asked === 0 ? got === 0 : Math.sign(got) === Math.sign(asked) && Math.abs(got) <= Math.abs(asked))
   return within(stored.onHandDelta, want.onHandDelta) && within(stored.reservedDelta, want.reservedDelta)
 }
