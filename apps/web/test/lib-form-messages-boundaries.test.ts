@@ -151,6 +151,8 @@ describe('public error messages', () => {
     }
     for (const [code, pattern] of Object.entries(table)) expect(messageForCode(code), code).toMatch(pattern)
     for (const unknown of [undefined, '', 'nope']) expect(messageForCode(unknown)).toBe('Something went wrong. Try again.')
+    // Inherited Object.prototype keys are not codes.
+    for (const inherited of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) expect(messageForCode(inherited), inherited).toBe('Something went wrong. Try again.')
     expect(NETWORK_MESSAGE).toBe('Could not reach the server. Check the connection and try again.')
   })
   it('error codes come only from short snake_case messages; other errors get generic sentences', () => {

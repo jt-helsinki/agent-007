@@ -40,7 +40,8 @@ export function errorCode(error: unknown): string | undefined {
 
 /** The sentence to show for a code, or the generic fallback. */
 export function messageForCode(code: string | undefined): string {
-  return (code && MESSAGES[code]) || 'Something went wrong. Try again.'
+  // Own keys only: `constructor`, `toString` or `__proto__` must not resolve to an inherited property.
+  return (code !== undefined && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : undefined) || 'Something went wrong. Try again.'
 }
 
 export function publicMessage(error: unknown): string {
