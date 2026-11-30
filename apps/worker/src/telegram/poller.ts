@@ -177,7 +177,7 @@ export function startTelegramPoller(deps: PollerDeps): RunningPoller {
     if (!force && published && published.state === state && now - published.at < tuning.statusIntervalMs) return
     published = { state, at: now }
     await writeTelegramStatus(deps.db, workspaceId, {
-      state, lastPollAt, lastErrorCode, updatedAt: new Date(now).toISOString(), accepted: stats.accepted, dropped: droppedTotal, skipped: skippedTotal, stale: stats.stale,
+      state, lastPollAt, lastErrorCode, updatedAt: new Date(now).toISOString(), accepted: stats.accepted, dropped: droppedTotal, skipped: skippedTotal, stale: stats.stale, allowlist: allowed.size,
     }).catch(() => undefined)
   }
 

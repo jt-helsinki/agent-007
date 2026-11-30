@@ -105,6 +105,20 @@ order="$(grep -nE 'pg_dump --format|pg_restore --list|pg_tables|find /data/stora
 sorted="$(tr ' ' '\n' <<<"$order" | sort -n | paste -sd' ' -)"
 [[ -n "$order" && "$order" == "$sorted" && "$(grep -cE 'pg_dump --format|restic backup| backup check' "$DOCKER_LOG")" == 3 ]] \
   && ok "backup: order is pg_dump, toc, counts, storage stats, restic backup, snapshot lookup, check" || bad "backup order ($order)"
+# OPS02: the run reports its result into the database setting backup.status through the owner psql (no secret, no path).
+: > "$DOCKER_LOG"; run "$B"
+status_calls="$(grep -c "backup.status" "$DOCKER_LOG" || true)"
+if [[ $RC -eq 0 && "$status_calls" == 1 ]] && grep "backup.status" "$DOCKER_LOG" | grep -q "'status', 'ok'" && grep "backup.status" "$DOCKER_LOG" | grep -q "'stage', 'done'" \
+   && ! grep "backup.status" "$DOCKER_LOG" | grep -qE 'fake-(restic|pg|app|auth)|snapshot|/repo|password'; then
+  ok "backup: a successful run records one backup.status row (ok, done) with no secret, path or snapshot id"
+else bad "backup: backup.status success record (rc=$RC, calls=$status_calls)"; fi
+: > "$DOCKER_LOG"; X=(SHIM_EMPTY_DUMP=1); run "$B"; X=()
+if [[ $RC -ne 0 ]] && grep "backup.status" "$DOCKER_LOG" | grep -q "'status', 'failed'" && grep "backup.status" "$DOCKER_LOG" | grep -q "'stage', 'pg_dump'"; then
+  ok "backup: a failed run records backup.status failed with its stage"
+else bad "backup: backup.status failure record (rc=$RC)"; fi
+: > "$DOCKER_LOG"; X=('SHIM_FAIL=backup.status'); run "$B"; X=()
+[[ $RC -eq 0 && "$OUT" == *"backup ok"* && "$OUT" == *"could not record the backup status"* ]] \
+  && ok "backup: a failing status write only warns; the run still succeeds" || bad "backup: status write failure must not fail the run (rc=$RC)"
 grep -qE 'restic backup .*--exclude /data/storage/tmp' "$DOCKER_LOG" && ok "backup: tmp/ is excluded from the snapshot" || bad "backup: tmp/ exclusion"
 grep -qE 'RESTIC_PASSWORD|fake-restic-password' "$DOCKER_LOG" && bad "backup: the password reached a docker argument" || ok "backup: the password never appears in a docker argument"
 run "$B" --prune --dry-run

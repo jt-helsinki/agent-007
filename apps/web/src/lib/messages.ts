@@ -27,6 +27,8 @@ const MESSAGES: Record<string, string> = {
   busy: 'Another upload is being processed. Wait a moment and retry.',
   suggestion_unavailable: 'This suggestion can no longer be applied: it was dismissed, or it was replaced. Reload the suggestions.',
   field_not_suggested: 'The suggestion has no value for one of the selected fields. Reload the suggestions.',
+  chat_id_invalid: 'The chat id is a whole number, for example 123456789. Group chats start with a minus sign.',
+  chat_id_required: 'Enter the chat id before you turn notifications on.',
   version_conflict: 'This product was changed elsewhere.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',
 }

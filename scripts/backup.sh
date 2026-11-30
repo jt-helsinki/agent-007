@@ -12,7 +12,8 @@
 #   2. counts, storage statistics (also proves the backup user can read every file) and the manifest (no secrets)
 #   3. ONE restic snapshot with the dump + manifest and the app_storage volume (tmp/ excluded), tagged run:<id>. The dump is
 #      complete before Restic reads the volume; files are only added and are written before their row, so every dumped row has its file.
-#   4. restic check; with --prune also forget/prune. Result appended to the state file (backup status, R30).
+#   4. restic check; with --prune also forget/prune. Result appended to the state file (backup status, R30) and, best effort, written to
+#      the database setting `backup.status` (task OPS02) so the Settings screen and the attention banner can show it.
 # Retention: RESTIC_KEEP_HOURLY=48 RESTIC_KEEP_DAILY=30 RESTIC_KEEP_WEEKLY=12 RESTIC_KEEP_MONTHLY=12 (architecture section 11);
 # non-negative integers, not all zero. One run at a time: an exclusive lock on $BACKUP_STATE_DIR/.lock.
 # Test seams: STACK_ENV_FILE, BACKUP_ENV_FILE, BACKUP_STATE_DIR, BACKUP_COMPOSE_PROJECT, BK_OPENSSL (scripts/lib/backup-common.sh).
@@ -109,6 +110,7 @@ finish() {
   if [[ $rc -ne 0 ]]; then
     python3 -I "$BK_TOOL" state --file "$BACKUP_STATE_DIR/backups.jsonl" --run-id "$RUN_ID" --status failed \
       --finished-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --stage "$STAGE" 2>/dev/null || true
+    record_backup_status "$RUN_ID" failed "$STAGE"
     echo "backup FAILED at stage '$STAGE' (run $RUN_ID)" >&2
   fi
 }
@@ -203,5 +205,6 @@ python3 -I "$BK_TOOL" state --file "$BACKUP_STATE_DIR/backups.jsonl" --run-id "$
   --finished-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --stage done --kv "snapshot_id=$SNAP" --kv "dump_sha256=$DUMP_SHA" \
   --kv "manifest_sha256=$(sha256_of "$WORK/manifest.json")" --kv "check=$([[ "$deep" == yes ]] && echo deep || echo structure)" --kv "pruned=$PRUNED" \
   --kv "quiesced=$([[ "$quiesce$assumed" == *yes* ]] && echo true || echo false)"
+record_backup_status "$RUN_ID" ok done "$([[ "$deep" == yes ]] && echo deep || echo structure)" "$([[ "$quiesce$assumed" == *yes* ]] && echo true || echo false)"
 STAGE=done
 note "backup ok: run $RUN_ID"
