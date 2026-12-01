@@ -174,25 +174,22 @@ Exactly-once remote effects cannot be guaranteed. Implement at-least-once proces
 ## 7. Marketplace adapter system
 
 ```ts
-// Conceptual contract; actual signatures are verified against provider APIs.
+// Built in task M01 (packages/integrations, docs/marketplace-adapters.md). Every operation returns Promise<Result<T>>; only manifest and
+// checkHealth are mandatory, the rest are implemented exactly when the manifest declares them. Core calls adapters through callOperation.
 interface MarketplaceAdapter {
-  key: string;
-  capabilities: CapabilitySet;
-  beginAuth(ctx: AccountContext): Promise<AuthStart>;
-  refreshAuth(ctx: AccountContext): Promise<void>;
-  getTaxonomy(ctx: AccountContext): Promise<TaxonomyPage>;
-  validate(ctx: AccountContext, revision: ListingRevision): Promise<ValidationResult>;
-  ensureDraft(ctx: AccountContext, intent: OperationIntent): Promise<RemoteReference>;
-  publish(ctx: AccountContext, ref: RemoteReference): Promise<RemoteListing>;
-  update(ctx: AccountContext, ref: RemoteReference, patch: ListingPatch): Promise<RemoteListing>;
-  deactivate(ctx: AccountContext, ref: RemoteReference): Promise<RemoteListing>;
-  getListing(ctx: AccountContext, ref: RemoteReference): Promise<RemoteListing>;
-  listListings(ctx: AccountContext, cursor?: string): Promise<RemoteListingPage>;
-  listOrders(ctx: AccountContext, cursor?: string): Promise<OrderPage>;
-  verifyEvent?(request: RawEvent): Promise<VerifiedEvent>;
-  listFinancialEntries?(ctx: AccountContext, cursor?: string): Promise<FinancePage>;
+  manifest: CapabilityManifest;                  // key, version, operations, limits, auth, taxonomy, orders, rate limit hints
+  checkHealth(ctx, {}): Result<ConnectionHealth>;
+  beginAuth?(ctx, input): Result<AuthStart>;  completeAuth?(ctx, input): Result<AuthGrant>;  refreshAuth?(ctx, {}): Result<AuthRefresh>;
+  validateListing?(ctx, draft: ListingDraft): Result<ValidationReport>;
+  searchCategories?; getCategory?; getCategoryAttributes?; getConditions?; getPolicies?;
+  createListing?; updateListing?; endListing?; relistListing?; setPrice?; setQuantity?;   // idempotencyKey + expectedRemoteRevision
+  getListing?(ctx, { ref }): Result<RemoteListing>;
+  listOrders?(ctx, { page, updatedSince }): Result<Page<NormalizedOrder>>;  getOrder?;
+  reconcileListings?; reconcileOrders?;          // observed remote state for comparison with desired state
 }
 ```
+
+`AccountContext` carries a credential REFERENCE (secrets stay in a vault the adapter is built with, M03). Errors use a closed code vocabulary (`timeout_after_write` means the outcome is unknown: reconcile, never retry blindly). Draft names that differ from this contract: `ensureDraft`/`publish`/`deactivate` became `createListing` (with `publish`), `endListing` and `relistListing`; `getTaxonomy` became five lookups; `listListings`, `verifyEvent` and `listFinancialEntries` are not in the contract yet (they arrive with the first provider that needs them, additively; `reconcileListings` covers observed state by id).
 
 Capabilities describe supported listing modes, inventory update, image upload, OAuth, taxonomy, webhook topics, order polling, fee retrieval, bulk actions, currency/site, and validation schema. Unsupported operations disabled in UI and rejected server-side. Adapter handles limits, auth, pagination, mapping, provider error categories and remote identifiers. Registry is trusted code registered at build/deploy time. Adding a new account uses settings UI; adding a genuinely new provider requires an adapter, capability manifest, tests and redeployment—not arbitrary executable code uploaded through browser. UI renders generic fields plus schema-driven account-specific fields; exceptional components allowed via registered code. Manual channel adapter (optional later) can track external URLs and manual sales with no false automation claims.
 

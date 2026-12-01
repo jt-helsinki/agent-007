@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKSPACES = [
   { name: 'domain', dir: 'packages/domain', runner: 'vitest', database: false, breakRequired: true },
+  { name: 'integrations', dir: 'packages/integrations', runner: 'vitest', database: false, breakRequired: false },
   { name: 'db', dir: 'packages/db', runner: 'vitest', database: true, breakRequired: false },
   { name: 'storage', dir: 'packages/storage', runner: 'vitest', database: false, breakRequired: false },
   { name: 'web', dir: 'apps/web', runner: 'vitest', database: true, breakRequired: false },
