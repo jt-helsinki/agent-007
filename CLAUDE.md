@@ -106,6 +106,10 @@ See AGENTS.md (*Settings and operations*) and `docs/ui-data-contract.md`. `/sett
 
 See AGENTS.md (*Marketplace adapter contract*) and `docs/marketplace-adapters.md`. `packages/integrations` is pure (domain + zod only); call adapters only through `callOperation`; unsupported operations are refused through the manifest (`unsupported_capability`), never by throwing; never put a token, email or buyer detail in an `AdapterError` (use `adapterError()`, which redacts); The M02 mock (`@marketplace/integrations/mock`) and the reusable contract suite (`@marketplace/integrations/suite`, `runAdapterContractSuite`) are subpath exports, not part of the root; every new provider runs the suite (see `docs/marketplace-adapters.md`, *Mock provider and contract suite*). `pnpm mutate:integrations` has a baseline (`docs/mutation-testing.md`).
 
+## Listing commands (task M05)
+
+See AGENTS.md (*Listing commands*), `docs/worker.md` (*Listing commands*) and `docs/marketplace-adapters.md` (*Commands*). Adapter calls only through `callOperation` with an adapter from `WorkerServices.marketplace` (tests: the M02 mock); jobs are enqueued only by `requestListingCommands` (per target, same transaction as the intent and the listing state); never log a title or provider text; the web wrappers (M04) must authenticate, the db functions do not.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

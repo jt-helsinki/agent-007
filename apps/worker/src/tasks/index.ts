@@ -10,6 +10,7 @@ import { createAppUrlProvider } from '../notifications/app-url.ts'
 import { unconfiguredSender, type NotificationSender } from '../notifications/sender.ts'
 // end C06
 import { aiGenerateSuggestions } from '../ai/generate.ts'
+import { listingDelist, listingPublish, listingUpdate } from './listing-commands.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -29,6 +30,10 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     'telegram.finalise_submission': telegramFinaliseSubmission,
     // AI provider (task C04): fixtures only for now
     'ai.generate_suggestions': aiGenerateSuggestions,
+    // Listing commands (task M05)
+    'listing.publish': listingPublish,
+    'listing.update': listingUpdate,
+    'listing.delist': listingDelist,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

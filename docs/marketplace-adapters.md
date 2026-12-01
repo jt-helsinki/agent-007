@@ -123,6 +123,10 @@ Every test drives the adapter ONLY through `callOperation` and, through a record
 
 M06 (second mock) and E02/E04 (real adapters against their sandboxes) add one harness each and a test file of three lines; they do not edit the suite, except to add a test when a new behaviour becomes part of the contract.
 
+## Commands (task M05)
+
+The core's use of the contract: publish, update and delist per listing and account, as jobs. Full behaviour, guards and the zero-stock decision: `docs/worker.md` (*Listing commands*). In short: the adapter is reached ONLY through `callOperation`, obtained from a `ListingAdapterResolver` in the worker services (M03 will provide the real one; tests give the mock). The intent's operation key is the `idempotencyKey` of every write; `expectedRemoteRevision` is `listings.remote_revision`; `actionForError` maps to: `reconcile` (outcome unknown: read with `reconcile.listings`, then repeat with the same key or settle), `reread` for `stale_revision` (`listing.get`, drift flag, no overwrite), `retry_later` (new job at `retryAfterSeconds`), everything else a definitive, code-only failure. Operations used: `listing.create` (publish with `publish: true`), `listing.relist`, `listing.update` (a full patch of the draft), `listing.end`, `listing.get`, `reconcile.listings`.
+
 ## Left out of M02
 
 -  provider webhooks and `verifyEvent`; financial entries; media bytes (drafts carry image ids and the mock accepts any ids); video; auctions and classifieds (the mock lists fixed price only); a natural request-rate limiter (rate limits are scripted); an `omit operations` option for the mock (the second mock, M06, has different capabilities).
@@ -131,7 +135,7 @@ M06 (second mock) and E02/E04 (real adapters against their sandboxes) add one ha
 
 - M03: the credential vault interface, OAuth state storage, token refresh locks, provider catalog and account UI, writing `capabilities`/`health`.
 - M04: matrix columns from manifests; desired-versus-observed comparison using `reconcile.*`.
-- M05: command jobs calling `callOperation`; mapping `actionForError` onto retries; idempotency key storage; media reader.
+- M05 (built): command jobs calling `callOperation`, `actionForError` mapped onto retries and reconcile, idempotency keys, the stale-revision and zero-stock guards: see *Commands (task M05)*. Still open: the media reader (drafts carry image ids, mime and size; adapters still need bytes through a reader injected at construction).
 - M06: a second mock provider with different capabilities as the extensibility proof.
 - Webhook verification (`verifyEvent`) and financial entries (`listFinancialEntries`) from the architecture draft are not in the contract yet: webhook topics are declared in the manifest, the operations come with the first provider that needs them (E02/E04), as an additive change.
 - Mutation testing: see `docs/mutation-testing.md` (integrations baseline, task M02).

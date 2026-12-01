@@ -21,6 +21,7 @@
   "devDependencies": {
     "@marketplace/db": "workspace:*",
     "@marketplace/domain": "workspace:*",
+    "@marketplace/integrations": "workspace:*",
     "@marketplace/storage": "workspace:*",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
