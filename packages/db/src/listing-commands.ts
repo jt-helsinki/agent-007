@@ -307,6 +307,21 @@ async function queueOne(tx: Tx, input: RequestListingCommandsInput & { target: C
 }
 
 /**
+ * ONE delist inside the CALLER'S transaction (task S02, the sale transaction): decide again under the listing lock, then intent + listing
+ * state + critical job + audit, or nothing (`refused` / `already_requested` are returned, never thrown). Unlike `requestListingCommands`
+ * it opens no transaction of its own and swallows no error: a failure propagates so that the caller's commit (the sale) and this job stay
+ * atomic. `batchId` must be a uuid (the sale passes its order line id, so the jobs carry the sale as their correlation id).
+ */
+export async function requestDelistInTransaction(
+  tx: Tx,
+  input: { workspaceId: string; listingId: string; actor: AuditActor; reason: EndReason; batchId: string },
+): Promise<TargetResult> {
+  if (!UUID.test(input.batchId)) throw new ListingCommandError('invalid_input', 'batchId must be a uuid')
+  if (!(END_REASONS as readonly string[]).includes(input.reason)) throw new ListingCommandError('invalid_input', 'unknown end reason')
+  return queueOne(tx, { workspaceId: input.workspaceId, command: 'delist', targets: [], actor: input.actor, reason: input.reason, target: { listingId: input.listingId }, batchId: input.batchId })
+}
+
+/**
  * EXECUTE: queue the command for every target. Each target is decided and written in its OWN transaction (intent, listing desired and
  * operation state, the job of the account's queue, one audit event), so a refusal or an error on one target never touches another. The
  * result is per target, in input order. A repeated request (double click, retry of the HTTP call) finds the open intent of the same key

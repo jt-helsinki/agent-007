@@ -64,12 +64,14 @@ export {
 } from './operations-status.ts'
 export type { OperationsSnapshot, OperationsSettingRow, BackupStatusRecord, SaveNotificationSettingsInput, SaveNotificationSettingsResult } from './operations-status.ts'
 export {
-  previewListingCommand, requestListingCommands, claimListingIntent, markWriteStarted, settleListingIntent, recordRemoteObservation, readDraftMedia, listBatchResults,
+  previewListingCommand, requestListingCommands, requestDelistInTransaction, claimListingIntent, markWriteStarted, settleListingIntent, recordRemoteObservation, readDraftMedia, listBatchResults,
   loadCommandTarget, readMaterialContent, requiredFieldsFromCapabilities, listingQueueName, ListingCommandError, LISTING_COMMAND_LEASE_MS, MAX_COMMAND_TARGETS, END_REASONS,
 } from './listing-commands.ts'
 export type {
   CommandTarget, TargetResult, TargetDecision, RequestListingCommandsInput, ClaimedIntent, ClaimResult, SettleInput, SettleResult, BatchResultRow, EndReason, LoadedTarget, RequiredFieldsOf,
 } from './listing-commands.ts'
+export { commitSale, runCommitSale, restockSale, SaleError } from './sales.ts'
+export type { CommitSaleInput, CommitSaleResult, DelistOutcome, RestockSaleInput, RestockSaleResult } from './sales.ts'
 export { productConditions } from './products.ts'
 export { toMaterialContent, payloadOfRevision } from './listing-commands.ts'
 export {

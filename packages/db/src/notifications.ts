@@ -102,6 +102,8 @@ export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInpu
     task: 'notifications.send',
     payload: { workspaceId: input.workspaceId, notificationId: created.id },
     jobKey: dedupKey,
+    // A critical notification (task S02: a conflicting order) overtakes the normal and low jobs in the queue.
+    ...(input.severity === 'critical' ? { priority: 'critical' as const } : {}),
     entity: { type: 'notification', id: created.id },
     ...(input.correlationId ? { correlationId: input.correlationId } : {}),
   })
