@@ -6,3 +6,7 @@ export * from './scenarios.ts'
 export * from './provider.ts'
 export * from './taxonomy-data.ts'
 export * from './harness.ts'
+// The second mock (task M06): a smaller provider with different capabilities; the same subpath, the same suite.
+export * from './ledger-manifest.ts'
+export * from './ledger.ts'
+export * from './ledger-harness.ts'
