@@ -1,11 +1,14 @@
 import { sql } from 'drizzle-orm'
-import { boolean, char, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { boolean, char, check, customType, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { user } from './auth.ts'
 import { products } from './catalog.ts'
 import { createdAt, id, minor, nonNegative, notBlank, oneOf, updatedAt, version, versionCheck } from './columns.ts'
 import { listingDesiredState, listingObservedState, listingOperationState } from './enums.ts'
 import { workspaceId } from './workspace.ts'
 import { ACCOUNT_ENVIRONMENTS, ACCOUNT_HEALTH } from '@marketplace/domain'
+
+/** bytea as a Node Buffer (the credential vault stores sealed blobs; drizzle's pg-core has no builtin for it). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 
 /**
  * A connected marketplace account. NEVER store marketplace tokens in Better Auth's `account` table, and never store them in
@@ -22,11 +25,23 @@ export const marketplaceAccounts = pgTable(
     externalAccountId: text('external_account_id').notNull(),
     region: text('region'),
     environment: text('environment').notNull().default('mock'),
+    /** Reference into `marketplace_credentials` (task M03); null = disconnected. Never returned to the browser. */
     credentialRef: text('credential_ref'),
     capabilities: jsonb('capabilities').notNull().default(sql`'{}'::jsonb`),
     enabled: boolean('enabled').notNull().default(false),
     lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
     health: text('health').notNull().default('unknown'),
+    /** Task M03: scopes the owner granted (provider vocabulary; names are not secrets), the access token's expiry, the fixed reason code of the last health check. */
+    grantedScopes: jsonb('granted_scopes').notNull().default(sql`'[]'::jsonb`),
+    accessExpiresAt: timestamp('access_expires_at', { withTimezone: true }),
+    healthReason: text('health_reason'),
+    /** Last health check of any outcome; `last_sync_at` is the last SUCCESSFUL one (healthy or degraded). */
+    healthCheckedAt: timestamp('health_checked_at', { withTimezone: true }),
+    connectedAt: timestamp('connected_at', { withTimezone: true }),
+    disconnectedAt: timestamp('disconnected_at', { withTimezone: true }),
+    /** One refresher at a time across web and worker: a claim token with a lease (REFRESH_LEASE_MS), fenced on commit. */
+    refreshClaim: uuid('refresh_claim'),
+    refreshClaimedAt: timestamp('refresh_claimed_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     version: version(),
@@ -39,6 +54,76 @@ export const marketplaceAccounts = pgTable(
     oneOf('marketplace_accounts_environment_valid', t.environment, ACCOUNT_ENVIRONMENTS),
     oneOf('marketplace_accounts_health_valid', t.health, ACCOUNT_HEALTH),
     check('marketplace_accounts_capabilities_is_object', sql`jsonb_typeof(${t.capabilities}) = 'object'`),
+    check('marketplace_accounts_granted_scopes_is_array', sql`jsonb_typeof(${t.grantedScopes}) = 'array'`),
+    check('marketplace_accounts_health_reason_format', sql`${t.healthReason} is null or ${t.healthReason} ~ '^[a-z][a-z0-9_]{0,63}$'`),
+    // A credential reference and a refresh claim are both-or-neither with their time.
+    check('marketplace_accounts_refresh_claim_pair', sql`(${t.refreshClaim} is null) = (${t.refreshClaimedAt} is null)`),
+  ],
+)
+
+/**
+ * Encrypted credentials of marketplace accounts (task M03, decision #114). One row per credential reference: AES-256-GCM sealed JSON (access
+ * token, refresh token, expiry, scopes) in `sealed` = version byte, 96-bit random nonce, ciphertext, 128-bit tag. The additional authenticated data
+ * binds workspace id, account id and reference, so a blob copied to another row or account does not open. `key_id` names the key of the ring
+ * (environment MARKETPLACE_CREDENTIAL_KEYS) that sealed it, for rotation. No plaintext column exists; a test lists the columns.
+ * `account_id` has NO foreign key on purpose: the adapter stores the credential during the authorisation callback, before the account row exists
+ * (the account id is allocated first); orphans from an abandoned callback are purged by `purgeOrphanCredentials`. The audit log never sees any of this.
+ */
+export const marketplaceCredentials = pgTable(
+  'marketplace_credentials',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    accountId: uuid('account_id').notNull(),
+    ref: text('ref').notNull(),
+    keyId: text('key_id').notNull(),
+    sealed: bytea('sealed').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('marketplace_credentials_account_ref_unique').on(t.accountId, t.ref),
+    index('marketplace_credentials_workspace_idx').on(t.workspaceId, t.keyId),
+    check('marketplace_credentials_ref_format', sql`${t.ref} ~ '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$'`),
+    check('marketplace_credentials_key_id_format', sql`${t.keyId} ~ '^[a-z][a-z0-9_-]{0,23}$'`),
+    check('marketplace_credentials_sealed_size', sql`length(${t.sealed}) between 29 and 16384`),
+  ],
+)
+
+/**
+ * One authorisation attempt (task M03): the OAuth `state` (stored only as its SHA-256), the PKCE verifier (sealed with the credential key ring,
+ * the id of the row is part of the additional data), bound to workspace, user, session and provider, valid 10 minutes, used once. `account_id` is
+ * allocated at the start (the reconnect target, or the id the new account will get). Rows are deleted by the next attempt after they expire.
+ */
+export const marketplaceOauthStates = pgTable(
+  'marketplace_oauth_states',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    userId: uuid('user_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
+    sessionId: uuid('session_id').notNull(),
+    providerKey: text('provider_key').notNull(),
+    environment: text('environment').notNull(),
+    region: text('region'),
+    label: text('label'),
+    accountId: uuid('account_id').notNull(),
+    reconnect: boolean('reconnect').notNull().default(false),
+    redirectUri: text('redirect_uri').notNull(),
+    stateHash: char('state_hash', { length: 64 }).notNull(),
+    keyId: text('key_id').notNull(),
+    sealedVerifier: bytea('sealed_verifier').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('marketplace_oauth_states_hash_unique').on(t.stateHash),
+    index('marketplace_oauth_states_expiry_idx').on(t.expiresAt),
+    check('marketplace_oauth_states_provider_key_format', sql`${t.providerKey} ~ '^[a-z][a-z0-9_]*$'`),
+    oneOf('marketplace_oauth_states_environment_valid', t.environment, ACCOUNT_ENVIRONMENTS),
+    check('marketplace_oauth_states_hash_format', sql`${t.stateHash} ~ '^[0-9a-f]{64}$'`),
+    check('marketplace_oauth_states_expiry_after_creation', sql`${t.expiresAt} > ${t.createdAt}`),
   ],
 )
 

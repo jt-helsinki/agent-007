@@ -13,6 +13,7 @@ POSTGRES_PASSWORD=fake-pg-password
 APP_DB_PASSWORD=fake-app-db-password-0123456789ab
 BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
 BETTER_AUTH_URL=http://127.0.0.1:8088
+MARKETPLACE_CREDENTIAL_KEYS=k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK=
 E
 cat > "$T/prod.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
@@ -20,11 +21,13 @@ APP_DB_PASSWORD=fake-app-db-password-0123456789ab
 POSTGRES_DB=fake_prod_db
 BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
 BETTER_AUTH_URL=https://example.test
+MARKETPLACE_CREDENTIAL_KEYS=k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK=
 E
 cat > "$T/backup.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
 BACKUP_REPO_DIR=/fake/restic-repo
 BACKUP_PASSWORD_FILE=/fake/restic.password
+MARKETPLACE_CREDENTIAL_KEYS=k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK=
 E
 # Run compose with ONLY the given env file and a clean environment, so nothing real leaks in.
 dc() { local envf="$1"; shift; env -i PATH="$PATH" HOME="$HOME" docker compose --env-file "$envf" "$@"; }
@@ -37,7 +40,7 @@ dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T
 dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
 
 # Required values: prod must refuse to render without each of them.
-for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL; do
+for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL MARKETPLACE_CREDENTIAL_KEYS; do
   grep -v "^$key=" "$T/prod.env" > "$T/prod-missing.env"
   if dc "$T/prod-missing.env" -f compose.yaml -f compose.prod.yaml config -q >/dev/null 2>&1; then note "prod renders without $key"; fi
 done
@@ -90,6 +93,14 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     for s, v in cfg["services"].items():
         has = secret in json.dumps(v)
         chk(has == (s == "web"), f"{name}: BETTER_AUTH_SECRET {'present in' if has else 'missing from'} {s}")
+# The credential encryption key (task M03, decision #114) reaches web (OAuth callback) and worker (refresh, adapter calls) ONLY: never the database, the
+# migrator, the proxy or the backup services (the key is deliberately NOT in the backup, docs/backup.md). Present in both as a pass-through variable.
+ckey = "k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK="
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backup)):
+    for s, v in cfg["services"].items():
+        has = ckey in json.dumps(v)
+        chk(has == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS {'present in' if has else 'missing from'} {s}")
+        chk(("MARKETPLACE_CREDENTIAL_KEYS" in (v.get("environment") or {})) == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS variable {'set on' if 'MARKETPLACE_CREDENTIAL_KEYS' in (v.get('environment') or {}) else 'missing from'} {s}")
 # Two database identities (task I01). The owner password reaches only postgres and migrate; the app role's password only
 # migrate (which applies it), web and worker (which connect with it). web and worker never get the owner credentials.
 owner_pw, app_pw = "fake-pg-password", "fake-app-db-password-0123456789ab"

@@ -62,7 +62,7 @@ plus an offline copy), and never in this git repository:
 | `infrastructure/docker/backup.env` | repository path settings | Recreate by hand; harmless without the password. |
 | `stack.env`: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | `infrastructure/docker/stack.env` | The restore uses fresh random passwords, so a restore works without them. A rebuilt live stack needs new ones set. |
 | `stack.env`: `BETTER_AUTH_SECRET` | same | No data lost. Better Auth 1.7.28 reads the session cookie with `getSignedCookie(..., ctx.context.secret)` (`dist/api/routes/session.mjs`), so after a change existing cookies no longer verify and the owner signs in again (read in the source, not tested end to end). |
-| Future marketplace token encryption key (M03) | not built yet | Stored marketplace tokens become unreadable; reconnect the accounts. |
+| `stack.env`: `MARKETPLACE_CREDENTIAL_KEYS` (task M03, decision #114) | same | **NOT in the backup, on purpose** (a backup that held both the encrypted credentials and their key would protect nothing). Lose it and every stored marketplace credential is unreadable: the accounts must be reconnected (their remote listings are untouched). A restore to a clean host therefore needs this key restored by hand BEFORE the accounts work. Off-site custody of it is open decision #81 (H02). |
 
 `stack.env` is NOT in the backup, on purpose: these scripts never read or copy it. Copy it into your custody store by hand after
 `pnpm stack:init` and after each rotation. Never copy it into the repository, a worktree or the Restic repository.

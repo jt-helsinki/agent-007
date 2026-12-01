@@ -215,6 +215,9 @@ importers:
       '@marketplace/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@marketplace/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@marketplace/storage':
         specifier: workspace:*
         version: link:../../packages/storage

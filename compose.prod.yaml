@@ -24,6 +24,8 @@ services:
       DATABASE_URL: *prod-app-db-url
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set (at least 32 characters, generated, never reused) for production}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL must be the public https origin for production}
+      MARKETPLACE_CREDENTIAL_KEYS: ${MARKETPLACE_CREDENTIAL_KEYS:?MARKETPLACE_CREDENTIAL_KEYS must be set (id:base64 of a 32-byte key, generated, never reused) for production}
   worker:
     environment:
       DATABASE_URL: *prod-app-db-url
+      MARKETPLACE_CREDENTIAL_KEYS: ${MARKETPLACE_CREDENTIAL_KEYS:?MARKETPLACE_CREDENTIAL_KEYS must be set (id:base64 of a 32-byte key, generated, never reused) for production}

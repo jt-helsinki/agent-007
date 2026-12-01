@@ -1,9 +1,12 @@
 // Environment parsing for the worker process. Reads only the variables below: DATABASE_URL (the least-privilege app role in Docker),
 // HEARTBEAT_FILE, HEARTBEAT_INTERVAL_MS and the WORKER_* tuning knobs. WORKER_CONCURRENCY is capped at 4 (task C03): the 768m memory budget
-// assumes the default 2 and the serial media queues (one download buffer, one derivation); see docs/storage.md, Memory. No auth or marketplace variables.
+// assumes the default 2 and the serial media queues (one download buffer, one derivation); see docs/storage.md, Memory. No auth variables.
 // Telegram (task C01, WORKER ONLY: the web service never receives these): TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_IDS, TELEGRAM_MODE
 // (polling only), TELEGRAM_API_BASE (tests point it at a local fake). Errors name the variable, never echo a value (the token above all).
 // AI (task C04, WORKER ONLY, no key): AI_PROVIDER (a registry key; only `fixture` exists; anything else = AI off), AI_MONTHLY_BUDGET_MICROS, AI_BUDGET_CURRENCY.
+// Accounts (task M03, decision #114, WORKER AND WEB): MARKETPLACE_CREDENTIAL_KEYS, the credential key ring (secret; validated here, never echoed).
+import { parseCredentialKeys } from '@marketplace/domain'
+
 export type TelegramSettings = {
   /** The bot token. Secret: never log it, never put it in an error, a URL that is printed, a payload or a client bundle. */
   token: string
@@ -40,6 +43,8 @@ export type WorkerSettings = {
   /** Undefined when TELEGRAM_BOT_TOKEN is not set: no poller, unconfigured sender and file client (the behaviour before C01). */
   telegram: TelegramSettings | undefined
   ai: AiSettings
+  /** MARKETPLACE_CREDENTIAL_KEYS (task M03, decision #114), WORKER AND WEB: `id:base64` entries, the first one current. SECRET: never log, never put in an error. Undefined when unset: the vault then fails closed. Validated at start (malformed = refuse to start). */
+  credentialKeys: string | undefined
 }
 
 export class ConfigError extends Error {}
@@ -117,6 +122,15 @@ export function readAiSettings(env: NodeJS.ProcessEnv): AiSettings {
   return { provider: provider === '' ? undefined : provider, monthlyBudgetMicros, budgetCurrency }
 }
 
+/** MARKETPLACE_CREDENTIAL_KEYS: unset or blank means "no vault" (accounts cannot be read); a value that is set must be well formed. The message names the variable only, never the value. */
+export function readCredentialKeys(env: NodeJS.ProcessEnv): string | undefined {
+  const raw = (env.MARKETPLACE_CREDENTIAL_KEYS ?? '').trim()
+  if (raw === '') return undefined
+  const parsed = parseCredentialKeys(raw)
+  if (!parsed.ok) throw new ConfigError('MARKETPLACE_CREDENTIAL_KEYS is malformed (expected comma-separated id:base64 entries of 32-byte keys; the first entry is the current key)')
+  return raw
+}
+
 export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettings {
   const databaseUrl = env.DATABASE_URL
   if (!databaseUrl) throw new ConfigError('DATABASE_URL is not set')
@@ -135,5 +149,6 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettin
     storageRoot: env.STORAGE_ROOT || undefined,
     telegram: readTelegramSettings(env),
     ai: readAiSettings(env),
+    credentialKeys: readCredentialKeys(env),
   }
 }

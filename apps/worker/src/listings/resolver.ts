@@ -1,6 +1,6 @@
-// How the worker obtains an adapter for a marketplace account (task M05). The credential vault and the provider catalogue are M03; until then the
-// worker only knows this interface, and tests fill it with the M02 mock. No resolver (the production default for now) means: a listing command is
-// refused with `adapter_unavailable` and nothing is called.
+// How the worker obtains an adapter for a marketplace account (task M05). The production implementation is `createAccountAdapterResolver`
+// (`../accounts/resolver.ts`, task M03: registered providers, credential vault, refresh-on-`auth_expired`); tests may inject their own (the M02 mock).
+// A resolver that answers null, or no resolver, means: a listing command is refused with `adapter_unavailable` and nothing is called.
 import type { AccountContext, MarketplaceAdapter } from '@marketplace/integrations'
 
 /** The `marketplace_accounts` columns a resolver may use to build the adapter and the call context. No secret: `credentialRef` is a reference. */

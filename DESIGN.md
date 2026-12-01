@@ -1,4 +1,4 @@
-# DESIGN.md: Product UI as built (tasks I05, M04)
+# DESIGN.md: Product UI as built (tasks I05, M04, M03)
 
 > Derived from the source tokens (`apps/web/src/styles/theme.css`, `globals.css`) and the components under `apps/web/src/components`. It must be regenerated from those files when they change, not forked or edited by hand. Measured values (contrast, target sizes) are recorded in the I05 report, not here.
 
@@ -60,6 +60,9 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 | Listing matrix | semantic `<table>` in a focusable named region (`components/app/listing-matrix.tsx`) | Not the grid `Table`: every cell holds buttons and links. Sticky product column and header; columns come from the server (one per enabled account). Below `sm`: one card per product with a labelled block per account. |
 | Channel panel | `AriaModalOverlay` side sheet (`channel-panel.tsx`) | Focus trapped, Escape closes (asks first when overrides are unsaved), focus returns to the opener. |
 | Command dialog | `Modal` + `Dialog` (`listing-command-dialog.tsx`) | Preview, explicit confirm, then per-target results that poll until settled. |
+| Marketplace accounts (M03) | section of `/settings` (`components/app/accounts-section.tsx`) | Account cards (`<li><article>` with a named heading), provider catalog cards, `EnvironmentBadge` / `ConnectionBadge` / `HealthBadge`. Buttons carry `aria-label`s that start with the visible text and name the account ("Turn on Main shop"). |
+| Add / reconnect account | `Modal` + `Dialog` (`account-add-dialog.tsx`) | Native `SelectField` for marketplace and region, `RadioGroup` for the environment (none selected), `Checkbox` for the Live confirmation, `Input` for the label. Not dismissable by an outside click; unsaved input is guarded by `useUnsavedGuard`. |
+| Disconnect | `ConfirmDialog` + `Checkbox` (`account-disconnect-dialog.tsx`) | The confirm button stays unavailable until the acknowledgement box is ticked; the reason is linked with `aria-describedby`. |
 | Tooltips | `Tooltip` (library) | Not used by the product screens yet; essential information is never placed in a tooltip. |
 
 ## Status patterns
@@ -87,6 +90,16 @@ Listing cell states (text + icon + colour; `Record<CellState, ...>` in `lib/list
 | failed | Failed | AlertCircle | error |
 | unknown | Unknown (with "Not confirmed with the marketplace. It may still be live.") | HelpCircle | warning |
 
+Marketplace accounts (M03; text + icon + colour; maps in `lib/accounts.ts`, a test covers every state):
+
+| Kind | Values (label, icon, colour) |
+|---|---|
+| Environment | Mock (Beaker01, gray) / Sandbox (Tool01, blue) / Live = `production` (Globe01, orange). Different word, icon and colour; always beside the account name. A new environment from a server reads "Unknown environment" (warning). |
+| Connection | Disconnected (LinkBroken01, gray) / Needs reconnecting (AlertTriangle, warning) / Connected, not enabled (PauseCircle, gray) / Connected and enabled (Link01, success). Unknown: "Connection not confirmed" (warning). |
+| Health | Not checked yet (HelpCircle, gray) / Healthy (CheckCircle, success) / Degraded (AlertTriangle, warning) / Failing (XCircle, error) / Sign-in needed (AlertCircle, warning); shown as "Health: ..." with the fixed-code sentence under it. Unknown: "Health not confirmed" (warning). |
+
+The section never shows a token, credential reference, OAuth code or state, the authorisation URL, or provider text: only fixed-code sentences (`ACCOUNT_MESSAGES`, `HEALTH_REASON_TEXT`, `ENABLE_BLOCK_TEXT`); unknown codes get a generic sentence. Enable is a disabled button with the reason as visible text next to it. A new connection is "Connected, not enabled" and the dialogs say so.
+
 Unknown is never gray or quiet. A cell also shows, when true: "Wanted: ..." (desired differs), "Differs from marketplace" (drift), "(overridden)" price, the sentence for the last error code (never raw text), the open intent ("Publish in progress", "being checked" for an uncertain outcome), the approval badge (Approved / Approval out of date / Not approved) and the allowed actions in server order. A blocked action stays visible with its reason as text under the buttons, except where the state badge already says why (`STRUCTURAL_REASONS`); the channel panel lists every action with every reason. Sync now and reconcile are not rendered (not built).
 
 Stock shows `available` (on hand minus reserved). When something is reserved the number carries a `title` attribute with the split (on hand, reserved). A product's `version` is shown in the header for support, not as a status.
@@ -94,6 +107,8 @@ Stock shows `available` (on hand minus reserved). When something is reserved the
 ## States
 
 Every data region has loading (skeleton with a `role="status"` label), empty (a sentence on the next step plus an action), error (`role="alert"` with the public message and Retry) and stale (warning notice, the old rows stay, Retry offered). Loading never shows a spinner in the middle of content; skeletons match the final layout.
+
+Marketplace accounts: loading skeleton (`role="status"` "Loading marketplace accounts"), empty ("No marketplace account connected yet" with Add account), error (`role="alert"` with Try again), stale notice, and a vault alert (`role="alert"`, the sentence of `vault_unconfigured` / `vault_key_invalid`) with every connect and reconnect action disabled and the reason as text. "Check connection" queues a job and says "Check queued" until the account's `lastCheckedAt` moves; it polls every 3 s at most 20 times, gives up after 3 failed reads in a row, and stops when the card unmounts. A version conflict shows the latest values and a "Reload latest values" button; the OAuth callback message is a dismissable `status` (success) or `alert` (error), and its URL parameters are removed with a replace.
 
 Listings: empty "No marketplace account is enabled yet" (accounts come in a later step; no link); batch results poll every 2.5 s, at most 120 times, and stop on close.
 
@@ -120,6 +135,7 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 
 ## Known gaps (as built)
 
+- Accounts (M03): the account list is read as a whole (no pagination; one owner, a handful of accounts). Details come from the list DTO; `getMarketplaceAccount` is used only to poll a check and to reload after a conflict. There is no UI to rename an account, change its region, or rotate credentials, and no owner notification when an account needs reconnecting (not built on the server). The mock's placeholder authorisation host does not resolve, so a mock connection is completed by hand (`docs/ui-data-contract.md`). Verified in headless Chrome with fake data only (no app shell, no real OAuth round trip).
 - Listings (M04): the product tab finds its row by searching the matrix for its SKU (no product-id filter in the contract). Attributes and policies overrides are edited as JSON text. A failed target is retried from its cell, not from the results dialog. Verified in headless Chrome at 360px and 1440px (light and dark) with fake data only; not against a real database.
 
 - The top bar search is a form that opens the Products list with `q`; there is no global results panel.
@@ -139,3 +155,12 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 - 360px: no page-level horizontal overflow on the cards, the preview dialog, the results dialog or the channel drawer (document scroll width 345px of 360px, the difference being the 15px scrollbar); the dialog is 313px wide and the drawer 330px.
 - Focus: after Confirm the dialog moves to its results and focus is on the "Results" heading; closing the results returns focus to the Channel settings button of the first listing (the bulk bar that opened it is gone); closing the drawer returns focus to the Channel settings button that opened it.
 - Not measured: the real app shell, touch targets on a real device, a real screen reader, Firefox and Safari.
+
+## Measured (M03 frontend pass, headless Chrome 1440px and 360px, light and dark, real components with fake data, no app shell)
+
+- Method: temporary Vite harness (deleted afterwards) rendering `AccountsSection` with the real components and a fake `AccountsApi`; Chrome driven over the DevTools protocol; contrast computed from rendered colours (canvas-resolved sRGB, background composited through the ancestors). Scenarios: list, details open, vault not configured, callback message, Add account dialog (also with Live chosen), Disconnect dialog.
+- Contrast, lowest text per scenario: light 4.72:1 (the success "Connected and enabled" badge), "Needs reconnecting" 4.77, Disconnect 4.77, Live badge 4.92, "Health: Failing" 5.87; dark 4.96:1 (white on the brand "Add account" button), Disconnect 6.85, Mock Marketplace 7.66, Sandbox badge 8.08, "Health: Failing" 8.42; Disconnect account (dialog, dark) 4.77. All meet 4.5:1, with little margin on the light success and warning badges (do not lighten those tokens). The vault alert measured 4.36:1 in light mode with `text-error-primary` on the error surface, so its text is `text-primary` (the icon and border carry the colour); the shared `ErrorState` still uses `text-error-primary` on that surface and was not re-measured on it.
+- Target size: every button is at least 36px high and 78px wide (the "Show details" toggle was a 20px-high link button and is now a `tertiary` button). The only elements under 24px are the text of the field labels in the Add account dialog (20px high; the select and the input they name are 40px high).
+- 360px: no horizontal overflow in any scenario (document width equals the viewport; the -15px difference at 1440px is the dialog scrollbar). Cards stack, badges wrap.
+- Not measured: the real app shell, a real OAuth round trip, touch targets on a real device, a screen reader, Firefox and Safari, focus order by hand in a browser (covered in jsdom tests only).
+

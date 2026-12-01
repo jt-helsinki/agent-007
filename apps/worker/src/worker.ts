@@ -3,7 +3,7 @@ import { run, type Runner } from 'graphile-worker'
 import { createHash } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { Client, Pool } from 'pg'
-import { dbFromPool, describeError, enabledTaskNames, reconcileJobLedger, releaseOrphanedLocks, writeWorkerHeartbeat, type Db } from '@marketplace/db'
+import { CredentialVault, Keyring, dbFromPool, describeError, enabledTaskNames, reconcileJobLedger, releaseOrphanedLocks, writeWorkerHeartbeat, type Db } from '@marketplace/db'
 import type { WorkerSettings } from './config.ts'
 import { makeGraphileLogger } from './logger.ts'
 import { FilesystemStorage } from '@marketplace/storage'
@@ -17,7 +17,10 @@ import { BotApi } from './telegram/api.ts'
 import { startTelegramPoller, type PollerTuning, type RunningPoller } from './telegram/poller.ts'
 import { createTelegramFileClient, type FileClientTimeouts } from './telegram/real-file-client.ts'
 import { createTelegramSender } from './telegram/real-sender.ts'
+import { createProviderCatalog } from '@marketplace/integrations/providers'
+import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
+import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
@@ -89,7 +92,13 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   const aiProvider = resolveProvider(settings.ai.provider, { currency: settings.ai.budgetCurrency })
   const aiRuntime: AiRuntime = { provider: aiProvider, monthlyBudgetMicros: settings.ai.monthlyBudgetMicros, budgetCurrency: settings.ai.budgetCurrency, callTimeoutMs: AI_CALL_TIMEOUT_MS }
   if (settings.ai.provider !== undefined) log(aiProvider ? `worker: AI provider "${aiProvider.id}" is active` : 'worker: AI_PROVIDER does not name a registered provider; AI is off')
+  // Accounts (task M03): the credential vault (key ring from MARKETPLACE_CREDENTIAL_KEYS; without a key it fails closed), the provider catalog (the mock providers
+  // only in this build) and the real adapter resolver. The key is a secret: it joins `secrets` so even a library message that quotes it is masked.
+  if (settings.credentialKeys) secrets.push(settings.credentialKeys, ...settings.credentialKeys.split(',').map((entry) => entry.slice(entry.indexOf(':') + 1)))
+  const accountServices = { vault: new CredentialVault(db, Keyring.fromEnv(settings.credentialKeys)), catalog: createProviderCatalog() }
   const services: WorkerServices = {
+    accounts: accountServices,
+    marketplace: createAccountAdapterResolver({ db, ...accountServices }),
     storage: fsStorage,
     sweepTmp: fsStorage ? (maxAgeMs) => fsStorage.sweepTmp(maxAgeMs) : null,
     telegramFiles: api ? createTelegramFileClient(api, { timeouts: options.telegramTuning?.files, onUnauthorized: alertUnauthorized }) : unconfiguredTelegramFileClient,
@@ -171,12 +180,23 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     // The 6-hour tmp sweep is an application schedule (docs/worker.md): seed its self-rescheduling chain, idempotently. Before the
     // owner exists there is no workspace to attach the job to; the heartbeat tick below tries again until it works.
     let sweepSeeded = !services.sweepTmp
+    // Only when a credential key is configured (without one no account can exist): a worker without it has nothing to maintain, and a standing job would
+    // keep every test that waits for an empty queue from ever seeing one.
+    let maintenanceSeeded = !settings.credentialKeys
     const seedSweep = () => {
-      if (sweepSeeded) return
-      ensureSweepScheduled(db).then(
-        (ok) => void (sweepSeeded = ok),
-        (error) => log(`worker: could not schedule the storage sweep: ${describe(error)}`),
-      )
+      if (!sweepSeeded) {
+        ensureSweepScheduled(db).then(
+          (ok) => void (sweepSeeded = ok),
+          (error) => log(`worker: could not schedule the storage sweep: ${describe(error)}`),
+        )
+      }
+      // Account upkeep (task M03): refreshes, health checks, key rotation and purges, every 30 minutes.
+      if (!maintenanceSeeded) {
+        ensureMaintenanceScheduled(db).then(
+          (ok) => void (maintenanceSeeded = ok),
+          (error) => log(`worker: could not schedule the account maintenance: ${describe(error)}`),
+        )
+      }
     }
     seedSweep()
     timer = setInterval(() => {

@@ -84,3 +84,14 @@ export {
 export type {
   PrepareResult, PrepareDecision, ChannelView, RevisionSummary, RevisionSnapshot, UpdateOverridesResult, ApproveTarget, ApproveResult, ApproveDecision, ListingErrorCode,
 } from './listing-channel.ts'
+export { Keyring, VaultError, credentialAad, verifierAad, VAULT_FAILURE_CODES } from './credential-keyring.ts'
+export type { VaultFailureCode, Sealed } from './credential-keyring.ts'
+export { CredentialVault, credentialSecretsSchema } from './credential-vault.ts'
+export type { CredentialSecrets, VaultScope, VaultReadResult, VaultWriteResult } from './credential-vault.ts'
+export {
+  AccountError, listAccountSummaries, getAccountSummary, loadAccountForAdapter, createOAuthAttempt, consumeOAuthAttempt, connectAccount, setAccountEnabled, disconnectAccount,
+  recordAccountHealth, claimRefresh, commitRefresh, failRefresh, releaseRefresh, listConnectedAccounts, purgeOrphanCredentials, purgeExpiredOAuthAttempts, removeCredentialIfUnreferenced,
+} from './accounts.ts'
+export type {
+  AccountErrorCode, AccountSummaryRow, AccountForAdapter, OAuthAttemptInput, ConsumedAttempt, ConsumeResult, ConnectInput, ManageResult, HealthRecord, HealthWriteResult, RefreshClaim,
+} from './accounts.ts'

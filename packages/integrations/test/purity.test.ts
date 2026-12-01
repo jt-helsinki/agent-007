@@ -27,14 +27,14 @@ describe('packages/integrations is a pure contract', () => {
     for (const hook of ['preinstall', 'install', 'postinstall', 'prepare']) expect(pkg.scripts[hook]).toBeUndefined()
   })
   it('keeps the mock provider and the contract suite free of timers, real time and randomness', () => {
-    const own = files.filter((f) => /\/(mock|suite)\//.test(f))
+    const own = files.filter((f) => /\/(mock|suite|providers)\//.test(f))
     expect(own.length).toBeGreaterThan(8)
     for (const file of own) expect(code(file), file).not.toMatch(/\b(?:Date\.now|Math\.random|setTimeout|setInterval|setImmediate|queueMicrotask|performance\.now|crypto\.)|new Date\(\)/)
   })
   it('keeps the mock and the suite out of the package root', () => {
     expect(readFileSync(join(src, 'index.ts'), 'utf8')).not.toMatch(/mock|suite/)
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { exports: Record<string, string> }
-    expect(pkg.exports).toEqual({ '.': './src/index.ts', './mock': './src/mock/index.ts', './suite': './src/suite/index.ts' })
+    expect(pkg.exports).toEqual({ '.': './src/index.ts', './mock': './src/mock/index.ts', './providers': './src/providers/index.ts', './suite': './src/suite/index.ts' })
   })
   it('names no real marketplace and no database, auth or app package in code or docs strings', () => {
     for (const file of files) {

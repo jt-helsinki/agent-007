@@ -20,6 +20,7 @@ import { Route as AuthedProductsIndexRouteImport } from './routes/_authed/produc
 import { Route as AuthedProductsIdRouteImport } from './routes/_authed/products/$id'
 import { Route as AuthedProductsNewRouteImport } from './routes/_authed/products/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiOauthCallbackRouteImport } from './routes/api.oauth.callback'
 import { Route as ApiImagesIdVariantRouteImport } from './routes/api.images.$id.$variant'
 import { Route as ApiProductsProductIdImagesRouteImport } from './routes/api.products.$productId.images'
 
@@ -77,6 +78,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOauthCallbackRoute = ApiOauthCallbackRouteImport.update({
+  id: '/api/oauth/callback',
+  path: '/api/oauth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiImagesIdVariantRoute = ApiImagesIdVariantRouteImport.update({
   id: '/api/images/$id/$variant',
   path: '/api/images/$id/$variant',
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/products/': typeof AuthedProductsIndexRoute
   '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
   '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByTo {
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/products': typeof AuthedProductsIndexRoute
   '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
   '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   '/_authed/products/$id': typeof AuthedProductsIdRoute
   '/_authed/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/_authed/products/': typeof AuthedProductsIndexRoute
   '/api/images/$id/$variant': typeof ApiImagesIdVariantRoute
   '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
@@ -145,6 +154,7 @@ export interface FileRouteTypes {
     | '/products/$id'
     | '/products/new'
     | '/api/auth/$'
+    | '/api/oauth/callback'
     | '/products/'
     | '/api/images/$id/$variant'
     | '/api/products/$productId/images'
@@ -159,6 +169,7 @@ export interface FileRouteTypes {
     | '/products/$id'
     | '/products/new'
     | '/api/auth/$'
+    | '/api/oauth/callback'
     | '/products'
     | '/api/images/$id/$variant'
     | '/api/products/$productId/images'
@@ -174,6 +185,7 @@ export interface FileRouteTypes {
     | '/_authed/products/$id'
     | '/_authed/products/new'
     | '/api/auth/$'
+    | '/api/oauth/callback'
     | '/_authed/products/'
     | '/api/images/$id/$variant'
     | '/api/products/$productId/images'
@@ -185,6 +197,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiOauthCallbackRoute: typeof ApiOauthCallbackRoute
   ApiImagesIdVariantRoute: typeof ApiImagesIdVariantRoute
   ApiProductsProductIdImagesRoute: typeof ApiProductsProductIdImagesRoute
 }
@@ -268,6 +281,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/oauth/callback': {
+      id: '/api/oauth/callback'
+      path: '/api/oauth/callback'
+      fullPath: '/api/oauth/callback'
+      preLoaderRoute: typeof ApiOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/images/$id/$variant': {
       id: '/api/images/$id/$variant'
       path: '/api/images/$id/$variant'
@@ -312,6 +332,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiOauthCallbackRoute: ApiOauthCallbackRoute,
   ApiImagesIdVariantRoute: ApiImagesIdVariantRoute,
   ApiProductsProductIdImagesRoute: ApiProductsProductIdImagesRoute,
 }

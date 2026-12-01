@@ -22,4 +22,15 @@ o="$(out_for 'TELEGRAM_MODE=webhook\n')"; [[ "$o" == *"FAIL TELEGRAM_MODE must b
 o="$(out_for 'TELEGRAM_API_BASE=https://evil.example.test\n')"; [[ "$o" == *"FAIL TELEGRAM_API_BASE is set"* && "$o" != *"evil.example"* ]] && ok "API base override refused" || bad "api base"
 o="$(out_for 'TELEGRAM_ALLOW_TEST_API_BASE=1\n')"; [[ "$o" == *"FAIL TELEGRAM_ALLOW_TEST_API_BASE is set"* ]] && ok "the test flag is refused" || bad "test flag"
 o="$(out_for '')"; [[ "$o" != *"TELEGRAM"* ]] && ok "no Telegram configuration is fine" || bad "no telegram"
+# Credential keys (task M03): missing, placeholder and malformed values are refused, never echoed; a well formed key passes.
+good='MARKETPLACE_CREDENTIAL_KEYS=k1:q3Zr8mT1vN0pX5cB7hJ2kL9wY4dF6gS8aE1uI3oP5rU=\n'
+o="$(out_for '')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS is not set"* ]] && ok "missing credential key refused" || bad "missing credential key"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS is not set"* ]] && ok "empty credential key refused" || bad "empty credential key"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=k1:replace-with-a-generated-key\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS is a placeholder"* && "$o" != *"generated-key"* ]] && ok "placeholder credential key refused" || bad "placeholder credential key"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=k1:tooshortvalue\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS has an invalid format"* && "$o" != *"tooshortvalue"* ]] && ok "malformed credential key refused without echo" || bad "malformed credential key"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=q3Zr8mT1vN0pX5cB7hJ2kL9wY4dF6gS8aE1uI3oP5rU=\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS has an invalid format"* ]] && ok "a key without an id refused" || bad "key without id"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=k1:q3Zr8mT1vN0pX5cB7hJ2kL9wY4dF6gS8aE1uI3oP5rU=,k1:Z3Zr8mT1vN0pX5cB7hJ2kL9wY4dF6gS8aE1uI3oP5rU=\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS has an invalid format"* ]] && ok "duplicate key ids refused" || bad "duplicate ids"
+o="$(out_for 'MARKETPLACE_CREDENTIAL_KEYS=k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n')"; [[ "$o" == *"FAIL MARKETPLACE_CREDENTIAL_KEYS is not random"* ]] && ok "an all-same-character key refused" || bad "not random"
+o="$(out_for "$good")"; [[ "$o" != *"MARKETPLACE_CREDENTIAL_KEYS"* ]] && ok "a well formed credential key passes (and is not mentioned)" || bad "good key"
+o="$(out_for "${good%\\n},k0:A3Zr8mT1vN0pX5cB7hJ2kL9wY4dF6gS8aE1uI3oP5rU=\n")"; [[ "$o" != *"MARKETPLACE_CREDENTIAL_KEYS"* ]] && ok "a key ring with a previous key passes" || bad "ring with previous key"
 [[ $fails -eq 0 ]] && echo "prod-preflight: all passed" || { echo "prod-preflight: $fails failed"; exit 1; }

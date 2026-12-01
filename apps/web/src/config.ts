@@ -84,3 +84,10 @@ export function videoMaxBytes(): number {
   if (!/^\d{1,4}$/.test(raw) || Number(raw) < 1 || Number(raw) > 1024) throw new Error('MEDIA_VIDEO_MAX_MB must be a whole number of megabytes from 1 to 1024.')
   return Number(raw) * 1024 * 1024
 }
+
+/**
+ * The raw credential key ring value (task M03, decision #114): MARKETPLACE_CREDENTIAL_KEYS, `id:base64` entries, the first one current. Server-only;
+ * `Keyring.fromEnv` (@marketplace/db) parses it. Missing or malformed does not stop the app: the vault then FAILS CLOSED (accounts cannot be connected,
+ * credentials cannot be read) with a fixed code. The value is never logged or echoed.
+ */
+export const credentialKeysRaw = (): string | undefined => process.env.MARKETPLACE_CREDENTIAL_KEYS

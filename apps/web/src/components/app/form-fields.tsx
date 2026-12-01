@@ -43,9 +43,10 @@ export function SelectField({ label, options, error, hint, isRequired, className
         <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 size-4 stroke-[2.25px] text-fg-quaternary" />
       </div>
       {error ? (
-        <HintText isInvalid id={`${id}-error`}>
+        // A plain element: `HintText` is a react-aria `Text` and throws "Invalid slot" for its error slot outside a react-aria field (this is a native select).
+        <p id={`${id}-error`} className="text-sm text-error-primary">
           {error}
-        </HintText>
+        </p>
       ) : hint ? (
         <HintText id={`${id}-hint`}>{hint}</HintText>
       ) : null}

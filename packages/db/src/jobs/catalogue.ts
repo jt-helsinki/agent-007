@@ -106,6 +106,14 @@ export const TASKS = {
   /** Ends a listing. Critical: it is the remedy for an oversell. */
   'listing.delist': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 8, priority: 'critical' }),
   // --- end M05 ---
+  // --- Account management (task M03): ids only; per-account jobs run on the queue `acct:<accountId>` with the listing commands. Handlers: apps/worker/src/accounts/.
+  /** Refreshes the access token of one account through `auth.refresh` (one refresher at a time per account); a refused refresh marks the account `reauth_required` and never loops. */
+  'account.refresh_credential': task({ schema: z.object({ workspaceId: z.uuid(), accountId: z.uuid() }).strict(), maxAttempts: 4, priority: 'normal' }),
+  /** Checks one account's connection through the adapter's `auth.health` and stores the result. Also queued by the owner's "check now". */
+  'account.check_health': task({ schema: z.object({ workspaceId: z.uuid(), accountId: z.uuid() }).strict(), maxAttempts: 3, priority: 'normal' }),
+  /** Periodic account upkeep (every 30 minutes, self-rescheduling): queues refreshes and health checks, re-encrypts credentials under the current key, purges stale attempts and orphans. */
+  'account.maintenance': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end M03 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS
