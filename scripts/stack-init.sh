@@ -58,4 +58,9 @@ fi
 if grep -Eq '^APP_DB_PASSWORD=("")?$' "$ENV_FILE"; then
   fill_empty APP_DB_PASSWORD "$(openssl rand -hex 24)"
 fi
+# Marketplace credential encryption key (task M03, decision #114): `k1:` plus 32 random bytes as base64 (44 characters). Only when the variable is
+# empty: an existing value (which may already seal stored credentials) is NEVER replaced. Written straight into the file, never printed.
+if grep -Eq '^MARKETPLACE_CREDENTIAL_KEYS=("")?$' "$ENV_FILE"; then
+  fill_empty MARKETPLACE_CREDENTIAL_KEYS "k1:$(openssl rand -base64 32 | tr -d '\n')"
+fi
 chmod 600 "$ENV_FILE"

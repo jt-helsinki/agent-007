@@ -11,6 +11,7 @@ import { unconfiguredSender, type NotificationSender } from '../notifications/se
 // end C06
 import { aiGenerateSuggestions } from '../ai/generate.ts'
 import { listingDelist, listingPublish, listingUpdate } from './listing-commands.ts'
+import { accountCheckHealth, accountMaintenance, accountRefreshCredential } from './accounts.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -34,6 +35,10 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     'listing.publish': listingPublish,
     'listing.update': listingUpdate,
     'listing.delist': listingDelist,
+    // Account management (task M03)
+    'account.refresh_credential': accountRefreshCredential,
+    'account.check_health': accountCheckHealth,
+    'account.maintenance': accountMaintenance,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

@@ -19,6 +19,8 @@ export function testEnv(mode = 'test'): Record<string, string> {
   const auth = {
     BETTER_AUTH_SECRET: 'test-only-secret-not-for-real-use-0123456789abcdef',
     BETTER_AUTH_URL: 'http://localhost:3000',
+    // Obviously fake credential keys (task M03): `id:base64` of 32 bytes. Never a real key.
+    MARKETPLACE_CREDENTIAL_KEYS: `k1:${'U'.repeat(43)}=`,
   }
   // Private image storage for the tests that go through the routes (task I05); a fixed directory outside the repository.
   // One fresh directory per test run (memoised in the environment so the config, global setup and workers share it).

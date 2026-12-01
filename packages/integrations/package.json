@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./mock": "./src/mock/index.ts",
+    "./providers": "./src/providers/index.ts",
     "./suite": "./src/suite/index.ts"
   },
   "scripts": {

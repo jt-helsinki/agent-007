@@ -66,8 +66,10 @@ const TELEGRAM: Record<TelegramStateDto, { tone: Tone; label: string; detail: st
   stale: { tone: 'warning', label: 'No recent report', detail: 'The worker has not reported Telegram status for a while.' },
 }
 
-export function SettingsView({ state, email, timeZone, saveNotifications, onSaved, onSignOut }: {
+export function SettingsView({ state, email, timeZone, saveNotifications, onSaved, onSignOut, accounts }: {
   state: StatusLoad
+  /** The Marketplace accounts section (task M03); provided by the route together with its data layer. */
+  accounts?: ReactNode
   email: string
   timeZone?: string | null
   saveNotifications: (input: { enabled: boolean; chatId?: string }) => Promise<SaveNotificationsResultDto>
@@ -78,7 +80,9 @@ export function SettingsView({ state, email, timeZone, saveNotifications, onSave
   const d = state.data
   return (
     <div className="space-y-8">
-      <PageHeader title="Settings" description="Status of the background services, your notifications, storage and account." />
+      <PageHeader title="Settings" description="Marketplace accounts, status of the background services, your notifications, storage and your account." />
+
+      {accounts}
 
       {state.status === 'error' && !d ? (
         <ErrorState title="Could not load the status" message={publicMessage(state.error)} actions={<Button size="sm" color="secondary" onPress={() => void state.refetch()}>Try again</Button>} />

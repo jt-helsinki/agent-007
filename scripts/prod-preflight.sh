@@ -39,6 +39,19 @@ sec = env.get("BETTER_AUTH_SECRET", "")
 if len(sec) < 32: problems.append("BETTER_AUTH_SECRET is shorter than 32 characters")
 if "replace-with" in sec: problems.append("BETTER_AUTH_SECRET is a placeholder")
 if not env.get("BETTER_AUTH_URL", "").startswith("https://"): problems.append("BETTER_AUTH_URL is not https")
+# Credential encryption keys (task M03, decision #114; web and worker): `id:base64` entries, the first is current. Missing, a placeholder or anything that is
+# not a 32-byte base64 key is refused: production would otherwise fail closed (no account can connect) or, worse, run on a guessable key. Never printed.
+keys = env.get("MARKETPLACE_CREDENTIAL_KEYS", "").strip()
+if not keys: problems.append("MARKETPLACE_CREDENTIAL_KEYS is not set (run pnpm stack:init, or generate id:base64 of 32 random bytes)")
+elif "replace" in keys.lower() or "changeme" in keys.lower() or "example" in keys.lower(): problems.append("MARKETPLACE_CREDENTIAL_KEYS is a placeholder")
+else:
+    entries = [e.strip() for e in keys.split(",")]
+    parsed = [e.split(":", 1) for e in entries]
+    if len(entries) > 5 or any(len(p) != 2 or not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}", p[0]) or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", p[1]) or "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".index(p[1][42]) % 4 != 0 for p in parsed) \
+       or len({p[0] for p in parsed if len(p) == 2}) != len(parsed) or len({p[1] for p in parsed if len(p) == 2}) != len(parsed):
+        problems.append("MARKETPLACE_CREDENTIAL_KEYS has an invalid format (comma-separated id:base64 entries of 32-byte keys, ids and keys unique, at most 5)")
+    elif any(len(set(p[1])) <= 4 for p in parsed):
+        problems.append("MARKETPLACE_CREDENTIAL_KEYS is not random (a key with almost no distinct characters)")
 # APP_URL (worker only: the review link in Telegram notifications). Empty falls back to BETTER_AUTH_URL in compose.yaml (checked above),
 # so empty is a warning; a value that is set must be https (a link to an http origin leaks the review path in clear text).
 app_url = env.get("APP_URL", "")

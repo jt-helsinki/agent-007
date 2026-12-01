@@ -32,11 +32,22 @@ export async function routeContext(request: Request, options: { mutating: boolea
     }
     const user = await getSessionUser(request.headers)
     if (!user) return { response: json(401, 'unauthenticated') }
-    return { ctx: { userId: user.id, workspace: await resolveWorkspace(getDb(), user.id) } }
+    return { ctx: { userId: user.id, sessionId: user.sessionId, workspace: await resolveWorkspace(getDb(), user.id) } }
   } catch (error) {
     toPublicError('routeContext', error)
     return { response: json(500, 'internal_error') }
   }
+}
+
+/**
+ * Fetch Metadata for a route that is only ever reached by a browser NAVIGATION (the OAuth redirect back from a provider): when the browser sends
+ * `Sec-Fetch-Dest` or `Sec-Fetch-Mode` they must say document / navigate, so the route cannot be triggered as an image, script, fetch or frame.
+ * A client that sends neither header (older browsers, tests) is not refused here; the state check is the real protection.
+ */
+export function isTopLevelNavigation(headers: Headers): boolean {
+  const dest = headers.get('sec-fetch-dest')
+  const mode = headers.get('sec-fetch-mode')
+  return (dest === null || dest === 'document') && (mode === null || mode === 'navigate')
 }
 
 export { json as jsonError }
