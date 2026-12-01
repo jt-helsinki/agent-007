@@ -56,6 +56,8 @@ export type CellDto = {
   observedState: 'unknown' | 'draft' | 'active' | 'inactive' | 'sold' | null
   operationState: 'idle' | 'publishing' | 'updating' | 'delisting' | 'failed' | null
   drift: boolean
+  /** Task S04: the open reconciliation difference behind the drift flag (open it with `previewReconciliation`, or list with `listReconciliation({ listingId })`); null: the flag has no open record. */
+  driftDifferenceId: string | null
   /** A stable code (`stale_revision`, `rate_limited`...), never provider text. */
   lastError: string | null
   /** When the remote state was last confirmed; null: never. */
@@ -109,7 +111,7 @@ export const toValidationDto = (v: LocalValidation): ValidationDto => ({
 export function toCellDto(c: CellView): CellDto {
   return {
     productId: c.productId, accountId: c.accountId, listingId: c.listingId, listingVersion: c.listingVersion, state: c.state, desiredState: c.desiredState, desiredDiffers: c.desiredDiffers,
-    observedState: c.observedState, operationState: c.operationState, drift: c.drift, lastError: c.lastError, lastObservedAt: iso(c.lastObservedAt),
+    observedState: c.observedState, operationState: c.operationState, drift: c.drift, driftDifferenceId: c.driftDifferenceId, lastError: c.lastError, lastObservedAt: iso(c.lastObservedAt),
     price: c.price ? moneyToJSON(c.price) : null, priceOverridden: c.priceOverridden, quantity: { ...c.quantity }, externalListingId: c.externalListingId, externalUrl: safeUrl(c.externalUrl),
     publishedAt: iso(c.publishedAt), overriddenFields: [...c.overriddenFields],
     approval: { ...c.approval, approvedAt: iso(c.approval.approvedAt) },

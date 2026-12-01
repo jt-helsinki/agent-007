@@ -29,7 +29,7 @@ describe('a second provider is an addition, not a change', () => {
     const matrix = capabilityMatrix(registry)
     const missing = (key: string) => ADAPTER_OPERATIONS.filter((op) => !(matrix[key] as readonly AdapterOperation[]).includes(op))
     expect(missing(MOCK_PROVIDER_KEY)).toEqual([])
-    expect(missing(LEDGER_PROVIDER_KEY)).toEqual(['auth.begin', 'auth.complete', 'auth.refresh', 'taxonomy.search_categories', 'taxonomy.get_category', 'taxonomy.get_attributes', 'taxonomy.get_conditions', 'taxonomy.get_policies', 'listing.update', 'listing.relist', 'orders.list', 'orders.get', 'reconcile.orders'])
+    expect(missing(LEDGER_PROVIDER_KEY)).toEqual(['auth.begin', 'auth.complete', 'auth.refresh', 'taxonomy.search_categories', 'taxonomy.get_category', 'taxonomy.get_attributes', 'taxonomy.get_conditions', 'taxonomy.get_policies', 'listing.update', 'listing.relist', 'listing.list', 'orders.list', 'orders.get', 'reconcile.orders'])
     expect(summary(registry)).toEqual([
       { key: 'mock', currencies: ['EUR', 'USD'], qty: [0, 999], auth: ['oauth2_pkce'], orders: true, taxonomy: 'search', envs: ['mock'] },
       { key: 'mock_ledger', currencies: ['GBP', 'SEK'], qty: [1, 50], auth: ['api_key'], orders: false, taxonomy: 'none', envs: ['mock', 'sandbox'] },

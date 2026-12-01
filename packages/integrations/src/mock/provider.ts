@@ -21,6 +21,8 @@ const DEFAULT_RATE_LIMIT_SECONDS = 30
 const ORDERS_PAGE_DEFAULT = 10
 const CATEGORY_PAGE_DEFAULT = 20
 const CATEGORY_PAGE_MAX = 100
+const LISTINGS_PAGE_DEFAULT = 20
+const LISTINGS_PAGE_MAX = 200
 
 type State = RemoteListing['state']
 type ListingRecord = { listingId: string; offerId: string; draft: ListingDraft; state: State; revision: number; publishedAt: string | null; endedAt: string | null }
@@ -43,7 +45,9 @@ export type MockRemote = {
   /** The listing vanished at the provider (drift): reconcile reports it missing. */
   deleteListing(listingId: string): void
   /** Somebody changed the listing at the provider directly (drift): the revision moves. */
-  driftListing(listingId: string, change: { price?: ListingDraft['price']; quantity?: number; state?: State }): void
+  driftListing(listingId: string, change: { price?: ListingDraft['price']; quantity?: number; state?: State; title?: string }): void
+  /** A listing nobody created through this adapter (an orphan: made at the provider directly). Returns its id. The draft defaults to `draft()`'s shape. */
+  seedListing(overrides?: Partial<ListingDraft>, state?: State): string
   /** Makes `reconcile.*` report an error for ONE item (the rest of the batch is answered normally). */
   failReconcileItem(kind: 'listing' | 'order', id: string, code?: AdapterErrorCode): void
   idempotencyKeys(): string[]
@@ -415,6 +419,26 @@ export function createMockProvider(options: MockProviderOptions = {}): MockProvi
       })
     },
 
+    async listListings(_ctx, input) {
+      return perform('listing.list', { cursor: input.page?.cursor ?? null }, (mods) => {
+        const cursor = input.page?.cursor
+        let after: string | undefined
+        if (cursor !== undefined && cursor !== null) {
+          const m = /^l1\|(\d{1,16})\|([\x21-\x7e]{1,200})$/.exec(cursor)
+          if (!m) return badCursor()
+          // Stryker disable next-line ConditionalExpression: with the TTL undefined the age comparison is NaN, which is never true
+          if (options.cursorTtlSeconds !== undefined && nowMs() - Number(m[1]) > options.cursorTtlSeconds * 1000) return err('conflict', { providerCode: 'cursor_expired', message: 'The page cursor has expired; start again from the beginning.' })
+          after = m[2] as string
+        }
+        const sorted = [...listings.values()].sort((a, b) => (a.listingId < b.listingId ? -1 : a.listingId > b.listingId ? 1 : 0))
+        const rest = sorted.filter((r) => after === undefined || r.listingId > after)
+        const limit = Math.min(input.page?.limit ?? LISTINGS_PAGE_DEFAULT, LISTINGS_PAGE_MAX, mods.maxItems ?? Infinity)
+        const page = rest.slice(0, limit)
+        const nextCursor = rest.length > limit ? `l1|${nowMs()}|${page[page.length - 1]?.listingId as string}` : null
+        return ok({ items: page.map(snapshot), nextCursor })
+      })
+    },
+
     async listOrders(_ctx, input) {
       return perform('orders.list', { cursor: input.page?.cursor ?? null }, (mods) => {
         const cursor = input.page?.cursor
@@ -506,7 +530,21 @@ export function createMockProvider(options: MockProviderOptions = {}): MockProvi
       if (change.price) r.draft = { ...r.draft, price: change.price }
       if (change.quantity !== undefined) r.draft = { ...r.draft, quantity: change.quantity }
       if (change.state) r.state = change.state
+      if (change.title !== undefined) r.draft = { ...r.draft, title: change.title }
       r.revision += 1
+    },
+    seedListing(overrides = {}, state = 'active') {
+      draftCount += 1
+      const n = String(draftCount)
+      const draft: ListingDraft = {
+        productId: `00000000-0000-4000-8000-${n.padStart(12, '0')}`, sku: `X-${n}`, mode: 'fixed_price', title: `Orphan lamp ${n}`, description: 'Made at the provider.',
+        price: { minor: '1999', currency: 'EUR' }, quantity: 1, categoryId: 'cat-lamps', condition: 'used', attributes: { colour: 'red' }, policies: { shipping: 'ship-standard' },
+        images: [], video: [], providerFields: {}, ...overrides,
+      }
+      const at = nowIso()
+      const record: ListingRecord = { listingId: ids.next('L'), offerId: ids.next('OF'), draft, state, revision: 1, publishedAt: state === 'active' ? at : null, endedAt: state === 'inactive' ? at : null }
+      listings.set(record.listingId, record)
+      return record.listingId
     },
     failReconcileItem: (kind, id, code = 'unavailable') => void itemFailures.set(`${kind}:${id}`, code),
     idempotencyKeys: () => [...idempotency.keys()],

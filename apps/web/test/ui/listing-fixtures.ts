@@ -23,7 +23,7 @@ const act = (action: CellActionDto['action'], allowed: boolean, reasons: string[
 export const cell = (p: number, a: number, state: CellState, over: Partial<CellDto> = {}): CellDto => {
   const base: CellDto = {
     productId: `00000000-0000-4000-8000-0000000000${String(p).padStart(2, '0')}`, accountId: ids.acc(a), listingId: ids.listing(p, a), listingVersion: 3, state,
-    desiredState: 'active', desiredDiffers: false, observedState: 'active', operationState: 'idle', drift: false, lastError: null, lastObservedAt: '2026-11-30T09:00:00.000Z',
+    desiredState: 'active', desiredDiffers: false, observedState: 'active', operationState: 'idle', drift: false, driftDifferenceId: null, lastError: null, lastObservedAt: '2026-11-30T09:00:00.000Z',
     price: { minor: '3500', currency: 'EUR' }, priceOverridden: false, quantity: { offered: 1, observed: 1 }, externalListingId: null, externalUrl: null, publishedAt: null, overriddenFields: [],
     approval: { status: 'valid', revisionId: 'r1', revisionNumber: 2, approvedAt: '2026-11-29T09:00:00.000Z', productVersion: 1, currentPayloadHash: 'a'.repeat(64), isPublished: false },
     validation: { ok: true, approvable: true, errorCount: 0, warningCount: 0, requiredFields: [], issues: [] }, lastIntent: null,

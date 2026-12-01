@@ -39,6 +39,7 @@ export const OPERATION_SPECS = {
   'listing.end': spec(listings.endListingInputSchema, listings.listingWriteResultSchema),
   'listing.relist': spec(listings.relistListingInputSchema, listings.listingWriteResultSchema),
   'listing.get': spec(listings.getListingInputSchema, listings.remoteListingSchema),
+  'listing.list': spec(listings.listListingsInputSchema, listings.remoteListingPageSchema),
   'listing.set_price': spec(listings.setPriceInputSchema, listings.listingWriteResultSchema),
   'listing.set_quantity': spec(listings.setQuantityInputSchema, listings.listingWriteResultSchema),
   'orders.list': spec(orders.listOrdersInputSchema, orders.orderPageSchema),
