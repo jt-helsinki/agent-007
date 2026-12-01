@@ -114,6 +114,12 @@ export const TASKS = {
   /** Periodic account upkeep (every 30 minutes, self-rescheduling): queues refreshes and health checks, re-encrypts credentials under the current key, purges stale attempts and orphans. */
   'account.maintenance': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
   // --- end M03 ---
+  // --- Order ingestion (task S01): ids only. One poll per connected, enabled account on the queue `orders:<accountId>` (serial per account, apart from the listing commands so a poll never delays a delist). Handlers: apps/worker/src/orders/.
+  /** Polls one account's orders through `orders.list` (cursor with overlap, bounded pages per run) and ingests them. Self-continues when the page cap is hit and reschedules itself on a rate limit. */
+  'orders.poll_account': task({ schema: z.object({ workspaceId: z.uuid(), accountId: z.uuid() }).strict(), maxAttempts: 3, priority: 'normal' }),
+  /** Order polling upkeep (every 2 minutes by default, self-rescheduling): queues one poll per enabled, connected, orders-capable account. Seeded at start. */
+  'orders.schedule': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end S01 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS
