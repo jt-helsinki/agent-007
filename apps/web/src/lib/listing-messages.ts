@@ -144,14 +144,22 @@ export const INTENT_STATUS_LABEL: Record<string, { label: string; settled: boole
   uncertain: { label: 'Checking the outcome', settled: false },
   cancelled: { label: 'Cancelled', settled: true },
 }
-export const intentLabel = (status: string): string => (Object.hasOwn(INTENT_STATUS_LABEL, status) ? INTENT_STATUS_LABEL[status]!.label : 'Unknown')
+/** A status from a newer server reads "Not confirmed" (a warning in the dialog), never a quiet gray. */
+export const intentLabel = (status: string): string => (Object.hasOwn(INTENT_STATUS_LABEL, status) ? INTENT_STATUS_LABEL[status]!.label : 'Not confirmed')
+export type BadgeTone = 'gray' | 'brand' | 'success' | 'warning' | 'error'
+const INTENT_TONE: Record<string, BadgeTone> = { pending: 'gray', in_progress: 'brand', succeeded: 'success', failed: 'error', uncertain: 'warning', cancelled: 'gray' }
+export const intentTone = (status: string): BadgeTone => (Object.hasOwn(INTENT_TONE, status) ? INTENT_TONE[status]! : 'warning')
 
 export const DECISION_LABEL: Record<string, string> = {
   would_queue: 'Will be queued', queued: 'Queued', already_requested: 'Already requested', refused: 'Not possible',
 }
-export const decisionLabel = (d: string): string => (Object.hasOwn(DECISION_LABEL, d) ? DECISION_LABEL[d]! : 'Unknown')
+export const decisionLabel = (d: string): string => (Object.hasOwn(DECISION_LABEL, d) ? DECISION_LABEL[d]! : 'Not confirmed')
+const DECISION_TONE: Record<string, BadgeTone> = { would_queue: 'success', queued: 'gray', already_requested: 'gray', refused: 'error' }
+export const decisionTone = (d: string): BadgeTone => (Object.hasOwn(DECISION_TONE, d) ? DECISION_TONE[d]! : 'warning')
 
 export const COMMAND_LABEL = { publish: 'Publish', update: 'Update', delist: 'Delist' } as const
+/** A command from a newer server (a cell's last operation) as words; never a crash. */
+export const commandLabel = (command: string): string => (Object.hasOwn(COMMAND_LABEL, command) ? COMMAND_LABEL[command as keyof typeof COMMAND_LABEL] : 'An operation')
 export const COMMAND_ACTION_TEXT: Record<string, string> = {
   create: 'put a new listing on the marketplace', relist: 'put the ended listing back on the marketplace', update: 'change the live listing to the approved content', end: 'end the live listing on the marketplace',
 }

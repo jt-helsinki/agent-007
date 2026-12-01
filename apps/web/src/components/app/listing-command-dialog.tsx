@@ -5,7 +5,7 @@ import { Button } from '@/components/base/buttons/button'
 import { Dialog, Modal, ModalOverlay } from '@/components/application/modals/modal'
 import { LISTINGS_KEY, useBatchResults, useListingsContext } from '@/hooks/use-listings'
 import type { EndReasonValue } from '@/lib/listings-api'
-import { COMMAND_ACTION_TEXT, COMMAND_LABEL, decisionLabel, errorText, intentLabel, reasonText } from '@/lib/listing-messages'
+import { COMMAND_ACTION_TEXT, COMMAND_LABEL, decisionLabel, decisionTone, errorText, intentLabel, intentTone, reasonText } from '@/lib/listing-messages'
 import { newBatchId, type Target } from '@/lib/listings'
 import { publicMessage } from '@/lib/messages'
 import type { BatchItemDto, CommandTargetResultDto } from '@/server/listing-dto'
@@ -32,11 +32,13 @@ type Phase =
  * Publish, update or delist for explicitly chosen listings: PREVIEW (per target, with the reasons for any block) -> explicit CONFIRM -> results
  * that poll the batch until every target settles. Nothing changes in the matrix until the server says so; one target failing never hides the others.
  */
-export function ListingCommandDialog({ command, targets, onClose }: { command: ListingCommand; targets: Target[]; onClose: () => void }) {
+export function ListingCommandDialog({ command, targets, onClose }: { command: ListingCommand; targets: Target[]; /** `sent` is true when a request was sent (the dialog showed results): the caller then clears its selection. */ onClose: (sent: boolean) => void }) {
   const { api, queryClient } = useListingsContext()
   const [phase, setPhase] = useState<Phase>({ kind: 'previewing' })
   const [reason, setReason] = useState<EndReasonValue>('owner_request')
   const [sendError, setSendError] = useState<string | undefined>()
+  // After the first send attempt the reason is fixed: a retry reuses the batch id, so it must carry the SAME request (a changed reason under one id could be dropped or double-queued).
+  const [attempted, setAttempted] = useState(false)
   // ONE batch id per confirm: a double press, or a retry after a network error, sends the same id, so the server finds the open intents instead of making new ones.
   const batchId = useRef<string | null>(null)
   const sending = useRef(false)
@@ -65,6 +67,7 @@ export function ListingCommandDialog({ command, targets, onClose }: { command: L
     setSendError(undefined)
     setPhase({ kind: 'sending', results: previewResults })
     batchId.current ??= newBatchId()
+    setAttempted(true)
     try {
       const answer = await api.request({ command, targets: sendable.map((r) => ({ listingId: r.listingId })), ...(command === 'delist' ? { reason } : {}), batchId: batchId.current })
       void queryClient.invalidateQueries({ queryKey: LISTINGS_KEY })
@@ -78,9 +81,14 @@ export function ListingCommandDialog({ command, targets, onClose }: { command: L
   }
 
   const blocked = results.length - sendable.length
+  const close = () => {
+    // Closing before the results settled (or after giving up) must not leave a cell on "queued": the matrix is read again at once.
+    if (phase.kind === 'sent') void queryClient.invalidateQueries({ queryKey: LISTINGS_KEY })
+    onClose(phase.kind === 'sent')
+  }
   const title = `${verb} ${targets.length === 1 ? 'this listing' : `${targets.length} listings`}`
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => { if (!open && !busy) onClose() }} isDismissable={!busy} isKeyboardDismissDisabled={busy}>
+    <ModalOverlay isOpen onOpenChange={(open) => { if (!open && !busy) close() }} isDismissable={!busy} isKeyboardDismissDisabled={busy}>
       <Modal className="max-w-2xl">
         <Dialog aria-label={title}>
           <div className="space-y-4 p-6 pb-0">
@@ -103,7 +111,7 @@ export function ListingCommandDialog({ command, targets, onClose }: { command: L
                     <Notice tone="warning" title="This ends the listing on the marketplace">
                       {sendable.map((r) => label(r.listingId)).join('; ')}. {COMMAND_ACTION_TEXT[sendable[0]?.action ?? 'end']?.replace(/^./, (c) => c.toUpperCase())}.
                     </Notice>
-                    <SelectField label="Why are you ending it?" value={reason} aria-readonly={busy || undefined} onChange={(e) => !busy && setReason(e.target.value as EndReasonValue)} options={(Object.keys(END_REASON_LABEL) as EndReasonValue[]).map((v) => ({ value: v, label: END_REASON_LABEL[v] }))} />
+                    <SelectField label="Why are you ending it?" value={reason} aria-readonly={busy || attempted || undefined} hint={attempted ? 'The reason is fixed once you have pressed confirm, so a retry sends the same request. Cancel to choose another.' : undefined} onChange={(e) => !busy && !attempted && setReason(e.target.value as EndReasonValue)} options={(Object.keys(END_REASON_LABEL) as EndReasonValue[]).map((v) => ({ value: v, label: END_REASON_LABEL[v] }))} />
                   </>
                 )}
               </>
@@ -114,7 +122,7 @@ export function ListingCommandDialog({ command, targets, onClose }: { command: L
             <div className="sticky bottom-0 -mx-6 space-y-3 rounded-b-[inherit] bg-primary px-6 pt-2 pb-6">
               {phase.kind !== 'sent' && phase.kind !== 'previewing' && phase.kind !== 'preview_failed' && sendable.length === 0 && <p className="text-sm text-tertiary">Nothing can be queued, so there is nothing to confirm.</p>}
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <Button color="secondary" size="md" onPress={onClose} isDisabled={busy} autoFocus>{phase.kind === 'sent' ? 'Close' : 'Cancel'}</Button>
+                <Button color="secondary" size="md" onPress={close} isDisabled={busy} autoFocus>{phase.kind === 'sent' ? 'Close' : 'Cancel'}</Button>
                 {(phase.kind === 'preview' || phase.kind === 'sending') && (
                   <Button color={command === 'delist' ? 'primary-destructive' : 'primary'} size="md" onPress={() => void confirm()} isDisabled={sendable.length === 0} isLoading={busy} showTextWhileLoading>
                     {`Confirm: ${verb.toLowerCase()} ${sendable.length === 1 ? '1 listing' : `${sendable.length} listings`}`}
@@ -141,7 +149,7 @@ function PreviewList({ results, label }: { results: CommandTargetResultDto[]; la
         <li key={r.listingId} className="p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="min-w-0 font-medium text-primary [overflow-wrap:anywhere]">{label(r.listingId)}</span>
-            <Badge type="pill-color" size="sm" color={r.decision === 'refused' ? 'error' : r.decision === 'would_queue' ? 'success' : 'gray'}>{decisionLabel(r.decision)}</Badge>
+            <Badge type="pill-color" size="sm" color={decisionTone(r.decision)}>{decisionLabel(r.decision)}</Badge>
           </div>
           <Blocks blocks={r.blocks} />
         </li>
@@ -149,8 +157,6 @@ function PreviewList({ results, label }: { results: CommandTargetResultDto[]; la
     </ul>
   )
 }
-
-const ITEM_COLOR: Record<string, 'gray' | 'brand' | 'success' | 'warning' | 'error'> = { pending: 'gray', in_progress: 'brand', succeeded: 'success', failed: 'error', uncertain: 'warning', cancelled: 'gray' }
 
 function SentResults({ batchId, preview, sent, label }: { batchId: string; preview: CommandTargetResultDto[]; sent: CommandTargetResultDto[]; label: (id: string) => string }) {
   const { queryClient } = useListingsContext()
@@ -169,8 +175,12 @@ function SentResults({ batchId, preview, sent, label }: { batchId: string; previ
   const total = batch.data?.items.length ?? sent.filter((r) => r.decision !== 'refused').length
   const settled = (batch.data?.items ?? []).filter((i) => i.status === 'succeeded' || i.status === 'failed' || i.status === 'cancelled').length
 
+  // The Confirm button is gone once the results show: keep focus inside the dialog, on the results.
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { heading.current?.focus() }, [])
   return (
     <>
+      <h3 ref={heading} tabIndex={-1} className="text-md font-semibold text-primary outline-hidden">Results</h3>
       <p role="status" className="text-sm font-medium text-primary">
         {done ? `Finished: ${settled} of ${total} settled.` : batch.gaveUp ? `Still waiting on ${total - settled} of ${total}. Close this and check the matrix later.` : `Waiting for the marketplaces: ${settled} of ${total} finished. This page checks again every few seconds.`}
       </p>
@@ -185,9 +195,9 @@ function SentResults({ batchId, preview, sent, label }: { batchId: string; previ
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 font-medium text-primary [overflow-wrap:anywhere]">{label(p.listingId)}</span>
                 {item ? (
-                  <Badge type="pill-color" size="sm" color={ITEM_COLOR[item.status] ?? 'gray'}>{intentLabel(item.status)}</Badge>
+                  <Badge type="pill-color" size="sm" color={intentTone(item.status)}>{intentLabel(item.status)}</Badge>
                 ) : request ? (
-                  <Badge type="pill-color" size="sm" color={request.decision === 'refused' ? 'error' : 'gray'}>{decisionLabel(request.decision)}</Badge>
+                  <Badge type="pill-color" size="sm" color={decisionTone(request.decision)}>{decisionLabel(request.decision)}</Badge>
                 ) : (
                   <Badge type="pill-color" size="sm" color="gray">Not sent</Badge>
                 )}
