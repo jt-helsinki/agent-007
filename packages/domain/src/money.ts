@@ -9,7 +9,8 @@
 /** Number of minor-unit decimal places per ISO 4217 currency. Extend this table to support another currency. */
 export const CURRENCY_EXPONENTS = {
   EUR: 2, USD: 2, GBP: 2, SEK: 2, NOK: 2, DKK: 2, CHF: 2, PLN: 2, CZK: 2, HUF: 2,
-  JPY: 0, KRW: 0,
+  CAD: 2, AUD: 2, NZD: 2, RON: 2, BGN: 2, // added for marketplace sites (task M01)
+  JPY: 0, KRW: 0, ISK: 0,
   KWD: 3, BHD: 3,
 } as const
 

@@ -8,8 +8,8 @@ This is a manual, slow tool. It is **not** part of `scripts/check.sh` (only the 
 
 | Command | What it does |
 |---|---|
-| `pnpm mutate` | All workspaces, one after the other (domain, storage, db, worker, web). Slow: run it deliberately. |
-| `pnpm mutate:domain` / `:storage` / `:db` / `:web` / `:worker` | One workspace. Extra Stryker options can follow, for example `pnpm mutate:domain --mutate src/money.ts` or `--force`. |
+| `pnpm mutate` | All workspaces, one after the other (domain, integrations, storage, db, worker, web). Slow: run it deliberately. |
+| `pnpm mutate:domain` / `:integrations` / `:storage` / `:db` / `:web` / `:worker` | One workspace. Extra Stryker options can follow, for example `pnpm mutate:domain --mutate src/money.ts` or `--force`. |
 | `pnpm check:mutation-config` | Offline, about 0.2 s, part of `check.sh`: validates every config (see below). |
 
 Incremental mode is on: the first run is a full run, later runs only re-test mutants whose source or covering tests changed (a no-change domain run takes about 6 s). Use `--force` to ignore the incremental file.
@@ -240,3 +240,7 @@ Survivors left: `api.ts` 8, `updates.ts` 10, `storage-sweep.ts` 4 (interval arit
 - Phase 1: tooling, configs for every workspace, check step, docs, **domain done** (99.24).
 - Phase 2: **db** (94.6, split per-file run) and **storage** (92.22) done; see their sections. 
 - Phase 3: done as far as time allowed. Flaky test fixed, db `ai-suggestions` mutated (88.1), web **88.01** (break 87), worker per module 93.5 to 100 on the eight modules run (break 90 per scoped run); `poller.ts`, the real clients, media-derive and the wrap/worker/tasks index are not run (see Worker).
+
+## Integrations (`packages/integrations`, task M01)
+
+Config present (`stryker.config.mjs`, pure, parallel sandboxes), no baseline run yet and `thresholds.break` is `null`; the M02 mock and its contract suite are where the first run and the break line belong.

@@ -19,8 +19,8 @@ const currencies = Object.keys(CURRENCY_EXPONENTS) as Currency[]
 
 describe('currency table', () => {
   it('has the required exponents', () => {
-    for (const c of ['EUR', 'USD', 'GBP', 'SEK', 'NOK', 'DKK', 'CHF', 'PLN', 'CZK', 'HUF']) expect(currencyExponent(c)).toBe(2)
-    for (const c of ['JPY', 'KRW']) expect(currencyExponent(c)).toBe(0)
+    for (const c of ['EUR', 'USD', 'GBP', 'SEK', 'NOK', 'DKK', 'CHF', 'PLN', 'CZK', 'HUF', 'CAD', 'AUD', 'NZD', 'RON', 'BGN']) expect(currencyExponent(c)).toBe(2)
+    for (const c of ['JPY', 'KRW', 'ISK']) expect(currencyExponent(c)).toBe(0)
     for (const c of ['KWD', 'BHD']) expect(currencyExponent(c)).toBe(3)
   })
   it('refuses an unknown currency everywhere', () => {

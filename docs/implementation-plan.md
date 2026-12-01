@@ -103,7 +103,7 @@ Exit: J1 passes, including duplicate album events, restart mid-upload, disabled 
 
 | Task | Deliverable / acceptance |
 |---|---|
-| M01 Adapter contract | Capability manifest, account scope, auth, validation, taxonomy, listing operations, orders, reconcile; normalized result/error types. |
+| M01 Adapter contract | Capability manifest, account scope, auth, validation, taxonomy, listing operations, orders, reconcile; normalized result/error types. Built as the pure package `packages/integrations` (`@marketplace/integrations`: manifest and registry, capability-gated `callOperation`, closed error vocabulary with redaction, zod schemas, `assertAdapterContract` skeleton); the contract is in `docs/marketplace-adapters.md`. The behavioural contract suite is M02. |
 | M02 Mock provider | Simulated success, timeout after write, rejected fields, pagination, rate limits, duplicate orders; reusable contract test suite. |
 | M03 Account management | Dynamic provider catalog, OAuth flow/state, encrypted credentials, token refresh locks, policies, connection health, sandbox/live distinction. |
 | M04 Listing matrix | Dynamic account columns, flat view, inherited/overridden fields, desired vs observed state, validation and approval snapshots. |
