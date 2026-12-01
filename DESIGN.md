@@ -1,4 +1,4 @@
-# DESIGN.md: Product UI as built (task I05)
+# DESIGN.md: Product UI as built (tasks I05, M04)
 
 > Derived from the source tokens (`apps/web/src/styles/theme.css`, `globals.css`) and the components under `apps/web/src/components`. It must be regenerated from those files when they change, not forked or edited by hand. Measured values (contrast, target sizes) are recorded in the I05 report, not here.
 
@@ -39,7 +39,7 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 ## Layout and breakpoints
 
 - Below 1024px (`lg`): no sidebar; the navigation is a drawer opened by the menu button (44px target). The top bar keeps search and the account menu.
-- From 1024px: persistent 15rem sidebar with the two destinations that exist (Overview, Products). No other navigation links are rendered.
+- From 1024px: persistent 15rem sidebar with the destinations that exist (Overview, Products, Listings, Settings). No other navigation links are rendered; the mobile drawer lists the same four.
 - Content max width 80rem (`max-w-7xl`). Page padding 16px, 24px from 640px.
 - The 360px baseline is checked: no page-level horizontal scroll (`scrollWidth === clientWidth`). The Products table scrolls inside its own bounded box with a sticky header; Overview and Add product are single-column.
 
@@ -56,7 +56,10 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 | Menus | `Dropdown` | Account menu: theme radio group and sign out. |
 | Drawer | `AriaModal` | Mobile navigation (focus trap, Escape to close). |
 | Dialogs | `ConfirmDialog` (`components/app/confirm-dialog.tsx`) | `alertdialog`; names the target and the effect; Escape and Cancel close it; the confirm button is busy while saving. |
-| Badges | `ProductStatusBadge`, `ReviewBadge` | See status patterns below. |
+| Badges | `ProductStatusBadge`, `ReviewBadge`, `CellStateBadge`, `ApprovalBadge`, `DriftBadge` | See status patterns below. |
+| Listing matrix | semantic `<table>` in a focusable named region (`components/app/listing-matrix.tsx`) | Not the grid `Table`: every cell holds buttons and links. Sticky product column and header; columns come from the server (one per enabled account). Below `sm`: one card per product with a labelled block per account. |
+| Channel panel | `AriaModalOverlay` side sheet (`channel-panel.tsx`) | Focus trapped, Escape closes (asks first when overrides are unsaved), focus returns to the opener. |
+| Command dialog | `Modal` + `Dialog` (`listing-command-dialog.tsx`) | Preview, explicit confirm, then per-target results that poll until settled. |
 | Tooltips | `Tooltip` (library) | Not used by the product screens yet; essential information is never placed in a tooltip. |
 
 ## Status patterns
@@ -70,11 +73,29 @@ Status is always text + icon + colour:
 | Sold | Sold | ShoppingBag | brand |
 | Draft / Needs review / Approved | Draft / Needs review / Approved | none | gray / warning / success |
 
+Listing cell states (text + icon + colour; `Record<CellState, ...>` in `lib/listings.ts`, a test covers every code):
+
+| State | Label | Icon | Colour |
+|---|---|---|---|
+| not_listed | Not listed | Minus | gray |
+| draft | Draft | File06 | gray |
+| publishing / updating | Publishing / Updating | UploadCloud01 / RefreshCw01 | brand |
+| active | Active | CheckCircle | success |
+| delisting | Delisting | Clock | warning |
+| delisted | Delisted | XCircle | gray |
+| sold | Sold | ShoppingBag01 | brand |
+| failed | Failed | AlertCircle | error |
+| unknown | Unknown (with "Not confirmed with the marketplace. It may still be live.") | HelpCircle | warning |
+
+Unknown is never gray or quiet. A cell also shows, when true: "Wanted: ..." (desired differs), "Differs from marketplace" (drift), "(overridden)" price, the sentence for the last error code (never raw text), the open intent ("Publish in progress", "being checked" for an uncertain outcome), the approval badge (Approved / Approval out of date / Not approved) and the allowed actions in server order. A blocked action stays visible with its reason as text under the buttons, except where the state badge already says why (`STRUCTURAL_REASONS`); the channel panel lists every action with every reason. Sync now and reconcile are not rendered (not built).
+
 Stock shows `available` (on hand minus reserved). When something is reserved the number carries a `title` attribute with the split (on hand, reserved). A product's `version` is shown in the header for support, not as a status.
 
 ## States
 
 Every data region has loading (skeleton with a `role="status"` label), empty (a sentence on the next step plus an action), error (`role="alert"` with the public message and Retry) and stale (warning notice, the old rows stay, Retry offered). Loading never shows a spinner in the middle of content; skeletons match the final layout.
+
+Listings: empty "No marketplace account is enabled yet" (accounts come in a later step; no link); batch results poll every 2.5 s, at most 120 times, and stop on close.
 
 Empty states teach the next step: Overview ("Add your first product"), Products ("Add your first product" when the inventory is empty, "Clear all filters" when a filter hides everything).
 
@@ -98,6 +119,8 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 - Money and dates show the locale and, for dates, the workspace time zone when set.
 
 ## Known gaps (as built)
+
+- Listings (M04): the product tab finds its row by searching the matrix for its SKU (no product-id filter in the contract). Attributes and policies overrides are edited as JSON text. A failed target is retried from its cell, not from the results dialog. Verified in headless Chrome at 360px and 1440px (light and dark) with fake data only; not against a real database.
 
 - The top bar search is a form that opens the Products list with `q`; there is no global results panel.
 - The Overview shows only inventory counts. Revenue, charts, sync status, backups and alerts are not built and are stated as "Not available yet".

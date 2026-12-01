@@ -1,0 +1,2 @@
+ALTER TABLE "listing_revisions" ADD COLUMN "validation_snapshot" jsonb;--> statement-breakpoint
+ALTER TABLE "listing_revisions" ADD CONSTRAINT "listing_revisions_validation_snapshot_is_object" CHECK ("listing_revisions"."validation_snapshot" is null or jsonb_typeof("listing_revisions"."validation_snapshot") = 'object');

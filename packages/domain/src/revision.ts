@@ -171,6 +171,10 @@ function isMissing(value: unknown): boolean {
 const channelValue = (payload: ListingPayload, field: string): unknown =>
   field in payload.overrides && !isMissing(payload.overrides[field]) ? payload.overrides[field] : (payload as Record<string, unknown>)[field]
 
+/** The required channel fields (payload field names) that are blank in the payload, an account override counting over the product value. Task M04 reuses it for the local validation shown before publish. */
+export const missingChannelFields = (payload: ListingPayload, requiredFields: readonly string[]): string[] =>
+  requiredFields.filter((field) => isMissing(channelValue(payload, field)))
+
 /**
  * May this revision be published to this account right now? Collects EVERY blocking reason (the UI shows them all).
  * Rules: the product is not archived and not SOLD and has stock available; the account is enabled; the revision is approved and the
@@ -192,7 +196,7 @@ export function canPublish(revision: RevisionRecord, product: PublishProduct, ac
   if (status === 'not_approved') blocks.push({ code: 'revision_not_approved' })
   else if (status === 'stale') blocks.push({ code: 'approval_stale' })
 
-  const missing = account.requiredFields.filter((field) => isMissing(channelValue(revision.payload, field)))
+  const missing = missingChannelFields(revision.payload, account.requiredFields)
   if (missing.length > 0) blocks.push({ code: 'missing_channel_fields', fields: missing })
   return blocks.length === 0 ? { ok: true } : { ok: false, blocks }
 }

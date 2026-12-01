@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Home02, LogOut01, Menu02, Monitor01, Moon01, Package, SearchLg, Settings01, Sun, XClose } from '@untitledui/icons'
+import { Home02, LogOut01, Menu02, Monitor01, Moon01, Package, SearchLg, Settings01, ShoppingCart01, Sun, XClose } from '@untitledui/icons'
 import { useEffect, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react'
 import { Button as AriaButton, Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from 'react-aria-components'
 import { Avatar } from '@/components/base/avatar/avatar'
@@ -11,11 +11,12 @@ import { cx } from '@/utils/cx'
 import { AttentionBanner } from './attention-banner'
 import { useTheme } from './use-theme'
 
-// Navigation of docs/product-design.md §2 limited to the screens that exist (task I05): Overview, Products and Settings (OPS02). The other destinations
-// (listings, accounts, sales, reports, automation) are not linked until their tasks build them: no dead links.
-const NAV: { to: '/' | '/products' | '/settings'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
+// Navigation of docs/product-design.md §2 limited to the screens that exist: Overview, Products, Marketplace listings (M04) and Settings (OPS02). The other destinations
+// (accounts, sales, reports, automation) are not linked until their tasks build them: no dead links.
+const NAV: { to: '/' | '/products' | '/listings' | '/settings'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
   { to: '/', label: 'Overview', icon: Home02, exact: true },
   { to: '/products', label: 'Products', icon: Package },
+  { to: '/listings', label: 'Listings', icon: ShoppingCart01 },
   { to: '/settings', label: 'Settings', icon: Settings01 },
 ]
 

@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import {
-  LISTING_COMMAND_TYPES, listingCommandKey, moneyFromJSON, money, needsImmediateDelist, planListingCommand, OPEN_INTENT_STATUSES,
+  LISTING_COMMAND_TYPES, listingCommandKey, moneyFromJSON, money, needsImmediateDelist, planListingCommand, OPEN_INTENT_STATUSES, readAccountCapabilities, requiredFieldsOfCapabilities,
   type CommandAction, type CommandBlock, type CommandSnapshot, type JsonObject, type ListingCommand, type ListingPayload, type MaterialContent,
   type RemoteObservation, type Settlement,
 } from '@marketplace/domain'
@@ -45,11 +45,8 @@ export type EndReason = (typeof END_REASONS)[number]
 export type CommandTarget = { readonly listingId: string; /** publish and update: the revision to publish (default: the latest approved one). */ readonly revisionId?: string }
 export type RequiredFieldsOf = (account: { readonly providerKey: string; readonly capabilities: unknown }) => readonly string[]
 
-/** Default: `marketplace_accounts.capabilities.requiredFields` (an array of payload field names) when M03 wrote one, else none. The worker passes the adapter manifest's rule. */
-export const requiredFieldsFromCapabilities: RequiredFieldsOf = (account) => {
-  const caps = account.capabilities as { requiredFields?: unknown } | null
-  return Array.isArray(caps?.requiredFields) ? caps.requiredFields.filter((f): f is string => typeof f === 'string') : []
-}
+/** Default: the stored manifest copy's rule (`requiresCategory`, `requiresCondition`: the same rule the worker applies from the adapter's manifest) plus an explicit `capabilities.requiredFields` list. The worker passes the adapter manifest's rule. */
+export const requiredFieldsFromCapabilities: RequiredFieldsOf = (account) => requiredFieldsOfCapabilities(readAccountCapabilities(account.capabilities))
 
 type ListingRow = typeof listings.$inferSelect
 type AccountRow = typeof marketplaceAccounts.$inferSelect
@@ -67,6 +64,11 @@ export async function readMaterialContent(executor: DbOrTx, product: ProductRow)
     .from(productImages)
     .where(and(eq(productImages.workspaceId, product.workspaceId), eq(productImages.productId, product.id), eq(productImages.mediaKind, 'image'), eq(productImages.uploadState, 'uploaded')))
     .orderBy(asc(productImages.position), asc(productImages.id))
+  return toMaterialContent(product, images)
+}
+
+/** The mapping from a product row and its uploaded photos (display order) to `MaterialContent`: the one definition `readMaterialContent` and the batched matrix read share. */
+export function toMaterialContent(product: ProductRow, images: readonly { id: string; isPrimary: boolean }[]): MaterialContent {
   return {
     title: product.title,
     description: product.description,

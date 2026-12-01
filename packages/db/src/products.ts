@@ -65,7 +65,7 @@ export type ProductListItem = ProductRow & { primaryImageId: string | null; imag
 /** Escapes LIKE metacharacters so a search for `50%_off` is a literal substring search, not a pattern. */
 export const escapeLike = (text: string): string => text.replace(/[\\%_]/g, (c) => `\\${c}`)
 
-function orderBy(sort: ProductSort, direction: 'asc' | 'desc'): SQL[] {
+export function orderBy(sort: ProductSort, direction: 'asc' | 'desc'): SQL[] {
   const dir = direction === 'asc' ? sql`asc` : sql`desc`
   const key: SQL =
     sort === 'created' ? sql`${products.createdAt} ${dir}`
@@ -79,13 +79,8 @@ function orderBy(sort: ProductSort, direction: 'asc' | 'desc'): SQL[] {
   return [key, sql`${products.id} asc`]
 }
 
-/**
- * Server-side search, filters, sort and offset pagination over the WHOLE workspace, with the total number of matching rows.
- * Ordering is total (sort key, then id), so consecutive pages are disjoint and complete. `pageSize` is capped at 100.
- */
-export async function listProducts(db: DbOrTx, workspaceId: string, query: ListProductsQuery = {}) {
-  const pageSize = Math.min(Math.max(1, Math.floor(query.pageSize ?? 25)), PRODUCT_MAX_PAGE_SIZE)
-  const page = Math.max(1, Math.floor(query.page ?? 1))
+/** The WHERE clause of a product search (workspace, archive state, status, category, condition, review status, search words). Shared with the listing matrix (task M04). */
+export function productConditions(workspaceId: string, query: ListProductsQuery): SQL | undefined {
   const conditions: (SQL | undefined)[] = [eq(products.workspaceId, workspaceId)]
   const archived = query.archived ?? 'exclude'
   if (archived === 'exclude') conditions.push(isNull(products.archivedAt))
@@ -105,7 +100,17 @@ export async function listProducts(db: DbOrTx, workspaceId: string, query: ListP
       ),
     )
   }
-  const where = and(...conditions)
+  return and(...conditions)
+}
+
+/**
+ * Server-side search, filters, sort and offset pagination over the WHOLE workspace, with the total number of matching rows.
+ * Ordering is total (sort key, then id), so consecutive pages are disjoint and complete. `pageSize` is capped at 100.
+ */
+export async function listProducts(db: DbOrTx, workspaceId: string, query: ListProductsQuery = {}) {
+  const pageSize = Math.min(Math.max(1, Math.floor(query.pageSize ?? 25)), PRODUCT_MAX_PAGE_SIZE)
+  const page = Math.max(1, Math.floor(query.page ?? 1))
+  const where = productConditions(workspaceId, query)
   const [totalRow] = await db.select({ n: count() }).from(products).where(where)
   const rows = await db
     // The subqueries name the outer table explicitly: drizzle omits the table qualifier in a single-table select.

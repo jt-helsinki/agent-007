@@ -138,7 +138,7 @@ The core's use of the contract: publish, update and delist per listing and accou
 ## Not built yet (owners)
 
 - M03: the credential vault interface, OAuth state storage, token refresh locks, provider catalog and account UI, writing `capabilities`/`health`.
-- M04: matrix columns from manifests; desired-versus-observed comparison using `reconcile.*`.
+- M04: matrix columns from the stored manifest copy are built (server half, `docs/ui-data-contract.md`); the desired-versus-observed comparison using `reconcile.*` is not (reconcile task).
 - M05 (built): command jobs calling `callOperation`, `actionForError` mapped onto retries and reconcile, idempotency keys, the stale-revision and zero-stock guards: see *Commands (task M05)*. Still open: the media reader (drafts carry image ids, mime and size; adapters still need bytes through a reader injected at construction).
 - Webhook verification (`verifyEvent`) and financial entries (`listFinancialEntries`) from the architecture draft are not in the contract yet: webhook topics are declared in the manifest, the operations come with the first provider that needs them (E02/E04), as an additive change.
 - Mutation testing: see `docs/mutation-testing.md` (integrations baseline, task M02).

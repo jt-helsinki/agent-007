@@ -5,10 +5,10 @@ import { Tabs } from '@/components/application/tabs/tabs'
 import { formatDateTime } from '@/lib/format'
 import type { ProductDto } from '@/server/product-dto'
 
-export type ProductTab = 'overview' | 'ai' | 'history'
+export type ProductTab = 'overview' | 'ai' | 'listings' | 'history'
 
 /** The product page frame: title, status, stock, version, the Overview / History tabs. Photos, editor and history arrive as slots. */
-export function ProductDetailView({ product, timeZone, back, tab, onTab, banner, guard, photos, editor, aiBadge, ai, history }: {
+export function ProductDetailView({ product, timeZone, back, tab, onTab, banner, guard, photos, editor, aiBadge, ai, listings, history }: {
   product: ProductDto
   timeZone?: string | null
   back: ReactNode
@@ -21,6 +21,8 @@ export function ProductDetailView({ product, timeZone, back, tab, onTab, banner,
   /** Number of suggested fields waiting for review: a small badge on the tab (no layout shift on the page). */
   aiBadge?: number
   ai: ReactNode
+  /** The Marketplace listings tab (task M04). */
+  listings?: ReactNode
   history: ReactNode
 }) {
   const displayTitle = product.title ?? product.originalTitle
@@ -42,10 +44,11 @@ export function ProductDetailView({ product, timeZone, back, tab, onTab, banner,
       />
       {banner}
 
-      <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(key === 'history' ? 'history' : key === 'ai' ? 'ai' : 'overview')} keyboardActivation="manual">
+      <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(key === 'history' ? 'history' : key === 'ai' ? 'ai' : key === 'listings' ? 'listings' : 'overview')} keyboardActivation="manual">
         <Tabs.List type="underline" size="md" aria-label="Product sections" className="mb-6">
           <Tabs.Item id="overview">Overview</Tabs.Item>
           <Tabs.Item id="ai">AI suggestions{aiBadge ? <><span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-utility-brand-50 px-1.5 text-xs font-medium text-utility-brand-700 tabular-nums ring-1 ring-utility-brand-200 ring-inset" aria-hidden="true">{aiBadge}</span><span className="sr-only">, {aiBadge} {aiBadge === 1 ? 'field' : 'fields'} to review</span></> : null}</Tabs.Item>
+          <Tabs.Item id="listings">Marketplace listings</Tabs.Item>
           <Tabs.Item id="history">History</Tabs.Item>
         </Tabs.List>
         <Tabs.Panel id="overview">
@@ -59,6 +62,7 @@ export function ProductDetailView({ product, timeZone, back, tab, onTab, banner,
           </p>
         </Tabs.Panel>
         <Tabs.Panel id="ai">{ai}</Tabs.Panel>
+        <Tabs.Panel id="listings">{listings}</Tabs.Panel>
         <Tabs.Panel id="history">{history}</Tabs.Panel>
       </Tabs>
     </div>

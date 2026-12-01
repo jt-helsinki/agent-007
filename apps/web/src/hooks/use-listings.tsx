@@ -1,0 +1,74 @@
+import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query'
+import { createContext, useContext, type ReactNode } from 'react'
+import type { ListingsApi } from '@/lib/listings-api'
+import { BATCH_POLL_MAX, BATCH_POLL_MS } from '@/lib/listings'
+import type { BatchResultsDto, ChannelDto, ListingMatrixDto, FlatListingsDto, RevisionSnapshotDto } from '@/server/listing-dto'
+import type { flatListingsInput, listingMatrixInput } from '@/server/listing-schemas'
+import type { z } from 'zod'
+
+// Reads of the Listings screens: plain TanStack Query (no optimistic writes: a cell changes only when the server says so).
+// Every mutation invalidates LISTINGS_KEY, which covers the matrix, the flat list, the account list, a channel, and the product tab.
+export const LISTINGS_KEY = ['listings'] as const
+export const matrixKey = (input: unknown) => [...LISTINGS_KEY, 'matrix', input] as const
+export const flatKey = (input: unknown) => [...LISTINGS_KEY, 'flat', input] as const
+export const accountsKey = [...LISTINGS_KEY, 'accounts'] as const
+export const channelKey = (listingId: string) => [...LISTINGS_KEY, 'channel', listingId] as const
+export const revisionKey = (revisionId: string) => [...LISTINGS_KEY, 'revision', revisionId] as const
+export const batchKey = (batchId: string) => [...LISTINGS_KEY, 'batch', batchId] as const
+export const productListingsKey = (productId: string, sku: string) => [...LISTINGS_KEY, 'product', productId, sku] as const
+
+export type ListingsContextValue = { api: ListingsApi; queryClient: QueryClient; timeZone?: string | null; /** Batch polling interval (tests shorten it). */ pollMs?: number }
+const Context = createContext<ListingsContextValue | null>(null)
+export function ListingsProvider({ value, children }: { value: ListingsContextValue; children: ReactNode }) {
+  return <Context.Provider value={value}>{children}</Context.Provider>
+}
+export function useListingsContext(): ListingsContextValue {
+  const value = useContext(Context)
+  if (!value) throw new Error('ListingsProvider is missing')
+  return value
+}
+
+export type Load<T> = { status: 'loading' | 'error' | 'ready'; data: T | undefined; error: unknown; /** The newest refresh failed; `data` is the older result. */ stale: boolean; refetch: () => unknown; fetching: boolean }
+function load<T>(q: { status: string; data: T | undefined; error: unknown; isError: boolean; refetch: () => unknown; isFetching: boolean }): Load<T> {
+  const has = q.data !== undefined
+  return { status: has ? 'ready' : q.status === 'pending' ? 'loading' : q.status === 'error' ? 'error' : 'ready', data: q.data, error: q.error, stale: has && q.isError, refetch: q.refetch, fetching: q.isFetching }
+}
+
+export function useMatrixQuery(input: z.input<typeof listingMatrixInput>, enabled = true): Load<ListingMatrixDto> {
+  const { api, queryClient } = useListingsContext()
+  return load(useQuery({ queryKey: matrixKey(input), queryFn: () => api.matrix(input), enabled, placeholderData: keepPreviousData, retry: false }, queryClient))
+}
+export function useFlatQuery(input: z.input<typeof flatListingsInput>, enabled = true): Load<FlatListingsDto> {
+  const { api, queryClient } = useListingsContext()
+  return load(useQuery({ queryKey: flatKey(input), queryFn: () => api.flat(input), enabled, placeholderData: keepPreviousData, retry: false }, queryClient))
+}
+/** Every enabled account (unfiltered, one product): the filter choices and the "flat list suggested" flag. */
+export function useAccountsQuery(): Load<ListingMatrixDto> {
+  const { api, queryClient } = useListingsContext()
+  return load(useQuery({ queryKey: accountsKey, queryFn: () => api.matrix({ pageSize: 1 }), retry: false }, queryClient))
+}
+export function useChannelQuery(listingId: string): Load<ChannelDto> {
+  const { api, queryClient } = useListingsContext()
+  return load(useQuery({ queryKey: channelKey(listingId), queryFn: () => api.channel(listingId), retry: false }, queryClient))
+}
+export function useRevisionQuery(revisionId: string | null): Load<RevisionSnapshotDto> {
+  const { api, queryClient } = useListingsContext()
+  return load(useQuery({ queryKey: revisionKey(revisionId ?? 'none'), queryFn: () => api.revision(revisionId!), enabled: revisionId !== null, retry: false }, queryClient))
+}
+
+/** Polls one batch until every intent is settled (`done`), at a bounded interval, at most BATCH_POLL_MAX times; it stops when the component unmounts. */
+export function useBatchResults(batchId: string | null): Load<BatchResultsDto> & { gaveUp: boolean } {
+  const { api, queryClient, pollMs = BATCH_POLL_MS } = useListingsContext()
+  const q = useQuery({
+    queryKey: batchKey(batchId ?? 'none'),
+    queryFn: () => api.batch(batchId!),
+    enabled: batchId !== null,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.done || query.state.dataUpdateCount >= BATCH_POLL_MAX || query.state.errorUpdateCount >= 5 ? false : pollMs),
+    refetchIntervalInBackground: false,
+    gcTime: 0,
+  }, queryClient)
+  const state = batchId ? queryClient.getQueryState(batchKey(batchId)) : undefined
+  const gaveUp = Boolean(state) && !q.data?.done && ((state?.dataUpdateCount ?? 0) >= BATCH_POLL_MAX || (state?.errorUpdateCount ?? 0) >= 5)
+  return { ...load(q), gaveUp }
+}

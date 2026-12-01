@@ -17,7 +17,7 @@ import {
 const ownerUrl = process.env.DATABASE_URL!
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as { entries: { tag: string; when: number }[] }
 // The migrations written by hand (drizzle-kit cannot express them). 0004, 0006, 0007 and 0011 claim to be idempotent: a test runs them twice.
-const HAND_WRITTEN = ['0004_immutability_triggers', '0006_triggers_and_single_workspace', '0007_stock_guard', '0011_media_kind_guard']
+const HAND_WRITTEN = ['0004_immutability_triggers', '0006_triggers_and_single_workspace', '0007_stock_guard', '0011_media_kind_guard', '0015_listing_revisions_guard_validation']
 const HISTORY = ['0000_sudden_turbo', '0001_luxuriant_leader', '0002_single_owner'] // applied in the dev database: never changes
 
 // Derived from the Drizzle schema, so a new table cannot be forgotten here.
