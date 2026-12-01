@@ -29,7 +29,12 @@ export const STATE_DISPLAY: Record<CellState, StateDisplay> = {
   unknown: { label: 'Unknown', tone: 'warning', icon: HelpCircle, note: 'Not confirmed with the marketplace. It may still be live.' },
 }
 
-export const stateLabel = (state: CellState): string => STATE_DISPLAY[state].label
+/**
+ * A state from a NEWER server than this screen: never a crash and never a quiet gray. It reads as `unknown` (a warning: not confirmed).
+ * `Record<CellState, ...>` still makes a state this build knows about a compile error when it has no display.
+ */
+export const stateDisplay = (state: string): StateDisplay => (Object.hasOwn(STATE_DISPLAY, state) ? STATE_DISPLAY[state as CellState] : STATE_DISPLAY.unknown)
+export const stateLabel = (state: string): string => stateDisplay(state).label
 /** The desired state as words (`desiredDiffers`: shown next to the observed one). */
 export const desiredLabel = (desired: CellDto['desiredState']): string => (desired === 'active' ? 'Wanted: active' : desired === 'inactive' ? 'Wanted: not active' : 'Wanted: not set')
 
@@ -40,16 +45,26 @@ export const APPROVAL_LABEL: Record<CellDto['approval']['status'], { label: stri
   stale: { label: 'Approval out of date', tone: 'warning' },
 }
 
+/** An approval status from a newer server is a warning, never a quiet "Not approved". */
+export const approvalDisplay = (status: string): { label: string; tone: Tone } =>
+  Object.hasOwn(APPROVAL_LABEL, status) ? APPROVAL_LABEL[status as keyof typeof APPROVAL_LABEL] : { label: 'Approval not confirmed', tone: 'warning' }
+
 export const ACTION_LABEL: Record<CellActionDto['action'], string> = {
   prepare: 'Prepare', validate: 'Check', approve: 'Approve', publish: 'Publish', update: 'Update', delist: 'Delist', retry: 'Retry', open: 'Open on marketplace',
 }
+export const isKnownAction = (action: string): action is CellActionDto['action'] => Object.hasOwn(ACTION_LABEL, action)
+export const actionLabel = (action: string): string => (isKnownAction(action) ? ACTION_LABEL[action] : 'Another action')
+/** A command this screen can run (a `retry` from a newer server may carry one it does not know). */
+export const isListingCommand = (command: unknown): command is ListingCommand => command === 'publish' || command === 'update' || command === 'delist'
 
 /** The actions a cell offers inline: the allowed ones, and the blocked ones that have a reason the owner can act on. `validate` lives in the channel panel. */
 export function inlineActions(cell: CellDto): { allowed: CellActionDto[]; blocked: (CellActionDto & { sentence: string })[] } {
   const allowed: CellActionDto[] = []
   const blocked: (CellActionDto & { sentence: string })[] = []
   for (const action of cell.actions) {
-    if (action.action === 'validate') continue
+    if (action.action === 'validate' || !isKnownAction(action.action)) continue
+    // A retry without a command this screen can run would be a dead button: leave it out.
+    if (action.action === 'retry' && !isListingCommand(action.command)) continue
     if (action.allowed) allowed.push(action)
     else if (action.reasons.some((r) => !STRUCTURAL_REASONS.has(r))) {
       const reason = action.reasons.find((r) => !STRUCTURAL_REASONS.has(r))!
@@ -67,6 +82,10 @@ export const LISTING_VIEWS = ['matrix', 'flat'] as const
 export const DRIFT_VALUES = ['any', 'drifted', 'clean'] as const
 export const PRODUCT_STATUS_VALUES = ['UNLISTED', 'LISTED', 'SOLD'] as const
 export const LISTINGS_PAGE_SIZE = 25
+/** At most this many listings can be selected for one command. */
+export const SELECT_MAX = 200
+/** The URL state that defines WHICH listings are on screen: a change of any of them drops the selection. */
+export const searchScopeKey = (s: ListingsSearch): string => JSON.stringify([s.view ?? 'matrix', s.q ?? '', s.account ?? '', s.provider ?? '', s.status ?? '', s.state ?? '', s.drift ?? 'any', s.page ?? 1])
 
 const asText = (value: unknown) => (typeof value === 'number' ? String(value) : value)
 const text = (max: number) => z.preprocess(asText, z.string().trim().min(1).max(max)).optional().catch(undefined)
@@ -152,6 +171,14 @@ export function newBatchId(): string {
 
 export const BATCH_POLL_MS = 2500
 export const BATCH_POLL_MAX = 120 // about five minutes, then the owner is told and can check again by hand
+/** Consecutive failed checks after which polling stops (a success starts the count again). */
+export const BATCH_POLL_MAX_FAILURES = 5
+/** While a cell shows an open operation the matrix is read again at this interval, at most LIST_REFRESH_MAX times in a row (about five minutes). */
+export const LIST_REFRESH_MS = 5000
+export const LIST_REFRESH_MAX = 60
+/** A cell whose last operation is not settled: queued, running or of uncertain outcome. */
+export const hasOpenIntent = (cells: readonly Pick<CellDto, 'lastIntent'>[]): boolean =>
+  cells.some((c) => c.lastIntent !== null && (c.lastIntent.status === 'pending' || c.lastIntent.status === 'in_progress' || c.lastIntent.status === 'uncertain'))
 
 // ------------------------------------------------------------------------------------------------------------------ override draft
 

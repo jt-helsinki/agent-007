@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { axeViolations } from './dom'
@@ -31,7 +31,7 @@ describe('selection and the bulk bar', () => {
   })
   it('the column checkbox selects every prepared listing of that account on the page', async () => {
     await renderScreen(fakeApi({ matrix: serve(matrix(columns, draftRows())) as never }))
-    await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Select all prepared listings on Harbour Market' }))
+    await userEvent.setup().click(await screen.findByRole('checkbox', { name: /^Select all on this page, Harbour Market$/ }))
     expect(screen.getByRole('region', { name: 'Selected listings' }).textContent).toMatch(/2 listings selected \(2 on Harbour Market\)/)
   })
 })
@@ -198,13 +198,38 @@ describe('preview, confirm, results', () => {
     expect((within(dialog).getByRole('button', { name: /^Confirm/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('a preview that cannot load says so with the public message', async () => {
+  it('a preview that fails to load says so with the public message and offers no confirm', async () => {
     const api = fakeApi({ matrix: serve(matrix(columns, draftRows())) as never, preview: vi.fn(async () => { throw new Error('invalid_input') }) as never })
     await renderScreen(api)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('checkbox', { name: /^Select P-1 Candle holder 1 on Craft Corner/ }))
     await user.click(screen.getByRole('button', { name: 'Publish selected' }))
-    expect((await screen.findByText(/Some of the values were not accepted/))).toBeTruthy()
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Could not check these listings')).toBeTruthy()
+    expect(within(dialog).getByText(/Some of the values were not accepted/)).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: /^Confirm/ })).toBeNull()
+    expect(api.request).not.toHaveBeenCalled()
+  })
+
+  it('two presses of Confirm in the SAME tick (before any re-render) send ONE request', async () => {
+    let release: (v: unknown) => void = () => {}
+    const request = vi.fn(() => new Promise((r) => { release = r }))
+    const api = fakeApi({
+      matrix: serve(matrix(columns, draftRows())) as never,
+      preview: vi.fn(async () => ({ results: [result(c11, 'would_queue')] })) as never,
+      request: request as never,
+    })
+    await renderScreen(api)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('checkbox', { name: /^Select P-1 Candle holder 1 on Harbour Market/ }))
+    await user.click(screen.getByRole('button', { name: 'Publish selected' }))
+    const dialog = await screen.findByRole('dialog')
+    const confirm = await within(dialog).findByRole('button', { name: 'Confirm: publish 1 listing' })
+    // fireEvent inside ONE act: React cannot re-render (and disable the button) between the two clicks, so only the guard in the handler stops the second.
+    act(() => { fireEvent.click(confirm); fireEvent.click(confirm) })
+    expect(request).toHaveBeenCalledTimes(1)
+    await act(async () => { release({ batchId: ids.batch, results: [result(c11, 'queued')] }) })
+    expect(request).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -7,7 +7,7 @@ import { ConfirmDialog } from '@/components/app/confirm-dialog'
 import { LISTINGS_KEY, channelKey, useChannelQuery, useListingsContext, useRevisionQuery } from '@/hooks/use-listings'
 import { useUnsavedGuard } from '@/hooks/use-unsaved-guard'
 import { formatDateTime, formatPrice } from '@/lib/format'
-import { ACTION_LABEL, buildOverridePatch, changedDraftFields, conflictingFields, draftFromChannel, reapplyDraft, resetField, type OverrideDraft, type OverrideErrors } from '@/lib/listings'
+import { actionLabel, buildOverridePatch, changedDraftFields, conflictingFields, draftFromChannel, reapplyDraft, resetField, type OverrideDraft, type OverrideErrors } from '@/lib/listings'
 import { CHANNEL_FIELD_LABEL, errorText, fieldLabel, issueText, overrideIssueText, reasonText } from '@/lib/listing-messages'
 import { publicMessage } from '@/lib/messages'
 import type { ApproveResultDto, ChannelDto, RevisionSnapshotDto, RevisionSummaryDto, UpdateOverridesResultDto, ValidationIssueDto } from '@/server/listing-dto'
@@ -64,11 +64,14 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
   const [outcome, setOutcome] = useState<Outcome>(null)
   const [conflict, setConflict] = useState<{ latest: ChannelDto; fields: ChannelField[] } | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
-  const [approveOutcome, setApproveOutcome] = useState<{ result: ApproveResultDto } | { error: string } | { checked: true } | null>(null)
+  const [approveOutcome, setApproveOutcome] = useState<{ result: ApproveResultDto; refreshFailed?: boolean } | { error: string } | { checked: true } | null>(null)
   const [approving, setApproving] = useState(false)
   const [validating, setValidating] = useState(false)
   const [openRevision, setOpenRevision] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const conflictHeading = useRef<HTMLHeadingElement>(null)
+  // Saving, checking and approving each rewrite what the panel shows from a server answer: only ONE may run at a time, or a slow one would put stale values back.
+  const working = busy || approving || validating
 
   const changed = useMemo(() => changedDraftFields(baseDraft, draft), [baseDraft, draft])
   const dirty = changed.length > 0
@@ -80,14 +83,21 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
     return false
   }
 
+  // A version conflict appears above the form, possibly out of view: bring it into view and move focus to it (the `alert` announces it).
+  useEffect(() => {
+    if (!conflict) return
+    conflictHeading.current?.scrollIntoView?.({ block: 'center' })
+    conflictHeading.current?.focus()
+  }, [conflict])
+
   // The server moved on while nothing was edited: show it. With edits in progress, the conflict is found (and never overwritten) at save.
   const latest = live.data
   useEffect(() => {
-    if (latest && latest.listing.version > base.listing.version && !dirty && !busy) {
+    if (latest && latest.listing.version > base.listing.version && !dirty && !working) {
       setBase(latest)
       setDraft(draftFromChannel(latest))
     }
-  }, [latest, base.listing.version, dirty, busy])
+  }, [latest, base.listing.version, dirty, working])
   const movedOn = latest && latest.listing.version !== base.listing.version && dirty
 
   const cell = base.cell
@@ -100,7 +110,7 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
 
   async function save(event?: { preventDefault: () => void }) {
     event?.preventDefault()
-    if (busy || !dirty || conflict) return
+    if (working || !dirty || conflict) return
     setFormError(undefined)
     setOutcome(null)
     const built = buildOverridePatch(baseDraft, draft)
@@ -155,15 +165,16 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
   }
 
   async function validate() {
+    if (working) return
     setValidating(true)
     setFormError(undefined)
     try {
       const { items } = await api.validate([listingId])
       const next = items.find((c) => c.listingId === listingId)
       if (next) {
-        const channel = { ...base, cell: next }
-        queryClient.setQueryData(channelKey(listingId), channel)
-        setBase(channel)
+        // Functional updates: only the cell changes, on top of whatever the panel holds NOW.
+        queryClient.setQueryData<ChannelDto>(channelKey(listingId), (old) => (old ? { ...old, cell: next } : old))
+        setBase((b) => ({ ...b, cell: next }))
         setApproveOutcome({ checked: true })
         refreshOthers()
       }
@@ -175,19 +186,28 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
   }
 
   async function approve() {
+    if (working) return
     setApproving(true)
     setApproveOutcome(null)
+    let result: ApproveResultDto | undefined
     try {
       const { results } = await api.approve([{ listingId, expectedPayloadHash: cell.approval.currentPayloadHash }])
-      const result = results.find((r) => r.listingId === listingId) ?? results[0]
+      result = results.find((r) => r.listingId === listingId) ?? results[0]
       if (!result) throw new Error('internal_error')
-      setApproveOutcome({ result })
-      const fresh = await api.channel(listingId)
-      adopt(fresh)
-      refreshOthers()
     } catch (error) {
       setApproveOutcome({ error: publicMessage(error) })
+      setApproving(false)
+      return
+    }
+    // The approval HAPPENED (or was refused) whatever comes next: show that first, then refresh in its own step.
+    setApproveOutcome({ result })
+    try {
+      adopt(await api.channel(listingId))
+    } catch {
+      setApproveOutcome({ result, refreshFailed: true })
+      void queryClient.invalidateQueries({ queryKey: channelKey(listingId) })
     } finally {
+      refreshOthers()
       setApproving(false)
     }
   }
@@ -230,7 +250,7 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 size-5 shrink-0 text-fg-warning-primary" aria-hidden="true" />
               <div className="space-y-1">
-                <h3 id="channel-conflict" className="text-md font-semibold text-primary">This listing changed since you opened it</h3>
+                <h3 id="channel-conflict" ref={conflictHeading} tabIndex={-1} className="text-md font-semibold text-primary outline-hidden">This listing changed since you opened it</h3>
                 <p className="text-sm text-secondary">Your overrides were not saved. The latest version is {conflict.latest.listing.version}. These fields differ from yours:</p>
               </div>
             </div>
@@ -280,7 +300,7 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
               draft={draft}
               base={baseDraft}
               error={errors[f.field]}
-              readOnly={busy}
+              readOnly={working}
               shippingProfiles={base.shippingProfiles}
               onChange={(value) => { setOutcome(null); setErrors((e) => ({ ...e, [f.field]: undefined })); setDraft((d) => ({ ...d, [f.field]: value })) }}
               onChangeCurrency={(currency) => setDraft((d) => ({ ...d, priceCurrency: currency }))}
@@ -292,8 +312,8 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
           )}
           {formError && <p role="alert" className="text-sm text-error-primary">{formError}</p>}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" size="md" isLoading={busy} showTextWhileLoading isDisabled={!dirty || Boolean(conflict)}>Save overrides</Button>
-            <Button size="md" color="secondary" isDisabled={!dirty || busy} onPress={() => { setDraft(baseDraft); setErrors({}) }}>Discard changes</Button>
+            <Button type="submit" size="md" isLoading={busy} showTextWhileLoading isDisabled={!dirty || Boolean(conflict) || (working && !busy)}>Save overrides</Button>
+            <Button size="md" color="secondary" isDisabled={!dirty || working} onPress={() => { setDraft(baseDraft); setErrors({}) }}>Discard changes</Button>
             {conflict ? <span className="text-sm text-secondary">Resolve the conflict above first.</span> : !dirty ? <span className="text-sm text-tertiary">No unsaved changes.</span> : <span role="status" className="text-sm text-secondary">Unsaved: {changed.map((f) => CHANNEL_FIELD_LABEL[f].toLowerCase()).join(', ')}.</span>}
           </div>
         </form>
@@ -301,7 +321,7 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
         <section aria-labelledby="channel-checks" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 id="channel-checks" className="text-md font-semibold text-primary">Checks</h3>
-            <Button size="sm" color="secondary" isLoading={validating} showTextWhileLoading onPress={() => void validate()}>Run checks again</Button>
+            <Button size="sm" color="secondary" isLoading={validating} showTextWhileLoading isDisabled={working && !validating} onPress={() => void validate()}>Run checks again</Button>
           </div>
           <p role="status" className="text-sm text-secondary">
             {cell.validation.ok ? 'No errors found.' : `${cell.validation.errorCount} ${cell.validation.errorCount === 1 ? 'error' : 'errors'}.`}
@@ -322,14 +342,14 @@ function ChannelBody({ initial, label, onClose, guardRef }: { initial: ChannelDt
             {' '}Approving records the saved values shown above as an immutable revision. It does not publish.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="md" isLoading={approving} showTextWhileLoading isDisabled={approveReasons.length > 0} aria-describedby={approveReasons.length > 0 ? 'approve-why' : undefined} onPress={() => void approve()}>Approve current content</Button>
+            <Button size="md" isLoading={approving} showTextWhileLoading isDisabled={approveReasons.length > 0 || (working && !approving)} aria-describedby={approveReasons.length > 0 ? 'approve-why' : undefined} onPress={() => void approve()}>Approve current content</Button>
           </div>
           {approveReasons.length > 0 && <ul id="approve-why" className="list-disc space-y-0.5 pl-5 text-sm text-secondary">{approveReasons.map((r) => <li key={r}>{r}</li>)}</ul>}
           <div aria-live="polite" className="empty:hidden">{approveOutcome && !('checked' in approveOutcome) && <ApproveOutcome outcome={approveOutcome} />}</div>
           <ul aria-label="Every action and why it is not available" className="divide-y divide-secondary rounded-lg border border-secondary text-sm">
             {cell.actions.map((a) => (
               <li key={a.action} className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:justify-between sm:gap-4">
-                <span className="font-medium text-primary">{ACTION_LABEL[a.action]}{a.command ? ` (${a.command})` : ''}</span>
+                <span className="font-medium text-primary">{actionLabel(a.action)}{a.command ? ` (${a.command})` : ''}</span>
                 <span className="text-secondary sm:text-right">{a.allowed ? 'Available' : a.reasons.length > 0 ? a.reasons.map((r) => reasonText(r, a.fields)).join(' ') : 'Not available'}</span>
               </li>
             ))}
@@ -370,9 +390,12 @@ function IssueList({ issues }: { issues: ValidationIssueDto[] }) {
   )
 }
 
-function ApproveOutcome({ outcome }: { outcome: { result: ApproveResultDto } | { error: string } }) {
+function ApproveOutcome({ outcome }: { outcome: { result: ApproveResultDto; refreshFailed?: boolean } | { error: string } }) {
   if ('error' in outcome) return <p role="alert" className="text-sm text-error-primary">{outcome.error}</p>
   const r = outcome.result
+  if (outcome.refreshFailed && (r.decision === 'approved' || r.decision === 'unchanged')) {
+    return <Notice tone="warning" role="alert" title="Approved. The panel could not refresh">Revision {r.revisionNumber} is approved, but the values on this panel may be out of date. They are being loaded again; close and reopen the panel if they do not change.</Notice>
+  }
   if (r.decision === 'approved') return <Notice icon={CheckCircle} title={`Revision ${r.revisionNumber} approved`}>You can publish or update this listing now.</Notice>
   if (r.decision === 'unchanged') return <Notice title="Already approved">This content is already approved as revision {r.revisionNumber}. Nothing was written.</Notice>
   if (r.code === 'payload_changed') return <Notice tone="warning" role="alert" title="The content changed while you were reviewing">Nothing was approved. The panel shows the new values: review them and approve again.</Notice>
@@ -387,7 +410,7 @@ const REVISION_STATUS: Record<RevisionSummaryDto['status'], { label: string; col
 }
 
 function RevisionRow({ revision, open, onToggle, timeZone }: { revision: RevisionSummaryDto; open: boolean; onToggle: () => void; timeZone?: string | null }) {
-  const s = REVISION_STATUS[revision.status]
+  const s = Object.hasOwn(REVISION_STATUS, revision.status) ? REVISION_STATUS[revision.status] : { label: 'Status not confirmed', color: 'warning' as const }
   return (
     <li className="space-y-2 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">

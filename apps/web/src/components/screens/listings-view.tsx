@@ -1,4 +1,5 @@
 import { Package, SearchLg } from '@untitledui/icons'
+import { useEffect, useRef } from 'react'
 import { Button } from '@/components/base/buttons/button'
 import { Tabs } from '@/components/application/tabs/tabs'
 import { EmptyState, ErrorState, Notice, PageHeader, Skeleton } from '@/components/app/states'
@@ -9,7 +10,7 @@ import { Pager } from '@/components/app/pager'
 import { useAccountsQuery, useFlatQuery, useListingsContext, useMatrixQuery } from '@/hooks/use-listings'
 import { atLeast, useBreakpoint, type Breakpoint } from '@/hooks/use-breakpoint'
 import { formatCount } from '@/lib/format'
-import { clearListingFilters, hasListingFilters, searchToFlatInput, searchToMatrixInput, withListingsPage, type ListingsSearch } from '@/lib/listings'
+import { SELECT_MAX, clearListingFilters, hasListingFilters, searchScopeKey, searchToFlatInput, searchToMatrixInput, withListingsPage, type ListingsSearch } from '@/lib/listings'
 import { publicMessage } from '@/lib/messages'
 
 const VIEWS = [{ id: 'matrix', label: 'Matrix' }, { id: 'flat', label: 'Flat list' }] as const
@@ -52,7 +53,16 @@ export function ListingsScreen({ search, go, change, breakpoint }: {
   const flat = useFlatQuery({ ...searchToFlatInput(search), includeDisabledAccounts: true }, view === 'flat')
   const columns = accounts.data?.columns ?? []
   const names = new Map<string, string>([...columns.map((c) => [c.id, c.displayName] as const), ...(matrix.data?.columns ?? []).map((c) => [c.id, c.displayName] as const), ...(flat.data?.items ?? []).map((i) => [i.account.id, i.account.displayName] as const)])
-  const { actions, overlays, bar, message } = useListingActions((id) => names.get(id) ?? 'an account')
+  const { actions, overlays, bar, message, clear } = useListingActions((id) => names.get(id) ?? 'an account')
+
+  // The selection belongs to what is on screen: a new filter, page or view starts with nothing selected (hidden selected rows would be sent by a bulk command).
+  const scope = searchScopeKey(search)
+  const lastScope = useRef(scope)
+  useEffect(() => {
+    if (lastScope.current === scope) return
+    lastScope.current = scope
+    clear()
+  }, [scope, clear])
 
   const list = view === 'matrix' ? matrix : flat
   const hidden = accounts.data?.hiddenLiveListings ?? matrix.data?.hiddenLiveListings ?? 0
@@ -111,7 +121,7 @@ export function ListingsScreen({ search, go, change, breakpoint }: {
         </Notice>
       )}
 
-      <Tabs selectedKey={view} onSelectionChange={(key) => change({ view: key as ListingsSearch['view'] })} keyboardActivation="automatic">
+      <Tabs selectedKey={view} onSelectionChange={(key) => change({ view: key as ListingsSearch['view'] }, { replace: true })} keyboardActivation="automatic">
         <Tabs.List type="underline" size="md" aria-label="Listing view" items={[...VIEWS]} className="mb-5">
           {(tab) => <Tabs.Item id={tab.id}>{tab.label}</Tabs.Item>}
         </Tabs.List>
@@ -123,6 +133,7 @@ export function ListingsScreen({ search, go, change, breakpoint }: {
           )}
           {message}
           {bar}
+          {list.data && list.data.total > 0 && <p className="text-xs text-tertiary">Select up to {SELECT_MAX} listings at a time to publish, update or delist them together. Selecting changes nothing until you confirm.</p>}
           <section aria-label="Listing results" aria-busy={list.status === 'loading' || list.fetching} className={inner ? '' : 'overflow-hidden rounded-xl border border-secondary'}>
             {results()}
           </section>

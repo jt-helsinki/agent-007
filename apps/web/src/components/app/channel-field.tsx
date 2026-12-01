@@ -75,7 +75,7 @@ export function ChannelFieldEditor({ field, draft, base, error, readOnly, shippi
         <dt className="text-tertiary">Saved result</dt>
         <dd className="whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">{effectiveText(field)}</dd>
       </dl>
-      <Button size="sm" color="link-gray" iconLeading={RefreshCcw01} isDisabled={!overridden || readOnly} aria-label={`Reset ${label} to inherited`} onPress={onReset}>Reset to inherited</Button>
+      <Button size="sm" color="link-gray" className="min-h-6" iconLeading={RefreshCcw01} isDisabled={!overridden || readOnly} aria-label={`Reset ${label} to inherited`} onPress={onReset}>Reset to inherited</Button>
     </div>
   )
 }

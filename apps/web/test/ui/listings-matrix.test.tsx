@@ -46,7 +46,11 @@ describe('listing matrix', () => {
     }
     expect(within(table).getAllByText('Not listed').length).toBeGreaterThan(0)
     expect(within(table).getByText(/Not confirmed with the marketplace. It may still be live./)).toBeTruthy()
-    expect(table.querySelectorAll('svg[aria-hidden="true"]').length).toBeGreaterThan(10)
+    // text + icon on EVERY badge, never colour alone
+    for (const state of CELL_STATES) {
+      const badges = within(table).getAllByText(STATE_DISPLAY[state].label, { selector: 'span' })
+      for (const badge of badges) expect(badge.querySelector('svg[aria-hidden="true"]'), `${state} badge has an icon`).not.toBeNull()
+    }
   })
 
   it('shows desired state, drift, overridden price, quantity, last confirmation, link, approval and operation in progress', async () => {
@@ -88,8 +92,11 @@ describe('listing matrix', () => {
     const prepare = within(table).getAllByRole('button', { name: /^Prepare/ })
     expect(prepare).toHaveLength(1)
     expect(within(table).queryAllByRole('checkbox', { name: /Select P-1 .* on Old Shop/ })).toHaveLength(0)
-    const names = within(table).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent).filter((n) => /Delist|Open/.test(n ?? ''))
-    expect(names.length).toBeGreaterThan(0)
+    // Delist is offered exactly on the two active listings (a blocked "not active" one is left out: the badge already says why)
+    const delists = within(table).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? '').filter((n) => /^Delist/.test(n))
+    expect(delists).toEqual(['Delist P-1 Candle holder 1 on Harbour Market', 'Delist P-2 Candle holder 2 on Craft Corner'])
+    const links = within(table).getAllByRole('link', { name: /Open on marketplace/ }).map((a) => a.getAttribute('href'))
+    expect(links).toEqual(['https://market.example/item/1', 'https://market.example/item/1'])
   })
 
   it('does not render actions that are not built (sync now, reconcile)', async () => {
@@ -105,7 +112,10 @@ describe('listing matrix', () => {
     expect(region.className).toMatch(/max-h-/)
     expect(region.className).toMatch(/overflow-auto/)
     expect(container.querySelector('tbody th[scope="row"]')!.className).toMatch(/sticky/)
-    await userEvent.setup().tab()
+    // the keyboard reaches it (tab order, not just a tabindex attribute)
+    const user = userEvent.setup()
+    for (let i = 0; i < 60 && document.activeElement !== region; i++) await user.tab()
+    expect(document.activeElement).toBe(region)
   })
 
   it('renders per-product cards listing each account below sm (no table, so no sideways scrolling at 360px)', async () => {

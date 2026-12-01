@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/base/buttons/button'
 import { LISTINGS_KEY, useListingsContext } from '@/hooks/use-listings'
 import { reasonText } from '@/lib/listing-messages'
-import { selectionByAccount, toggleTarget, type Selection, type Target } from '@/lib/listings'
+import { SELECT_MAX, selectionByAccount, toggleTarget, type Selection, type Target } from '@/lib/listings'
 import { publicMessage } from '@/lib/messages'
 import type { ListingCommand } from '@marketplace/domain'
 import { ChannelPanel } from './channel-panel'
@@ -10,7 +10,19 @@ import { ListingCommandDialog } from './listing-command-dialog'
 import type { MatrixActions } from './listing-matrix'
 import { Notice } from './states'
 
-const SELECT_MAX = 200
+/**
+ * After a dialog or panel closes the focus must land somewhere. The browser returns it to the control that opened it; when that control is gone
+ * (an approved cell has no Approve button, a cleared selection has no bulk bar) it would fall to the page, so go to the Channel settings button
+ * of the listing the owner just worked on, else the main region.
+ */
+function restoreFocusTo(listingId: string | undefined) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    const own = listingId ? document.querySelector<HTMLElement>(`[data-channel-settings="${listingId.replace(/[^A-Za-z0-9-]/g, '')}"]`) : null
+    ;(own ?? document.getElementById('main'))?.focus()
+  }))
+}
 
 /**
  * The state behind every listing control on a screen: the explicit selection (a target is a listing on an account), the bulk bar, the
@@ -50,7 +62,7 @@ export function useListingActions(accountName: (accountId: string) => string): {
     }
   }, [api, queryClient])
 
-  const clear = useCallback(() => setSelection(new Map()), [])
+  const clear = useCallback(() => setSelection((s) => (s.size === 0 ? s : new Map())), [])
   const actions: MatrixActions = useMemo(() => ({
     selection, onSelect, onSelectMany, onOpenChannel, onCommand, onPrepare: (t) => void onPrepare(t), preparing: (p, a) => preparing.has(`${p}:${a}`),
   }), [selection, onSelect, onSelectMany, onOpenChannel, onCommand, onPrepare, preparing])
@@ -68,15 +80,15 @@ export function useListingActions(accountName: (accountId: string) => string): {
         <Button size="sm" color="secondary" onPress={() => onCommand('publish', targets)}>Publish selected</Button>
         <Button size="sm" color="secondary" onPress={() => onCommand('update', targets)}>Update selected</Button>
         <Button size="sm" color="secondary-destructive" onPress={() => onCommand('delist', targets)}>Delist selected</Button>
-        <Button size="sm" color="link-gray" onPress={clear}>Clear selection</Button>
+        <Button size="sm" color="link-gray" className="min-h-6" onPress={clear}>Clear selection</Button>
       </div>
     </section>
   ) : null
 
   const overlays = (
     <>
-      {channel && <ChannelPanel key={channel.listingId} listingId={channel.listingId} label={channel.label} onClose={() => setChannel(null)} />}
-      {command && <ListingCommandDialog key={`${command.command}:${command.targets.map((t) => t.listingId).join(',')}`} command={command.command} targets={command.targets} onClose={() => { setCommand(null); }} />}
+      {channel && <ChannelPanel key={channel.listingId} listingId={channel.listingId} label={channel.label} onClose={() => { setChannel(null); restoreFocusTo(channel.listingId) }} />}
+      {command && <ListingCommandDialog key={`${command.command}:${command.targets.map((t) => t.listingId).join(',')}`} command={command.command} targets={command.targets} onClose={(sent) => { const first = command.targets[0]?.listingId; setCommand(null); if (sent) clear(); restoreFocusTo(first) }} />}
     </>
   )
   const note = message ? <Notice role="status" tone={message.tone} title={message.title}>{message.text}</Notice> : null

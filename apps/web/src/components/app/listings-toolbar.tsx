@@ -74,13 +74,13 @@ export function ListingsToolbar({ search, accounts, onChange, onClear, breakpoin
       </form>
       {narrow ? (
         <>
-          <Button size="md" color="secondary" iconLeading={FilterLines} aria-expanded={open} aria-controls={panelId} onPress={() => setOpen((o) => !o)}>
+          <Button size="md" color="secondary" iconLeading={FilterLines} aria-expanded={open} aria-controls={open ? panelId : undefined} onPress={() => setOpen((o) => !o)}>
             {count > 0 ? `Filters (${count} active)` : 'Filters'}
           </Button>
           {open && selects}
         </>
       ) : selects}
-      {hasListingFilters(search) && <Button size="sm" color="link-gray" onPress={onClear}>Clear all filters</Button>}
+      {hasListingFilters(search) && <Button size="sm" color="link-gray" className="min-h-6" onPress={onClear}>Clear all filters</Button>}
     </div>
   )
 }

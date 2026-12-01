@@ -1,12 +1,11 @@
 import { AlertTriangle } from '@untitledui/icons'
 import { Badge } from '@/components/base/badges/badges'
-import { APPROVAL_LABEL, STATE_DISPLAY } from '@/lib/listings'
-import type { CellState } from '@marketplace/domain'
+import { approvalDisplay, stateDisplay } from '@/lib/listings'
 import type { CellDto } from '@/server/listing-dto'
 
 /** The state of one listing on one account: text + icon + colour (never colour alone). `unknown` is a warning, never a quiet "inactive". */
-export function CellStateBadge({ state }: { state: CellState }) {
-  const d = STATE_DISPLAY[state]
+export function CellStateBadge({ state }: { state: string }) {
+  const d = stateDisplay(state)
   const Icon = d.icon
   return (
     <Badge type="pill-color" size="sm" color={d.tone} className="gap-1 whitespace-nowrap">
@@ -16,8 +15,8 @@ export function CellStateBadge({ state }: { state: CellState }) {
   )
 }
 
-export function ApprovalBadge({ status }: { status: CellDto['approval']['status'] }) {
-  const d = APPROVAL_LABEL[status]
+export function ApprovalBadge({ status }: { status: CellDto['approval']['status'] | (string & {}) }) {
+  const d = approvalDisplay(status)
   return <Badge type="pill-color" size="sm" color={d.tone} className="whitespace-nowrap">{d.label}</Badge>
 }
 

@@ -30,11 +30,19 @@ export function cellHandlers(actions: MatrixActions, target: Target): CellHandle
 }
 
 const ENVIRONMENT: Record<string, string> = { mock: 'Mock account', sandbox: 'Sandbox account' }
-const HEALTH: Record<string, string> = { degraded: 'Connection degraded', failing: 'Connection failing', reauth_required: 'Needs reconnecting' }
+// `healthy` shows nothing. `unknown` (never checked) and any health from a newer server are a WARNING: the connection is not confirmed.
+const HEALTH: Record<string, { label: string; color: 'warning' | 'error' }> = {
+  unknown: { label: 'Connection not checked', color: 'warning' },
+  degraded: { label: 'Connection degraded', color: 'warning' },
+  failing: { label: 'Connection failing', color: 'error' },
+  reauth_required: { label: 'Needs reconnecting', color: 'error' },
+}
+const NOT_CHECKED = HEALTH.unknown!
+const healthNote = (health: string) => (health === 'healthy' ? null : Object.hasOwn(HEALTH, health) ? HEALTH[health]! : NOT_CHECKED)
 
 /** Who an account column is: the owner's label, the provider name from its stored manifest, region, and anything the owner must know (mock, sandbox, health, turned off). */
 export function AccountHeading({ column }: { column: AccountColumnDto }) {
-  const note = HEALTH[column.health]
+  const note = healthNote(column.health)
   return (
     <div className="min-w-0 space-y-0.5 text-left">
       <p className="font-semibold text-primary [overflow-wrap:anywhere]">{column.displayName}</p>
@@ -43,8 +51,8 @@ export function AccountHeading({ column }: { column: AccountColumnDto }) {
       </p>
       <div className="flex flex-wrap gap-1 pt-0.5">
         {!column.enabled && <Badge type="pill-color" size="sm" color="gray">Turned off</Badge>}
-        {ENVIRONMENT[column.environment] && <Badge type="pill-color" size="sm" color="gray">{ENVIRONMENT[column.environment]}</Badge>}
-        {note && <Badge type="pill-color" size="sm" color={column.health === 'degraded' ? 'warning' : 'error'}>{note}</Badge>}
+        {Object.hasOwn(ENVIRONMENT, column.environment) && <Badge type="pill-color" size="sm" color="gray">{ENVIRONMENT[column.environment]}</Badge>}
+        {note && <Badge type="pill-color" size="sm" color={note.color}>{note.label}</Badge>}
         {!column.provider.known && <Badge type="pill-color" size="sm" color="warning">Capabilities unknown</Badge>}
       </div>
     </div>
@@ -56,7 +64,7 @@ export function ProductCell({ product }: { product: ProductListItemDto }) {
     <div className="flex min-w-0 items-start gap-3">
       <div className="hidden shrink-0 md:block"><ProductThumb imageId={product.primaryImageId} /></div>
       <div className="min-w-0 space-y-1">
-        <AriaLink href={`/products/${product.id}?tab=listings`} className="line-clamp-2 rounded-sm font-medium text-primary outline-focus-ring hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+        <AriaLink href={`/products/${product.id}?tab=listings`} className="line-clamp-2 min-h-6 rounded-sm font-medium text-primary outline-focus-ring hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
           {product.title ?? product.originalTitle}
         </AriaLink>
         <p className="text-xs text-tertiary tabular-nums">{product.sku} · stock {product.available}</p>
@@ -92,9 +100,9 @@ export function ListingMatrixTable({ columns, rows, actions, timeZone, locale }:
                   {targets.length > 0 && (
                     <Checkbox
                       size="sm"
-                      className="mt-2"
-                      label={`Select all on this page`}
-                      aria-label={`Select all prepared listings on ${c.displayName}`}
+                      className="mt-2 min-h-6"
+                      label="Select all on this page"
+                      aria-label={`Select all on this page, ${c.displayName}`}
                       isSelected={selected === targets.length}
                       isIndeterminate={selected > 0 && selected < targets.length}
                       onChange={(on) => actions.onSelectMany(targets, on)}

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Package } from '@untitledui/icons'
-import { productListingsKey, useListingsContext } from '@/hooks/use-listings'
+import { productListingsKey, useListingsContext, useOpenIntentRefresh } from '@/hooks/use-listings'
+import { hasOpenIntent } from '@/lib/listings'
 import type { ListingsApi } from '@/lib/listings-api'
 import { publicMessage } from '@/lib/messages'
 import type { AccountColumnDto, CellDto } from '@/server/listing-dto'
@@ -34,7 +35,8 @@ export async function fetchProductListings(api: ListingsApi, product: { id: stri
 /** The "Marketplace listings" tab of a product: the same cells, panel and commands as the matrix, for this product's accounts. */
 export function ProductListingsPanel({ product }: { product: Pick<ProductListItemDto, 'id' | 'sku' | 'title' | 'originalTitle'> }) {
   const { api, queryClient, timeZone } = useListingsContext()
-  const q = useQuery({ queryKey: productListingsKey(product.id, product.sku), queryFn: () => fetchProductListings(api, product), retry: false }, queryClient)
+  const refresh = useOpenIntentRefresh()
+  const q = useQuery({ queryKey: productListingsKey(product.id, product.sku), queryFn: () => fetchProductListings(api, product), retry: false, refetchInterval: (query) => refresh(hasOpenIntent(query.state.data?.cells ?? []), query.state.dataUpdateCount), refetchIntervalInBackground: false }, queryClient)
   const data = q.data
   const { actions, overlays, bar, message } = useListingActions((id) => data?.columns.find((c) => c.id === id)?.displayName ?? 'an account')
 

@@ -3,9 +3,8 @@ import { useId, type ReactNode } from 'react'
 import { Button } from '@/components/base/buttons/button'
 import { Checkbox } from '@/components/base/checkbox/checkbox'
 import { formatDateTime, formatPrice } from '@/lib/format'
-import { errorText } from '@/lib/listing-messages'
-import { ACTION_LABEL, COMMAND_OF_ACTION, desiredLabel, inlineActions, isSelectable, type Target } from '@/lib/listings'
-import { COMMAND_LABEL } from '@/lib/listing-messages'
+import { commandLabel, errorText } from '@/lib/listing-messages'
+import { ACTION_LABEL, COMMAND_OF_ACTION, desiredLabel, inlineActions, isListingCommand, isSelectable, stateDisplay, type Target } from '@/lib/listings'
 import type { CellActionDto, CellDto } from '@/server/listing-dto'
 import type { ListingCommand } from '@marketplace/domain'
 import { ApprovalBadge, CellStateBadge, DriftBadge } from './listing-badges'
@@ -34,20 +33,21 @@ export function ListingCell({ cell, target, handlers, timeZone, locale }: { cell
   function press(action: CellActionDto) {
     if (action.action === 'prepare') return handlers.onPrepare(target)
     if (action.action === 'approve') return handlers.onOpenChannel(target)
-    if (action.action === 'retry') return action.command && handlers.onCommand(action.command, [target])
+    if (action.action === 'retry') return isListingCommand(action.command) ? handlers.onCommand(action.command, [target]) : undefined
     const command = COMMAND_OF_ACTION[action.action]
     if (command) handlers.onCommand(command, [target])
   }
 
   const button = (action: CellActionDto, disabledReason?: string, index?: number) => {
     if (action.action === 'open') {
-      return cell.externalUrl ? (
-        <a key="open" href={cell.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded text-sm font-semibold text-brand-secondary outline-focus-ring hover:text-brand-secondary_hover focus-visible:outline-2 focus-visible:outline-offset-2">
+      // Only an ALLOWED open with a web address is a link; a blocked one shows its reason in the list below and never a live link.
+      return !disabledReason && cell.externalUrl && /^https?:\/\//i.test(cell.externalUrl) ? (
+        <a key="open" href={cell.externalUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 rounded py-1 text-sm font-semibold text-brand-secondary outline-focus-ring hover:text-brand-secondary_hover focus-visible:outline-2 focus-visible:outline-offset-2">
           {ACTION_LABEL.open}<span className="sr-only"> ({target.label}, opens in a new tab)</span><LinkExternal01 className="size-4" aria-hidden="true" />
         </a>
       ) : null
     }
-    const label = action.action === 'retry' && action.command ? `Retry ${COMMAND_LABEL[action.command].toLowerCase()}` : ACTION_LABEL[action.action]
+    const label = action.action === 'retry' && action.command ? `Retry ${commandLabel(action.command).toLowerCase()}` : ACTION_LABEL[action.action]
     return (
       <Button
         key={action.action}
@@ -74,9 +74,9 @@ export function ListingCell({ cell, target, handlers, timeZone, locale }: { cell
         {cell.drift && <DriftBadge />}
       </div>
 
-      {cell.state === 'unknown' && <p className="text-xs text-secondary">Not confirmed with the marketplace. It may still be live.</p>}
+      {stateDisplay(cell.state).note && <p className="text-xs text-secondary">{stateDisplay(cell.state).note}</p>}
       {cell.desiredDiffers && <p className="text-xs text-secondary">{desiredLabel(cell.desiredState)}</p>}
-      {intent && cell.lastIntent && <p className="text-xs text-secondary">{COMMAND_LABEL[cell.lastIntent.command]} {OPEN_INTENT[intent.status]}.</p>}
+      {intent && cell.lastIntent && <p className="text-xs text-secondary">{commandLabel(cell.lastIntent.command)} {OPEN_INTENT[intent.status]}.</p>}
       {cell.state === 'failed' && !cell.lastError && <p className="text-xs text-error-primary">The last operation failed.</p>}
       {cell.lastError && (
         <p className="flex items-start gap-1.5 text-xs text-error-primary">
@@ -119,7 +119,7 @@ export function ListingCell({ cell, target, handlers, timeZone, locale }: { cell
 function ChannelLink({ cell, onOpen, target }: { cell: CellDto; onOpen: (target: Target) => void; target: Target }): ReactNode {
   if (!cell.listingId) return null
   return (
-    <Button size="sm" color="link-color" aria-label={`Channel settings and checks for ${target.label}`} onPress={() => onOpen(target)}>
+    <Button size="sm" color="link-color" className="min-h-6" data-channel-settings={cell.listingId} aria-label={`Channel settings and checks for ${target.label}`} onPress={() => onOpen(target)}>
       Channel settings{cell.overriddenFields.length > 0 ? ` (${cell.overriddenFields.length} overridden)` : ''}
     </Button>
   )
