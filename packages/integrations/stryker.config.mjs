@@ -1,10 +1,12 @@
 import { strykerConfig } from '../../stryker.base.mjs'
 
-// Pure contract, no database or network: parallel sandboxes are safe. No baseline recorded yet (task M01 delivers the contract; the
-// M02 mock and its contract suite are the natural place to run it and set `break`, docs/mutation-testing.md).
+// Pure contract, no database or network: parallel sandboxes are safe. Baseline recorded with task M02 (docs/mutation-testing.md):
+// 87.66 measured, `break` 87.
 export default strykerConfig({
   workspace: 'integrations',
   mutate: ['src/**/*.ts'],
-  exclude: [],
-  thresholds: { high: 95, low: 85, break: null },
+  // The suite's test bodies are test code (assertion texts and expectations); the broken-adapter tests, not mutation, are what prove them.
+  // The suite's probe and index and the whole mock stay in.
+  exclude: ['src/suite/tests.ts'],
+  thresholds: { high: 95, low: 85, break: 87 },
 })

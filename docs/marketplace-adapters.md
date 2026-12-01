@@ -1,6 +1,6 @@
 # Marketplace adapters: the contract (task M01, decision A08)
 
-`packages/integrations` (`@marketplace/integrations`) is the provider-neutral CONTRACT between core inventory and marketplace adapters. It holds types, zod schemas, the capability manifest, the registry and a capability-gated caller. It contains no provider code and names no marketplace; providers appear only as values of `key` (tests use a made-up `example`). It is pure: no database, no network, no environment, no clock of its own. Its only dependencies are `@marketplace/domain` (currencies, state vocabularies) and `zod` 4.6.7 (already used by db, web and worker). It never imports `@marketplace/db`, `better-auth` or anything under `apps/`; a test enforces this. Real adapters (M02 mock, E02/E04 later) live in their own modules and register with the registry at start-up. The web and worker do not use the package yet (M02 onward).
+`packages/integrations` (`@marketplace/integrations`) is the provider-neutral CONTRACT between core inventory and marketplace adapters. It holds types, zod schemas, the capability manifest, the registry and a capability-gated caller. It contains no provider code and names no marketplace; providers appear only as values of `key` (tests use a made-up `example`). It is pure: no database, no network, no environment, no clock of its own. Its only dependencies are `@marketplace/domain` (currencies, state vocabularies) and `zod` 4.6.7 (already used by db, web and worker). It never imports `@marketplace/db`, `better-auth` or anything under `apps/`; a test enforces this. Real adapters (the M02 mock, E02/E04 later) live in their own modules and register with the registry at start-up. The web and worker do not use the package yet (M03 onward).
 
 ## Pieces
 
@@ -14,7 +14,8 @@
 | `taxonomy.ts`, `listings.ts`, `orders.ts`, `reconcile.ts` | normalised inputs and outputs per operation |
 | `adapter.ts` | `MarketplaceAdapter`, `OPERATION_SPECS`, `callOperation()` |
 | `registry.ts` | `AdapterRegistry`, `createAdapterRegistry()`, `RegistryError` |
-| `contract.ts` | `assertAdapterContract()` / `checkAdapterContract()` (skeleton) |
+| `contract.ts` | `assertAdapterContract()` / `checkAdapterContract()` (static checks) |
+| `mock/`, `suite/` | the M02 mock provider and the reusable behavioural contract suite (subpath exports, not in the root) |
 
 ## Results and errors
 
@@ -72,14 +73,65 @@ The core calls adapters only through `callOperation(adapter, operation, ctx, inp
 
 ## Conformance
 
-`await assertAdapterContract(adapter)` (and `checkAdapterContract`, which returns the problem list) checks the manifest schema, declared against implemented operations, that every undeclared operation is refused with `unsupported_capability` through `callOperation`, and that every error code builds a valid, flag-correct, redacted error. The behavioural suite is M02 (see below).
+`await assertAdapterContract(adapter)` (and `checkAdapterContract`, which returns the problem list) checks the manifest schema, declared against implemented operations, that every undeclared operation is refused with `unsupported_capability` through `callOperation`, and that every error code builds a valid, flag-correct, redacted error. The behavioural suite is `@marketplace/integrations/suite` (see *Mock provider and contract suite*).
 
-## Not in M01 (owners)
+## Mock provider and contract suite (task M02)
 
-- M02: the mock provider and the reusable behavioural contract suite (success, timeout after write, rejected fields, pagination, rate limits, duplicate orders, replayed idempotency key, stale revision); extends `checkAdapterContract`.
+Two subpath exports, neither re-exported by the package root (production code importing `@marketplace/integrations` pulls in neither; a test checks it): `@marketplace/integrations/mock` (`src/mock/`) and `@marketplace/integrations/suite` (`src/suite/`). Both are pure: no timers, no real time, no randomness, no network, no database, no secrets.
+
+### The mock provider
+
+`createMockProvider(options?)` returns `{ adapter, manifest, clock, scenarios, remote, context(), draft(), reset() }`. Provider key `mock`, environment `mock` only, a full manifest (every operation; native idempotency; categories required; images only; EUR and USD; orders polling with page size 50). Options: `clock` (default `createManualClock()`, moves only on `advance`), `ids`/`seed` (a seeded counter-based `createSeededIds`), `cursorTtlSeconds`, `manifest`. Every call builds an independent provider; nothing is module state. Credentials are references (`mock-vault:<account>:v<n>`), the authorisation code is `MOCK_AUTH_CODE` (single use), tokens expire an hour after `auth.complete`/`auth.refresh` by the injected clock.
+
+What it implements: auth begin/complete/refresh/health (`reauth_required` when expired or revoked, `degraded` with missing scopes); a fixed tree of 8 categories (leaf rule, required and optional attributes, enum values), conditions, shipping and returns policies; validation (manifest checks plus category, attributes, condition, policies, field paths such as `attributes.colour`); create, update, end, relist, set price, set quantity with idempotency (the first outcome is recorded; a replay returns it with `replayed: true`, even after the revision moved; the same key for different input is `conflict` with provider code `idempotency_key_reused`), `stale_revision` with the current revision (checked before state rules), `conflict` for ended or not ended listings, `duplicate` with `existingRemoteId` for an open listing with the same SKU, `not_found`; orders (seedable, keyset cursors `(updatedAt, id)` so ties and inserts cause no gap or repeat, `updatedSince`, malformed cursor `validation_rejected` at `page.cursor`, optional age expiry); reconcile (found, missing and error per item, request order and repeats kept).
+
+`mock.remote` is the inspection and drift surface: `listings()`, `listingDraft(id)`, `orders()`, `seedOrder(overrides?)`, `seedOrders(count, { stepSeconds })` (`0` gives one shared timestamp), `touchOrder(id)` (same id, newer `updatedAt`), `deleteListing(id)` and `driftListing(id, change)` (remote changes the core did not make), `failReconcileItem(kind, id, code)`, `idempotencyKeys()`, `auth()`, `revokeAuth()`. `mock.reset()` clears remote state, scenarios, counters and ids, and rewinds a manual clock. Seeded orders go through the strict order schema, so buyer PII cannot be seeded.
+
+### Scenarios (fault injection)
+
+`mock.scenarios.next(operation, fault)` or `.add({ operation, fault, calls?, idempotencyKey?, times? })`; `operation` may be `*`. Rules are evaluated in order, the first match wins, `times` defaults to 1 (`Infinity`: always), `calls` are 1-based per-operation call numbers since the last reset (for `*`, all calls). `scenarios.fired`, `callCount(op)`, `pending()`, `clear()`. Nonsense rules (a timeout on a read, an unknown operation) throw `TypeError` at definition.
+
+| Fault | Effect |
+|---|---|
+| `success` | explicit no-fault (keeps call numbering honest) |
+| `timeout_after_write` | writes only: the write IS APPLIED, the caller gets `timeout_after_write` (outcome unknown). A refused write (validation, stale) returns its own error. The same key afterwards replays the applied write; reconcile finds it |
+| `reject_fields` | `validation_rejected` with given issues (default: one on `title`), nothing applied |
+| `rate_limited` | `rate_limited` with `retryAfterSeconds` (default 30); `sticky` (default) makes EVERY operation fail with the remaining seconds until the clock has advanced past the window, `sticky: false` fails one call |
+| `unavailable` | `unavailable` before processing (optional retry hint); nothing applied |
+| `auth_expired` | account revoked: every operation but auth answers `auth_expired` until `auth.refresh` succeeds (the credential reference version moves) |
+| `internal` | `internal`; for a write `outcomeUnknown` is true; `applied: true` applies the write first |
+| `cursor_expired` | paged operations, only when a cursor is sent: `conflict`, provider code `cursor_expired` (restart from the beginning) |
+| `short_page` | paged operations: at most `size` items although more were asked for, cursor still set |
+| `duplicate_order_delivery` | `orders.list`: the page repeats an already delivered order (the previous page's last on later pages, the first of page one): same id, same content |
+
+`providerMessage` on `rate_limited`, `unavailable` and `internal` feeds provider text through `adapterError()`, which redacts it (the suite uses a token and an email to prove it).
+
+### The contract suite
+
+`runAdapterContractSuite({ describe, it }, harness)` registers the behavioural tests with any framework that has `describe` and `it`; `checkAdapterBehaviour(harness)` runs them without a framework and returns one line per failure (used to prove the suite FAILS on broken adapters); `listContractTests(harness)` lists them. A harness is `{ name, manifest, features, create() }`: `create()` builds a FRESH `ContractFixture` per test (`adapter`, `ctx`, `validDraft()` with a new SKU every call, optional `seedOrders`, `faults`, `authCode`, `searchQuery`, `secrets`, `dispose`). `features` lists what the sandbox can simulate (`seed_orders`, `auth_flow`, `auth_expired`, `reject_fields`, `rate_limited`, `unavailable`, `internal_error`, `timeout_after_write`, `duplicate_order_delivery`, `cursor_expired`, `short_pages`, `reconcile_item_error`). Tests that need an operation the manifest does not declare, or a feature the harness does not list, are NOT registered (never silently passed); a real adapter against a sandbox lists only what it can force.
+
+```ts
+// packages/integrations/test/mock-contract.test.ts (the mock) and, the same way, any adapter:
+import { describe, it } from 'vitest'
+import { mockContractHarness } from '@marketplace/integrations/mock'
+import { runAdapterContractSuite } from '@marketplace/integrations/suite'
+runAdapterContractSuite({ describe, it }, mockContractHarness())
+// a provider's own: { name: 'x', manifest: X_MANIFEST, features: ['seed_orders'], create: () => ({ adapter, ctx, validDraft, seedOrders }) }
+```
+
+Every test drives the adapter ONLY through `callOperation` and, through a recording wrapper, also checks what the adapter really returned: it never threw, every result matches the operation schema (a forged `retryable` flag or a raw payload is named), no error text carries a token, email or 8-plus digit run (and no fixture secret appears anywhere). Covered: manifest validity and key and environment match; declared versus implemented operations (`checkAdapterContract`); undeclared operations refused with `unsupported_capability`; writes never throwing; health; authorisation flow (state echoed, code never echoed); `auth_expired` then `refresh_auth` then success; category search pagination (limit 1 against one big page: no gaps, no duplicates, finite cursor chain); category, attributes, conditions, policies; validation issue shape for a bad and a malformed draft; create and read back; rejected fields (`fix_data`); idempotent replay and a reused key; replay after the revision moved; `stale_revision` with the current revision for update, price, quantity, end and relist; applied writes read back; `not_found`; rate limit (retryable, `retryAfterSeconds`, `retry_later`, works after the wait, a limited write applied nothing) for a write and a read; `unavailable`; internal failure of a write (outcome unknown, `reconcile`); redaction of provider text; `timeout_after_write` for create, update, price, quantity and end (unknown outcome, reconcile sees the applied write, the same key replays it); reconcile found, missing and per-item error for listings and orders; order pagination (page size, no gaps or duplicates, stable order independent of page size, ties on one timestamp, `updatedSince`, `orders.get` agrees with the list, buyer data minimal); malformed and expired cursors; short pages; duplicate order delivery (same id, identical content, deduplicable). `test/contract-suite.test.ts` proves it fails against adapters that throw, leak a token or email, forge a flag, hide an unknown outcome, ignore idempotency, lose an order per page, never advance a cursor, accept a stale revision or return a raw payload.
+
+M06 (second mock) and E02/E04 (real adapters against their sandboxes) add one harness each and a test file of three lines; they do not edit the suite, except to add a test when a new behaviour becomes part of the contract.
+
+## Left out of M02
+
+-  provider webhooks and `verifyEvent`; financial entries; media bytes (drafts carry image ids and the mock accepts any ids); video; auctions and classifieds (the mock lists fixed price only); a natural request-rate limiter (rate limits are scripted); an `omit operations` option for the mock (the second mock, M06, has different capabilities).
+
+## Not built yet (owners)
+
 - M03: the credential vault interface, OAuth state storage, token refresh locks, provider catalog and account UI, writing `capabilities`/`health`.
 - M04: matrix columns from manifests; desired-versus-observed comparison using `reconcile.*`.
 - M05: command jobs calling `callOperation`; mapping `actionForError` onto retries; idempotency key storage; media reader.
 - M06: a second mock provider with different capabilities as the extensibility proof.
 - Webhook verification (`verifyEvent`) and financial entries (`listFinancialEntries`) from the architecture draft are not in the contract yet: webhook topics are declared in the manifest, the operations come with the first provider that needs them (E02/E04), as an additive change.
-- Mutation testing: `packages/integrations/stryker.config.mjs` exists with `break: null`; no baseline recorded yet (run `pnpm mutate:integrations` with M02 and set it).
+- Mutation testing: see `docs/mutation-testing.md` (integrations baseline, task M02).
