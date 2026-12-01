@@ -1,14 +1,17 @@
 import { createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { ChevronLeft } from '@untitledui/icons'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { z } from 'zod'
 import { HistoryPanel } from '@/components/app/history-panel'
 import { ImageGallery, type GalleryActions } from '@/components/app/image-gallery'
 import { ProductEditor } from '@/components/app/product-editor'
+import { ProductListingsPanel } from '@/components/app/product-listings-panel'
 import { SuggestionPanel } from '@/components/app/suggestion-panel'
 import { EmptyState, ErrorState, Skeleton } from '@/components/app/states'
 import { Button } from '@/components/base/buttons/button'
 import { ProductDetailView } from '@/components/screens/product-detail-view'
+import { ListingsProvider } from '@/hooks/use-listings'
+import { browserListingsApi } from '@/lib/listings-api.browser'
 import { useProductAudit, useProductDetail, useProductImages, useProductSuggestion } from '@/hooks/use-products'
 import { useUnsavedGuard } from '@/hooks/use-unsaved-guard'
 import { useUploadQueue } from '@/hooks/use-upload-queue'
@@ -21,7 +24,7 @@ import { updateProduct } from '../../../server/products'
 import { applySuggestionFields, dismissSuggestion, getProductSuggestion, requestSuggestionRegeneration, withdrawSuggestionRegeneration } from '../../../server/suggestions'
 
 const tabSchema = z.object({
-  tab: z.enum(['overview', 'ai', 'history']).optional().catch(undefined),
+  tab: z.enum(['overview', 'ai', 'listings', 'history']).optional().catch(undefined),
   hpage: z.coerce.number().int().min(1).max(100_000).optional().catch(undefined),
 })
 
@@ -41,6 +44,7 @@ function ProductPage() {
   const detail = useProductDetail(session, id)
   const gallery = useProductImages(session, id)
   const tab = search.tab ?? 'overview'
+  const listingsContext = useMemo(() => ({ api: browserListingsApi, queryClient: session.queryClient, timeZone: workspace.timezone }), [session.queryClient, workspace.timezone])
   const suggestion = useProductSuggestion(session.queryClient, id, detail.product?.version, (productId) => getProductSuggestion({ data: { productId } }))
 
   // Photo uploads live HERE, above the tab panels: switching to History must not drop a running upload.
@@ -144,6 +148,7 @@ function ProductPage() {
           onChanged={() => void session.queryClient.invalidateQueries({ queryKey: ['products', 'suggestion', id] })}
         />
       }
+      listings={tab === 'listings' ? <ListingsProvider value={listingsContext}><ProductListingsPanel product={product} /></ListingsProvider> : null}
       history={<History productId={id} page={search.hpage ?? 1} onPage={(p) => void navigate({ search: { tab: 'history', hpage: p > 1 ? p : undefined } })} timeZone={workspace.timezone} />}
     />
   )

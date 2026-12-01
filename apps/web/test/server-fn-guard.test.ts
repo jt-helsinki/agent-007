@@ -42,7 +42,7 @@ describe('server function authorization guard', () => {
 
   it('scans the source tree', () => {
     expect(files.length).toBeGreaterThan(10)
-    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner']))
+    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner', 'getListingMatrix', 'listListings', 'getListingChannel', 'updateListingOverrides', 'approveListingRevisions', 'previewListingCommands', 'requestListingCommands']))
   })
 
   it('does not alias createServerFn on import', () => {

@@ -30,6 +30,7 @@ const MESSAGES: Record<string, string> = {
   chat_id_invalid: 'The chat id is a whole number, for example 123456789. Group chats start with a minus sign.',
   chat_id_required: 'Enter the chat id before you turn notifications on.',
   version_conflict: 'This product was changed elsewhere.',
+  invalid_input: 'Some of the values were not accepted. Check them and try again.',
   internal_error: 'Something went wrong on our side. Try again in a moment.',
 }
 

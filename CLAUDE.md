@@ -110,6 +110,10 @@ See AGENTS.md (*Marketplace adapter contract*) and `docs/marketplace-adapters.md
 
 See AGENTS.md (*Listing commands*), `docs/worker.md` (*Listing commands*) and `docs/marketplace-adapters.md` (*Commands*). Adapter calls only through `callOperation` with an adapter from `WorkerServices.marketplace` (tests: the M02 mock); jobs are enqueued only by `requestListingCommands` (per target, same transaction as the intent and the listing state); never log a title or provider text; the web wrappers (M04) must authenticate, the db functions do not.
 
+## Listing matrix (task M04)
+
+See AGENTS.md (*Listing matrix*) and `docs/ui-data-contract.md`. Server functions `apps/web/src/server/listings.ts` (cores in `listings.core.ts`, tested on real PostgreSQL), repository `packages/db/src/listing-matrix.ts` and `listing-channel.ts`, pure rules in `@marketplace/domain` (`listing-matrix.ts`, `listing-validation.ts`, `channel-fields.ts`, `account-capabilities.ts`). Columns come from the manifest copy in `marketplace_accounts.capabilities`, never a provider list; commands only through M05's preview/request after the manifest pre-check; an approval is a new immutable revision (hash from `readMaterialContent` + overrides) with its validation snapshot (migrations `0014`, `0015`); never put provider text in a DTO (codes only).
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

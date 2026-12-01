@@ -50,6 +50,8 @@ export const COMMAND_BLOCK_CODES = [
   // M05
   'listing_not_found', 'no_revision', 'revision_not_for_listing', 'operation_in_progress', 'already_active', 'not_active', 'revision_already_published',
   'relist_needs_published_revision', 'remote_state_unknown', 'remote_sold', 'drift_unresolved', 'account_reauth_required', 'request_failed',
+  // M04: refused by the web layer from the account's stored capability manifest (the worker refuses the same way, `unsupported_capability`)
+  'operation_unsupported', 'manifest_unavailable',
 ] as const
 export type CommandBlockCode = (typeof COMMAND_BLOCK_CODES)[number]
 export type CommandBlock = { readonly code: CommandBlockCode; readonly fields?: readonly string[] }

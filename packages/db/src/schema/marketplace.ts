@@ -104,6 +104,8 @@ export const listingRevisions = pgTable(
     payload: jsonb('payload').notNull(),
     schemaVersion: integer('schema_version').notNull(),
     payloadHash: char('payload_hash', { length: 64 }).notNull(),
+    /** Task M04: the local validation as it was when the revision was approved (issue codes and counts, never provider text). Immutable like the payload; null for a revision made before M04. */
+    validationSnapshot: jsonb('validation_snapshot'),
     approvedBy: uuid('approved_by').references(() => user.id, { onDelete: 'restrict' }),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -116,6 +118,7 @@ export const listingRevisions = pgTable(
     check('listing_revisions_product_version_positive', sql`${t.productVersion} >= 1`),
     check('listing_revisions_payload_hash_format', sql`${t.payloadHash} ~ '^[0-9a-f]{64}$'`),
     check('listing_revisions_payload_is_object', sql`jsonb_typeof(${t.payload}) = 'object'`),
+    check('listing_revisions_validation_snapshot_is_object', sql`${t.validationSnapshot} is null or jsonb_typeof(${t.validationSnapshot}) = 'object'`),
     check('listing_revisions_approval_pair', sql`(${t.approvedBy} is null) = (${t.approvedAt} is null)`),
   ],
 )

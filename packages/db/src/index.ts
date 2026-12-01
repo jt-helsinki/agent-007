@@ -70,3 +70,17 @@ export {
 export type {
   CommandTarget, TargetResult, TargetDecision, RequestListingCommandsInput, ClaimedIntent, ClaimResult, SettleInput, SettleResult, BatchResultRow, EndReason, LoadedTarget, RequiredFieldsOf,
 } from './listing-commands.ts'
+export { productConditions } from './products.ts'
+export { toMaterialContent, payloadOfRevision } from './listing-commands.ts'
+export {
+  readListingMatrix, readFlatListings, loadCells, buildCell, accountColumn, cellStateSql, errorCode, MATRIX_MAX_PAGE_SIZE, MATRIX_MAX_COLUMNS, MATRIX_FLAT_SUGGESTED_FROM,
+} from './listing-matrix.ts'
+export type {
+  AccountColumn, CellView, CellFacts, CellPair, LastIntent, MatrixQuery, MatrixResult, MatrixProduct, FlatQuery, FlatResult, FlatRow, ListingFilters, DriftFilter, CellStateColumns,
+} from './listing-matrix.ts'
+export {
+  prepareListings, readChannelView, readListingCells, readListingAccounts, readRevisionSnapshot, updateListingOverrides, approveListingRevisions, ListingError, VALIDATION_SNAPSHOT_VERSION,
+} from './listing-channel.ts'
+export type {
+  PrepareResult, PrepareDecision, ChannelView, RevisionSummary, RevisionSnapshot, UpdateOverridesResult, ApproveTarget, ApproveResult, ApproveDecision, ListingErrorCode,
+} from './listing-channel.ts'

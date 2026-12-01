@@ -1,5 +1,5 @@
 import { setResponseStatus } from '@tanstack/react-start/server'
-import { ProductError, SuggestionError, type ProductErrorCode, type SuggestionErrorCode } from '@marketplace/db'
+import { ListingCommandError, ListingError, ProductError, SuggestionError, type ListingErrorCode, type ProductErrorCode, type SuggestionErrorCode } from '@marketplace/db'
 import { PublicError, toPublicError } from './public-errors'
 
 /** HTTP status of each expected product error (the code itself is the message the client sees). */
@@ -18,10 +18,15 @@ export const PRODUCT_ERROR_STATUS: Record<ProductErrorCode, number> = {
 /** HTTP status of each expected AI suggestion error (task C05). */
 export const SUGGESTION_ERROR_STATUS: Record<SuggestionErrorCode, number> = { suggestion_unavailable: 409, field_not_suggested: 422 }
 
+/** HTTP status of each expected listing error (task M04). `invalid_input` also covers M05's `ListingCommandError` (empty or oversized batch, bad batch id). */
+export const LISTING_ERROR_STATUS: Record<ListingErrorCode, number> = { not_found: 404, invalid_input: 422 }
+
 /** ProductError -> PublicError(code, status); PublicError passes; anything else is logged redacted and becomes `internal_error` (500). */
 export function toClientError(label: string, error: unknown): Error {
   if (error instanceof ProductError) return new PublicError(error.code, PRODUCT_ERROR_STATUS[error.code])
   if (error instanceof SuggestionError) return new PublicError(error.code, SUGGESTION_ERROR_STATUS[error.code])
+  if (error instanceof ListingError) return new PublicError(error.code, LISTING_ERROR_STATUS[error.code])
+  if (error instanceof ListingCommandError) return new PublicError(error.code, LISTING_ERROR_STATUS[error.code])
   return toPublicError(label, error)
 }
 

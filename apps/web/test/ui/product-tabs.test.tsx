@@ -15,7 +15,7 @@ describe('product page tabs with the AI tab', () => {
     const { container } = await renderInRouter(view({ aiBadge: 5 }))
     const tab = screen.getByRole('tab', { name: /AI suggestions.*5 fields to review/ })
     expect(tab).toBeTruthy()
-    expect(container.querySelector('[role="tablist"]')!.children).toHaveLength(3)
+    expect(container.querySelector('[role="tablist"]')!.children).toHaveLength(4)
     expect(screen.queryByText(/ready to review/)).toBeNull()
     expect(await axeViolations(container, false)).toEqual([])
     expect(await axeViolations(container, true)).toEqual([])
