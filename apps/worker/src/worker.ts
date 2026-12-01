@@ -22,6 +22,8 @@ import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
 import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
 import { ensureListingMaintenanceScheduled } from './tasks/listing-maintenance.ts'
+import { ensureOrdersScheduled } from './tasks/orders.ts'
+import { ensureReconcileScheduled } from './tasks/reconcile.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
@@ -185,6 +187,9 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     // keep every test that waits for an empty queue from ever seeing one.
     let maintenanceSeeded = !settings.credentialKeys
     let listingMaintenanceSeeded = !settings.credentialKeys // task S03: quantity sweep and uncertain-intent reconcile, same gate
+    // Order polling (task S01): same gate, same reason (no credential key means no connected account to poll).
+    let ordersSeeded = !settings.credentialKeys
+    let reconcileSeeded = !settings.credentialKeys
     const seedSweep = () => {
       if (!sweepSeeded) {
         ensureSweepScheduled(db).then(
@@ -203,6 +208,19 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
         ensureListingMaintenanceScheduled(db).then(
           (ok) => void (listingMaintenanceSeeded = ok),
           (error) => log(`worker: could not schedule the listing maintenance: ${describe(error)}`),
+        )
+      }
+      if (!ordersSeeded) {
+        ensureOrdersScheduled(db).then(
+          (ok) => void (ordersSeeded = ok),
+          (error) => log(`worker: could not schedule the order polling: ${describe(error)}`),
+        )
+      }
+      // Reconciliation (task S04): hourly, per enabled and connected account; same gate as the maintenance.
+      if (!reconcileSeeded) {
+        ensureReconcileScheduled(db).then(
+          (ok) => void (reconcileSeeded = ok),
+          (error) => log(`worker: could not schedule the reconciliation: ${describe(error)}`),
         )
       }
     }

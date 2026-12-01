@@ -270,7 +270,7 @@ const PRIORITY: { readonly [C in ListingCommand]: 'critical' | 'normal' } = { pu
 const IN_FLIGHT = { publish: 'publishing', update: 'updating', delist: 'delisting' } as const
 
 /** One target inside its own transaction: decide again under the listing lock, then intent + listing state + job + audit, or nothing. */
-async function queueOne(tx: Tx, input: RequestListingCommandsInput & { target: CommandTarget; batchId: string }): Promise<TargetResult> {
+export async function queueOne(tx: Tx, input: RequestListingCommandsInput & { target: CommandTarget; batchId: string }): Promise<TargetResult> {
   const { workspaceId, command, target } = input
   const decision = await decide(tx, { workspaceId, command, target, lock: true, ...(input.requiredFields ? { requiredFields: input.requiredFields } : {}) })
   const { result, loaded, key, existing } = decision

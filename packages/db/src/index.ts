@@ -80,6 +80,10 @@ export type {
 // end S03
 export { commitSale, runCommitSale, restockSale, SaleError } from './sales.ts'
 export type { CommitSaleInput, CommitSaleResult, DelistOutcome, RestockSaleInput, RestockSaleResult } from './sales.ts'
+export { ingestVerifiedOrder, ingestOrder, rematchUnmatchedLines, findListingMatch, OrderIngestError } from './order-ingestion.ts'
+export type { IngestOrderInput, IngestResult, IngestedLine, ListingMatch, RematchResult } from './order-ingestion.ts'
+export { claimOrdersPoll, saveOrdersScan, releaseOrdersPoll, readOrdersCursor } from './order-sync.ts'
+export type { PollClaim } from './order-sync.ts'
 export { productConditions } from './products.ts'
 export { toMaterialContent, payloadOfRevision } from './listing-commands.ts'
 export {
@@ -105,3 +109,12 @@ export {
 export type {
   AccountErrorCode, AccountSummaryRow, AccountForAdapter, OAuthAttemptInput, ConsumedAttempt, ConsumeResult, ConnectInput, ManageResult, HealthRecord, HealthWriteResult, RefreshClaim,
 } from './accounts.ts'
+export {
+  claimReconcileRun, finishReconcileRun, requestReconcileRun, listReconcilableAccounts, loadReconcileSubject, applyReconcileFindings, listDifferences, readRunStatuses, openDifferenceIdsByListing,
+  readRemote, readBaseline, clipTitle, emptyCounts, reconcileQueueName, reconcileJobKey, RECONCILE_LEASE_MS, RECONCILE_MAX_PAGE_SIZE, RECONCILE_SCHEDULE_JOB_KEY,
+} from './reconciliation.ts'
+export type {
+  DifferenceRow, RunRow, RemoteSnapshot, BaselineSnapshot, ClaimRun, FinishRun, RequestReconcileResult, LocalListingFacts, ReconcileSubject, Finding, ApplyCounts, DifferenceQuery, RunStatusRow,
+} from './reconciliation.ts'
+export { previewResolution, resolveDifference } from './reconciliation-resolve.ts'
+export type { ResolveInput, ResolveResult, PreviewResult } from './reconciliation-resolve.ts'

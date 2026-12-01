@@ -13,6 +13,8 @@ import { aiGenerateSuggestions } from '../ai/generate.ts'
 import { listingDelist, listingPublish, listingUpdate } from './listing-commands.ts'
 import { listingReconcileUncertain, listingSyncPendingQuantities, listingSyncQuantity } from './listing-maintenance.ts'
 import { accountCheckHealth, accountMaintenance, accountRefreshCredential } from './accounts.ts'
+import { ordersPollAccount, ordersSchedule } from './orders.ts'
+import { listingReconcileAccount, listingReconcileSchedule } from './reconcile.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -44,6 +46,12 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     'account.refresh_credential': accountRefreshCredential,
     'account.check_health': accountCheckHealth,
     'account.maintenance': accountMaintenance,
+    // Order ingestion (task S01)
+    'orders.poll_account': ordersPollAccount,
+    'orders.schedule': ordersSchedule,
+    // Reconciliation (task S04)
+    'listing.reconcile_account': listingReconcileAccount,
+    'listing.reconcile_schedule': listingReconcileSchedule,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

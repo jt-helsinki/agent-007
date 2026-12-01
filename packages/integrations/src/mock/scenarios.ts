@@ -40,7 +40,7 @@ export type ScenarioRule = {
 export type CallInfo = { readonly idempotencyKey?: string; readonly cursor?: string | null }
 export type FiredFault = { readonly operation: AdapterOperation; readonly call: number; readonly kind: Fault['kind'] }
 
-const PAGED: readonly AdapterOperation[] = ['orders.list', 'taxonomy.search_categories']
+const PAGED: readonly AdapterOperation[] = ['orders.list', 'taxonomy.search_categories', 'listing.list']
 
 function validateRule(rule: ScenarioRule): void {
   if (rule.operation !== '*' && !(ADAPTER_OPERATIONS as readonly string[]).includes(rule.operation)) throw new TypeError(`unknown operation ${String(rule.operation)}`)
