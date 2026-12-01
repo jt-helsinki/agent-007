@@ -10,7 +10,7 @@
 
 import { PRODUCT_STATUSES } from './values.ts'
 
-export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation'] as const
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict'] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 export const NOTIFICATION_LOCALES = ['en'] as const
@@ -35,10 +35,12 @@ export type NotificationParams = {
   revision?: string
   /** needs_title and late_needs_confirmation: the Telegram submission (id only: the caption text is never stored in the notification). */
   submissionId?: string
+  /** order_conflict (task S02): the order line that could not be fully honoured (id only: no buyer, no order reference). */
+  orderLineId?: string
 }
 
 /** Kinds whose subject is a product that must exist (and be read at send time for the title and SKU). */
-export const PRODUCT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation']
+export const PRODUCT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation', 'order_conflict']
 
 export class NotificationError extends Error {
   readonly code: 'invalid_params' | 'invalid_base_url'
@@ -79,6 +81,8 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
     }
   } else if (kind === 'late_needs_confirmation') {
     params.submissionId = uuid('submissionId')
+  } else if (kind === 'order_conflict') {
+    params.orderLineId = uuid('orderLineId')
   } else {
     const revision = raw.revision
     if (typeof revision !== 'string' || !REVISION.test(revision)) bad('revision must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
@@ -103,6 +107,8 @@ export function notificationDedupKey(kind: NotificationKind, params: Notificatio
       return `${kind}:${parsed.submissionId}` // may fire many times for one submission: ONE notification
     case 'late_needs_confirmation':
       return `${kind}:${parsed.submissionId}` // ONE per submission, however many late parts or held-back files
+    case 'order_conflict':
+      return `${kind}:${parsed.orderLineId}` // ONE per order line, however often the sale is redelivered
     default:
       return `${kind}:${parsed.productId}:${parsed.revision}`
   }
@@ -185,6 +191,9 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<Notificat
     needs_title: () => 'Your photos or videos arrived but there is no title yet. Reply with a text message that is the title, or send /cancel to discard them.',
     late_needs_confirmation: ({ title, sku, link }) =>
       `A photo or video arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) but was not added automatically, because the product is already approved, listed or closed. You can add it from the product page in the app.${reviewLine(link)}`,
+    // R19: no claim of prevention and no automatic cancellation: both orders are kept and the owner decides.
+    order_conflict: ({ title, sku, link }) =>
+      `More orders arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) than there were units. Every order is kept and nothing was cancelled or refunded automatically. Please check and handle the extra order yourself.${reviewLine(link)}`,
   },
 }
 

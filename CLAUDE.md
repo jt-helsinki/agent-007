@@ -102,6 +102,10 @@ See `AGENTS.md` (*Mutation testing*) and `docs/mutation-testing.md`. Stryker 10.
 
 See AGENTS.md (*Settings and operations*) and `docs/ui-data-contract.md`. `/settings` is read-mostly; the only write is the Telegram notification setting (`saveNotificationSettings`: never log or return the chat id unmasked). Keep `telegram.*` and the allowlist ids out of any listing; show counts. `scripts/backup.sh` writes `settings['backup.status']` for the screen (`docs/backup.md`).
 
+## Stock transaction (task S02)
+
+See AGENTS.md (*Stock transaction*) and `docs/data-model.md` (*Sale transaction*). `commitSale(tx, { workspaceId, orderLineId, ... })` / `runCommitSale(db, ...)` in `packages/db/src/sales.ts` is the only sale path (idempotent by line, conflicts kept with a critical `order_conflict` notification, delist jobs for other live listings in the same transaction, SOLD only at on_hand 0, no version bump); S01 calls it after storing an order, S03 owns the quantity sync of `listings.desired_quantity` and reconciliation. Tests: `packages/db/test/sales.test.ts`, `packages/domain/test/sales.test.ts`.
+
 ## Marketplace adapter contract (task M01)
 
 See AGENTS.md (*Marketplace adapter contract*) and `docs/marketplace-adapters.md`. `packages/integrations` is pure (domain + zod only); call adapters only through `callOperation`; unsupported operations are refused through the manifest (`unsupported_capability`), never by throwing; never put a token, email or buyer detail in an `AdapterError` (use `adapterError()`, which redacts); The M02 mock (`@marketplace/integrations/mock`) and the reusable contract suite (`@marketplace/integrations/suite`, `runAdapterContractSuite`) are subpath exports, not part of the root; every new provider runs the suite (see `docs/marketplace-adapters.md`, *Mock provider and contract suite*); the second mock `mock_ledger` (M06) and the guide `docs/writing-an-adapter.md` show the recipe. `pnpm mutate:integrations` has a baseline (`docs/mutation-testing.md`).

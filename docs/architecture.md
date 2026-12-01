@@ -169,6 +169,8 @@ Listing dimensions: desired (active/inactive), observed (unknown/draft/active/in
 4. Commit before external calls. Workers recheck current product version, stock, desired state and account health before side effects; use per-product/account serialisation or fenced operations. Late publish completion must be reconciled and immediately withdrawn if sold.
 5. Confirm remote result through API; retry temporary failures; mark uncertain timeouts for reconciliation before any create retry. Notify and expose failures. Cancellation/refund updates finance and order state; explicit restock approval required.
 
+Built in S02 (`docs/data-model.md`, *Sale transaction*): steps 1 to 3 as one transaction (`commitSale`), the line id as the key, the conflict row plus a critical notification for an excess order, `desired_quantity` as the recorded quantity need (the quantity-sync handler is S03) and critical `listing.delist` jobs for every other active or pending listing when nothing is available. `products.version` is not bumped by a sale.
+
 Exactly-once remote effects cannot be guaranteed. Implement at-least-once processing plus idempotent local writes, provider idempotency where supported, persisted external references and remote reconciliation. Cross-channel simultaneous sale risk remains even with locks; UI warns on shared quantity-one inventory. Optional exclusive-channel mode prevents intentional cross-listing of scarce stock. No guarantee of atomic cross-marketplace stock.
 
 ## 7. Marketplace adapter system

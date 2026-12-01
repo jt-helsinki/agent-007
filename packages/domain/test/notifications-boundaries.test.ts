@@ -21,8 +21,8 @@ const failure = (fn: () => unknown): NotificationError => {
 
 describe('constants and error type', () => {
   it('lists the kinds exactly', () => {
-    expect([...NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation'])
-    expect([...PRODUCT_NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation'])
+    expect([...NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict'])
+    expect([...PRODUCT_NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation', 'order_conflict'])
   })
   it('the error carries a name and a code', () => {
     const e = new NotificationError('invalid_params', 'x')
