@@ -8,7 +8,7 @@ export const MAX_MESSAGE_LENGTH = 300
 type Replacer = string | ((match: string) => string)
 const RULES: readonly (readonly [RegExp, Replacer])[] = [
   // Credentials in key=value or key: value form (query strings, JSON-ish dumps, header dumps).
-  [/\b(access_token|refresh_token|id_token|client_secret|authorization_code|auth_code|token|secret|password|passwd|pwd|api[_-]?key|apikey|authorization|signature|credential)(["']?)\s*[:=]\s*("[^"]*"|'[^']*'|(?:Bearer|Basic|Digest)\s+[^\s,;&]+|[^\s,;&]+)/gi, '$1=[redacted]'],
+  [/\b(access_token|refresh_token|id_token|client_secret|authorization_code|auth_code|token|secret|password|passwd|pwd|api[_-]?key|apikey|authorization|signature|credential)(["']?)\s*[:=]\s*(\[redacted\]|"[^"]*"|'[^']*'|(?:Bearer|Basic|Digest)\s+[^\s,;&]+|[^\s,;&]+)/gi, '$1=[redacted]'],
   // Authorization header schemes.
   [/\b(Bearer|Basic|Digest)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 [redacted]'],
   // JSON web tokens.

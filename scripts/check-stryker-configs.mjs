@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const WORKSPACES = [
   { name: 'domain', dir: 'packages/domain', runner: 'vitest', database: false, breakRequired: true },
-  { name: 'integrations', dir: 'packages/integrations', runner: 'vitest', database: false, breakRequired: false },
+  { name: 'integrations', dir: 'packages/integrations', runner: 'vitest', database: false, breakRequired: true, minBreak: 80 },
   { name: 'db', dir: 'packages/db', runner: 'vitest', database: true, breakRequired: false },
   { name: 'storage', dir: 'packages/storage', runner: 'vitest', database: false, breakRequired: false },
   { name: 'web', dir: 'apps/web', runner: 'vitest', database: true, breakRequired: false },
@@ -107,7 +107,7 @@ for (const ws of WORKSPACES) {
   // Parallel sandboxes must never share one test database.
   if (ws.database && (config.concurrency ?? 1) !== 1) fail(`${where}: a database-backed workspace must default to concurrency 1 (use MUTATE_CONCURRENCY for per-runner databases)`)
   const brk = config.thresholds?.break
-  if (ws.breakRequired && !(typeof brk === 'number' && brk >= 90)) fail(`${where}: thresholds.break must be a number of at least 90 once a baseline is recorded`)
+  if (ws.breakRequired && !(typeof brk === 'number' && brk >= (ws.minBreak ?? 90))) fail(`${where}: thresholds.break must be a number of at least ${ws.minBreak ?? 90} once a baseline is recorded`)
   if (brk !== null && brk !== undefined && (typeof brk !== 'number' || brk < 0 || brk > 100)) fail(`${where}: thresholds.break must be null or 0 to 100`)
 }
 
