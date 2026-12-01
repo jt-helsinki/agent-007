@@ -72,6 +72,10 @@ export type {
 } from './listing-commands.ts'
 export { commitSale, runCommitSale, restockSale, SaleError } from './sales.ts'
 export type { CommitSaleInput, CommitSaleResult, DelistOutcome, RestockSaleInput, RestockSaleResult } from './sales.ts'
+export { ingestVerifiedOrder, ingestOrder, rematchUnmatchedLines, findListingMatch, OrderIngestError } from './order-ingestion.ts'
+export type { IngestOrderInput, IngestResult, IngestedLine, ListingMatch, RematchResult } from './order-ingestion.ts'
+export { claimOrdersPoll, saveOrdersScan, releaseOrdersPoll, readOrdersCursor } from './order-sync.ts'
+export type { PollClaim } from './order-sync.ts'
 export { productConditions } from './products.ts'
 export { toMaterialContent, payloadOfRevision } from './listing-commands.ts'
 export {

@@ -21,6 +21,7 @@ import { createProviderCatalog } from '@marketplace/integrations/providers'
 import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
 import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
+import { ensureOrdersScheduled } from './tasks/orders.ts'
 import { ensureReconcileScheduled } from './tasks/reconcile.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
@@ -184,6 +185,8 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     // Only when a credential key is configured (without one no account can exist): a worker without it has nothing to maintain, and a standing job would
     // keep every test that waits for an empty queue from ever seeing one.
     let maintenanceSeeded = !settings.credentialKeys
+    // Order polling (task S01): same gate, same reason (no credential key means no connected account to poll).
+    let ordersSeeded = !settings.credentialKeys
     let reconcileSeeded = !settings.credentialKeys
     const seedSweep = () => {
       if (!sweepSeeded) {
@@ -197,6 +200,12 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
         ensureMaintenanceScheduled(db).then(
           (ok) => void (maintenanceSeeded = ok),
           (error) => log(`worker: could not schedule the account maintenance: ${describe(error)}`),
+        )
+      }
+      if (!ordersSeeded) {
+        ensureOrdersScheduled(db).then(
+          (ok) => void (ordersSeeded = ok),
+          (error) => log(`worker: could not schedule the order polling: ${describe(error)}`),
         )
       }
       // Reconciliation (task S04): hourly, per enabled and connected account; same gate as the maintenance.
