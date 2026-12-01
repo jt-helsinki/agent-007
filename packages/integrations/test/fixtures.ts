@@ -122,6 +122,7 @@ export function exampleAdapter(overrides: Record<string, unknown> = {}, m: Capab
     endListing: async () => written(),
     relistListing: async () => written(),
     getListing: async () => ok(remoteListing()),
+    listListings: async () => ok({ items: [remoteListing()], nextCursor: null }),
     setPrice: async () => written(),
     setQuantity: async () => written(),
     listOrders: async () => ok({ items: [order()], nextCursor: null }),
@@ -139,7 +140,7 @@ export function adapterFor(m: CapabilityManifest, overrides: Record<string, unkn
     'auth.begin': 'beginAuth', 'auth.complete': 'completeAuth', 'auth.refresh': 'refreshAuth', 'listing.validate': 'validateListing',
     'taxonomy.search_categories': 'searchCategories', 'taxonomy.get_category': 'getCategory', 'taxonomy.get_attributes': 'getCategoryAttributes',
     'taxonomy.get_conditions': 'getConditions', 'taxonomy.get_policies': 'getPolicies', 'listing.create': 'createListing', 'listing.update': 'updateListing',
-    'listing.end': 'endListing', 'listing.relist': 'relistListing', 'listing.get': 'getListing', 'listing.set_price': 'setPrice', 'listing.set_quantity': 'setQuantity',
+    'listing.end': 'endListing', 'listing.relist': 'relistListing', 'listing.get': 'getListing', 'listing.list': 'listListings', 'listing.set_price': 'setPrice', 'listing.set_quantity': 'setQuantity',
     'orders.list': 'listOrders', 'orders.get': 'getOrder', 'reconcile.listings': 'reconcileListings', 'reconcile.orders': 'reconcileOrders',
   }
   const out: Record<string, unknown> = { manifest: m, checkHealth: full.checkHealth }

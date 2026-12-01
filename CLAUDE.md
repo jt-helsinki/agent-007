@@ -126,6 +126,10 @@ See AGENTS.md (*Account management*), `docs/credential-vault.md` (vault, OAuth f
 
 See AGENTS.md (*Order ingestion*), `docs/worker.md` and `docs/data-model.md` (*Order ingestion*). Poll through `callOperation` only (`apps/worker/src/orders/poll.ts`); the cursor moves only after the page is stored; ingest through `ingestVerifiedOrder` / `ingestOrder` (`packages/db/src/order-ingestion.ts`), never write orders or stock by hand; status rules are pure in `packages/domain/src/orders.ts`. Never restock or republish from ingestion. Never put a title or buyer reference in an event payload, audit, job or log line. Tests: `packages/db/test/order-ingestion.test.ts`, `apps/worker/test/orders.test.ts`.
 
+## Reconciliation (task S04)
+
+See AGENTS.md (*Reconciliation*), `docs/worker.md` (*Reconciliation (task S04)*) and `docs/ui-data-contract.md` (*Reconciliation*). Worker `apps/worker/src/reconcile/run.ts` (read only; provider through `callOperation` only, never the command queue), DB `packages/db/src/reconciliation*.ts`, server functions `apps/web/src/server/reconciliation.ts`. Never make a run change listing content, observed state or stock, and never turn an unreadable remote into missing or inactive. The screen is a follow-up; the adopted-baseline column and migration `0017_s04_reconciliation` are documented in `docs/data-model.md`.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

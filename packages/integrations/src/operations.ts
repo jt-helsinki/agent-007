@@ -16,6 +16,8 @@ export const ADAPTER_OPERATIONS = [
   'listing.end',
   'listing.relist',
   'listing.get',
+  /** Enumerates the account's remote listings (paged; task S04 reconciliation: orphan detection). */
+  'listing.list',
   'listing.set_price',
   'listing.set_quantity',
   'orders.list',
@@ -46,6 +48,7 @@ export const OPERATION_METHODS = {
   'listing.end': 'endListing',
   'listing.relist': 'relistListing',
   'listing.get': 'getListing',
+  'listing.list': 'listListings',
   'listing.set_price': 'setPrice',
   'listing.set_quantity': 'setQuantity',
   'orders.list': 'listOrders',

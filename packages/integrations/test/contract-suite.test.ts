@@ -5,7 +5,7 @@ import { checkAdapterBehaviour, listContractTests, runAdapterContractSuite, type
 import type { MarketplaceAdapter } from '../src/index.ts'
 
 type Wrap = (adapter: MarketplaceAdapter) => MarketplaceAdapter
-const METHODS = ['checkHealth', 'beginAuth', 'completeAuth', 'refreshAuth', 'validateListing', 'searchCategories', 'getCategory', 'getCategoryAttributes', 'getConditions', 'getPolicies', 'createListing', 'updateListing', 'endListing', 'relistListing', 'getListing', 'setPrice', 'setQuantity', 'listOrders', 'getOrder', 'reconcileListings', 'reconcileOrders'] as const
+const METHODS = ['checkHealth', 'beginAuth', 'completeAuth', 'refreshAuth', 'validateListing', 'searchCategories', 'getCategory', 'getCategoryAttributes', 'getConditions', 'getPolicies', 'createListing', 'updateListing', 'endListing', 'relistListing', 'getListing', 'listListings', 'setPrice', 'setQuantity', 'listOrders', 'getOrder', 'reconcileListings', 'reconcileOrders'] as const
 
 function broken(wrap: Wrap): ContractHarness {
   const base = mockContractHarness()

@@ -181,3 +181,12 @@ No schema change and no migration. Code: pure rules `packages/domain/src/orders.
 
 **Poll cursor.** `sync_cursors` row per account, type `orders.poll`: see `docs/worker.md` (*Order ingestion*). The claim lease lives inside the row's JSON state and every write is fenced on its token.
 
+## Reconciliation (task S04)
+
+Migration `0017_s04_reconciliation.sql` (named for the task; a sibling task's migration may take the same number, rename on merge). Two tables and one column, all workspace-scoped:
+
+- `reconciliation_differences`: one row per account and remote listing id (`unique (account_id, external_listing_id)`). `kind` `external_edit | remote_missing | orphan_remote | state_mismatch | unknown`, `status` `open | resolved | ignored`, `fields` (jsonb array of `title | price | quantity | state | revision | drift_flag`), `remote` and `baseline` (jsonb snapshots: state, revision token, quantity, title, price, offer id; no description, no URL, no buyer data), `remote_revision` (what an ignore is tied to), `detail_code` (`unknown` only: the adapter's closed error code), `first_seen_at`, `last_seen_at`, `resolved_at`, `resolution` (`adopt | push_local | withdraw | ignore | mark_missing | no_longer_differs`), `ignore_reason`, `ignored_revision`, `reopen_count`, `version` (moves when the difference changes, NOT when it is merely seen again; a resolution carries the version it previewed). `listing_id` is null for an orphan until it is adopted. CHECKs: kind, status, resolution and ignore reason vocabularies, jsonb shapes, `status = 'open'` iff `resolved_at is null`.
+- `reconciliation_runs`: one row per account (`unique (account_id)`): lease (`claim`, `claimed_at`, both or neither), `requested_at` (an on-demand run was asked for), `status`, `last_code` (fixed vocabulary), `counts`, `last_started_at`, `last_finished_at`, `last_success_at`, `run_count`.
+- `listings.reconciled_baseline` (jsonb, nullable): title and price the owner ADOPTED and the remote revision they belong to. It is the comparison baseline only while it equals `listings.remote_revision`; any later write moves the token and retires it. Never sent to a provider.
+
+A run never writes anything else about a listing than `drift` and `last_observed_at`; see `docs/worker.md`.
