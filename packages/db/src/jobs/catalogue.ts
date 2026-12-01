@@ -98,6 +98,14 @@ export const TASKS = {
   /** Serves one open regeneration request of a product: cache hit, or one provider call (fixture only for now), validated and stored. Ids only; the queue `ai:generate` runs one at a time. */
   'ai.generate_suggestions': task({ schema: z.object({ workspaceId: z.uuid(), productId: z.uuid() }).strict(), maxAttempts: 4, priority: 'normal' }),
   // --- end C04 ---
+  // --- Listing commands (task M05): ids only. Each job carries out ONE operation intent (one listing on one account); the queue `acct:<accountId>` runs an account's jobs one at a time. Handlers: apps/worker/src/listings/.
+  /** Publishes (creates or relists) the listing of an intent through the account's adapter. */
+  'listing.publish': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),
+  /** Updates an active listing to a newer approved revision. */
+  'listing.update': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),
+  /** Ends a listing. Critical: it is the remedy for an oversell. */
+  'listing.delist': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 8, priority: 'critical' }),
+  // --- end M05 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

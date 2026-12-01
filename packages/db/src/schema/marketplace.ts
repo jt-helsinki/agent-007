@@ -51,6 +51,8 @@ export const listings = pgTable(
     accountId: uuid('account_id').notNull().references(() => marketplaceAccounts.id, { onDelete: 'restrict' }),
     externalListingId: text('external_listing_id'),
     externalOfferId: text('external_offer_id'),
+    /** Task M05: the provider's opaque revision token of the remote listing as we last observed or wrote it. Sent as `expectedRemoteRevision`; a mismatch is `stale_revision`, never an overwrite. */
+    remoteRevision: text('remote_revision'),
     categoryId: text('category_id'),
     // Listing state dimensions (architecture section 6): desired, observed, operation, plus error, last observed time, drift.
     desiredState: listingDesiredState('desired_state').notNull().default('inactive'),

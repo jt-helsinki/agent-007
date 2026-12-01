@@ -69,6 +69,6 @@ test('the production registry has no test aids: they are enabled only by WORKER_
   assert.deepEqual(systemOnly(enabledTaskNames({})), ['system.ping'])
   assert.deepEqual(systemOnly(enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '0' })), ['system.ping'])
   // The EXACT production set: adding a task is a deliberate edit here (nothing is registered by accident).
-  assert.deepEqual([...enabledTaskNames({})].sort(), ['ai.generate_suggestions', 'media.derive_image', 'media.download_file', 'notifications.send', 'storage.report_orphans', 'storage.sweep_tmp', 'system.ping', 'telegram.finalise_submission'])
+  assert.deepEqual([...enabledTaskNames({})].sort(), ['ai.generate_suggestions', 'listing.delist', 'listing.publish', 'listing.update', 'media.derive_image', 'media.download_file', 'notifications.send', 'storage.report_orphans', 'storage.sweep_tmp', 'system.ping', 'telegram.finalise_submission'])
   assert.deepEqual([...enabledTaskNames({ WORKER_ENABLE_TEST_TASKS: '1' })].sort(), [...TASK_NAMES].sort())
 })
