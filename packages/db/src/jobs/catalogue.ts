@@ -106,6 +106,14 @@ export const TASKS = {
   /** Ends a listing. Critical: it is the remedy for an oversell. */
   'listing.delist': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 8, priority: 'critical' }),
   // --- end M05 ---
+  // --- Delisting and quantity sync (task S03): ids only. `listing.sync_quantity` is an operation intent on the account queue like the M05 commands; the other two are self-rescheduling maintenance chains. Handlers: apps/worker/src/listings/.
+  /** Sets the quantity one active listing offers (`listing.set_quantity`) to the available stock. Critical when it reduces the quantity (oversell protection). */
+  'listing.sync_quantity': task({ schema: z.object({ workspaceId: z.uuid(), intentId: z.uuid() }).strict(), maxAttempts: 8, priority: 'normal' }),
+  /** Every 10 minutes (self-rescheduling): requests a quantity sync for each active listing whose observed quantity differs from the available stock and has no open operation. */
+  'listing.sync_pending_quantities': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  /** Every 5 minutes (self-rescheduling): reads the remote state of intents stuck `uncertain` (an unknown outcome nobody follows up any more) and settles them. */
+  'listing.reconcile_uncertain': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end S03 ---
   // --- Account management (task M03): ids only; per-account jobs run on the queue `acct:<accountId>` with the listing commands. Handlers: apps/worker/src/accounts/.
   /** Refreshes the access token of one account through `auth.refresh` (one refresher at a time per account); a refused refresh marks the account `reauth_required` and never loops. */
   'account.refresh_credential': task({ schema: z.object({ workspaceId: z.uuid(), accountId: z.uuid() }).strict(), maxAttempts: 4, priority: 'normal' }),

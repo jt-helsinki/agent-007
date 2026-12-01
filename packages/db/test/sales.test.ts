@@ -59,6 +59,7 @@ async function order(accountId: string, productId: string | null, over: { quanti
 const prod = async (id: string) => (await db.select().from(products).where(eq(products.id, id)))[0]!
 const movements = (productId: string) => db.select().from(inventoryMovements).where(and(eq(inventoryMovements.productId, productId), eq(inventoryMovements.reason, 'sale')))
 const delistJobs = async () => (await pool.query(`select key, priority, queue_name from graphile_worker.jobs where task_identifier = 'listing.delist' order by queue_name`)).rows
+const quantityJobs = async () => (await pool.query(`select key, priority, queue_name from graphile_worker.jobs where task_identifier = 'listing.sync_quantity' order by queue_name`)).rows
 const count = async (table: string) => (await pool.query(`select count(*)::int as n from ${table}`)).rows[0].n as number
 const commit = (lineId: string, extra: { fromReservation?: boolean; manual?: boolean } = {}) => runCommitSale(db, { workspaceId: ws.id, orderLineId: lineId, ...extra })
 const asCommitted = (r: CommitSaleResult) => {
@@ -91,9 +92,14 @@ describe('the last unit sells', () => {
     expect(jobs).toHaveLength(2)
     expect(jobs.map((j) => j.queue_name).sort()).toEqual([`acct:${accts[1]!.id}`, `acct:${accts[2]!.id}`].sort())
     expect(jobs.every((j) => j.priority === -10)).toBe(true)
-    expect(await count('operation_intents')).toBe(2)
+    // S03: plus ONE quantity sync (quantity 0) for the source listing, which the delists leave alone
+    expect(await count('operation_intents')).toBe(3)
     const intents = await db.select().from(operationIntents)
-    expect(intents.every((i) => i.priority === -10 && i.operationType === 'listing.delist' && i.status === 'pending')).toBe(true)
+    const delistIntents = intents.filter((i) => i.operationType === 'listing.delist')
+    expect(delistIntents).toHaveLength(2)
+    expect(delistIntents.every((i) => i.priority === -10 && i.status === 'pending')).toBe(true)
+    expect(intents.filter((i) => i.operationType === 'listing.sync_quantity').map((i) => [i.listingId, i.priority, i.status])).toEqual([[lst[0]!.id, -10, 'pending']])
+    expect(await quantityJobs()).toHaveLength(1)
     const ledger = await db.select().from(jobRecords)
     expect(ledger.filter((r) => r.jobType === 'listing.delist' && r.correlationId === line.id)).toHaveLength(2)
     // the source listing is untouched, the others are desired inactive / delisting with quantity 0
@@ -111,7 +117,7 @@ describe('the last unit sells', () => {
     const { line } = await order(accts[0]!.id, product.id)
     await commit(line.id)
     const audit = await db.select().from(auditLogs)
-    expect(audit.map((a) => a.action).sort()).toEqual(['listing.delist_requested', 'listing.delist_requested', 'stock.sale_committed'])
+    expect(audit.map((a) => a.action).sort()).toEqual(['listing.delist_requested', 'listing.delist_requested', 'listing.sync_quantity_requested', 'stock.sale_committed'])
     const written = JSON.stringify([audit, await db.select().from(inventoryMovements), await db.select().from(operationIntents), await delistJobs(), await db.select().from(jobRecords)])
     for (const secret of ['buyer-private-ref-42', 'Secret brass lamp', product.sku]) expect(written).not.toContain(secret)
     const sale = audit.find((a) => a.action === 'stock.sale_committed')!
@@ -136,9 +142,12 @@ describe('partial sale', () => {
     expect(out).toMatchObject({ becameSold: false, quantitySynced: 3, delists: [] })
     expect(out.product).toMatchObject({ onHand: 2, status: 'LISTED' })
     expect(await delistJobs()).toHaveLength(0)
-    expect(await count('operation_intents')).toBe(0)
+    // S03: one quantity sync per live listing (all three observed active, observed quantity unknown so each is a critical reduction), no delist
+    expect(await count('operation_intents')).toBe(3)
+    expect((await db.select().from(operationIntents)).every((i) => i.operationType === 'listing.sync_quantity' && i.priority === -10)).toBe(true)
+    expect(await quantityJobs()).toHaveLength(3)
     for (const l of lst) expect((await db.select().from(listings).where(eq(listings.id, l.id)))[0]).toMatchObject({ desiredQuantity: 2, desiredState: 'active', operationState: 'idle' })
-    expect((await db.select().from(auditLogs)).map((a) => a.action)).toEqual(['stock.sale_committed'])
+    expect((await db.select().from(auditLogs)).map((a) => a.action).sort()).toEqual(['listing.sync_quantity_requested', 'listing.sync_quantity_requested', 'listing.sync_quantity_requested', 'stock.sale_committed'])
   })
 
   it('does not touch listings that are not live (ended or never published)', async () => {
@@ -189,7 +198,8 @@ describe('idempotency', () => {
     expect(again).toMatchObject({ replayed: true, movementId: first.movementId, delists: [], quantitySynced: 0 })
     expect(await movements(product.id)).toHaveLength(1)
     expect(await delistJobs()).toHaveLength(2)
-    expect(await count('operation_intents')).toBe(2)
+    expect(await quantityJobs()).toHaveLength(1) // a replay queues no second quantity sync
+    expect(await count('operation_intents')).toBe(3)
     expect((await db.select().from(auditLogs)).filter((a) => a.action === 'stock.sale_committed')).toHaveLength(1)
     expect(await prod(product.id)).toMatchObject({ onHand: 0 })
   })
@@ -257,7 +267,7 @@ describe('R19: two orders compete for the last unit', () => {
     const jobs = await delistJobs()
     expect(jobs.map((j) => j.queue_name).sort()).toEqual(lst.map((l) => `acct:${l.accountId}`).sort())
     expect(new Set(jobs.map((j) => j.key)).size).toBe(jobs.length)
-    expect((await db.select().from(operationIntents)).length).toBe(jobs.length)
+    expect((await db.select().from(operationIntents)).filter((i) => i.operationType === 'listing.delist').length).toBe(jobs.length)
   })
 
   it('many contenders for one unit: one sale, the rest are conflicts, stock stays 0, one notification each, one delist job per listing', async () => {
@@ -442,7 +452,7 @@ describe('R20: restock is explicit and never republishes', () => {
     expect(await restock(line.id, { discriminator: 'cancel-3' })).toEqual({ status: 'refused', code: 'exceeds_sold' })
     expect(await prod(product.id)).toMatchObject({ onHand: 2, status: 'SOLD' })
     expect(await count('graphile_worker._private_jobs')).toBe(0)
-    expect(await count('operation_intents')).toBe(1) // the one delist of the sale only
+    expect(await count('operation_intents')).toBe(2) // the delist and the quantity sync of the sale only: a restock queues nothing
     // the owner's explicit approval is what un-sells it
     const t = await transitionProductStatus(db, { workspaceId: ws.id, productId: product.id, event: { type: 'restock_approved', remoteStateVerified: true, availableAfter: 2 } })
     expect(t.ok).toBe(true)

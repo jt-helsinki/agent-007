@@ -10,7 +10,7 @@
 
 import { PRODUCT_STATUSES } from './values.ts'
 
-export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict'] as const
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn'] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 export const NOTIFICATION_LOCALES = ['en'] as const
@@ -37,10 +37,12 @@ export type NotificationParams = {
   submissionId?: string
   /** order_conflict (task S02): the order line that could not be fully honoured (id only: no buyer, no order reference). */
   orderLineId?: string
+  /** listing_withdrawn (task S03): the batch of delists one sale (or one manual end) caused; its id is the order line id for a sale. One notification per product and batch. */
+  batchId?: string
 }
 
 /** Kinds whose subject is a product that must exist (and be read at send time for the title and SKU). */
-export const PRODUCT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation', 'order_conflict']
+export const PRODUCT_NOTIFICATION_KINDS: readonly NotificationKind[] = ['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn']
 
 export class NotificationError extends Error {
   readonly code: 'invalid_params' | 'invalid_base_url'
@@ -83,6 +85,8 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
     params.submissionId = uuid('submissionId')
   } else if (kind === 'order_conflict') {
     params.orderLineId = uuid('orderLineId')
+  } else if (kind === 'listing_withdrawn') {
+    params.batchId = uuid('batchId')
   } else {
     const revision = raw.revision
     if (typeof revision !== 'string' || !REVISION.test(revision)) bad('revision must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
@@ -109,6 +113,8 @@ export function notificationDedupKey(kind: NotificationKind, params: Notificatio
       return `${kind}:${parsed.submissionId}` // ONE per submission, however many late parts or held-back files
     case 'order_conflict':
       return `${kind}:${parsed.orderLineId}` // ONE per order line, however often the sale is redelivered
+    case 'listing_withdrawn':
+      return `${kind}:${parsed.productId}:${parsed.batchId}` // ONE per product and delist batch, however many listings of the batch are confirmed
     default:
       return `${kind}:${parsed.productId}:${parsed.revision}`
   }
@@ -194,6 +200,9 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<Notificat
     // R19: no claim of prevention and no automatic cancellation: both orders are kept and the owner decides.
     order_conflict: ({ title, sku, link }) =>
       `More orders arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) than there were units. Every order is kept and nothing was cancelled or refunded automatically. Please check and handle the extra order yourself.${reviewLine(link)}`,
+    // S03: sent when the marketplace CONFIRMED a withdrawal (never on the request). No buyer, no order reference, no marketplace name.
+    listing_withdrawn: ({ title, sku, link }) =>
+      `<b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) has no stock left to offer, so a listing was withdrawn from a marketplace to avoid a double sale. Other listings are withdrawn the same way; check the product page for each one.${reviewLine(link)}`,
   },
 }
 

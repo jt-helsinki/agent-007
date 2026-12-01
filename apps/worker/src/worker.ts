@@ -21,6 +21,7 @@ import { createProviderCatalog } from '@marketplace/integrations/providers'
 import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
 import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
+import { ensureListingMaintenanceScheduled } from './tasks/listing-maintenance.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
@@ -183,6 +184,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     // Only when a credential key is configured (without one no account can exist): a worker without it has nothing to maintain, and a standing job would
     // keep every test that waits for an empty queue from ever seeing one.
     let maintenanceSeeded = !settings.credentialKeys
+    let listingMaintenanceSeeded = !settings.credentialKeys // task S03: quantity sweep and uncertain-intent reconcile, same gate
     const seedSweep = () => {
       if (!sweepSeeded) {
         ensureSweepScheduled(db).then(
@@ -195,6 +197,12 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
         ensureMaintenanceScheduled(db).then(
           (ok) => void (maintenanceSeeded = ok),
           (error) => log(`worker: could not schedule the account maintenance: ${describe(error)}`),
+        )
+      }
+      if (!listingMaintenanceSeeded) {
+        ensureListingMaintenanceScheduled(db).then(
+          (ok) => void (listingMaintenanceSeeded = ok),
+          (error) => log(`worker: could not schedule the listing maintenance: ${describe(error)}`),
         )
       }
     }

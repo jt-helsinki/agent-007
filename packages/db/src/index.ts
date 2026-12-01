@@ -70,6 +70,14 @@ export {
 export type {
   CommandTarget, TargetResult, TargetDecision, RequestListingCommandsInput, ClaimedIntent, ClaimResult, SettleInput, SettleResult, BatchResultRow, EndReason, LoadedTarget, RequiredFieldsOf,
 } from './listing-commands.ts'
+// Task S03: quantity sync (`listing.sync_quantity`)
+export {
+  requestQuantitySyncInTransaction, requestQuantitySyncs, findQuantityDrift, findStuckUncertainIntents, claimQuantityIntent, loadQuantityTarget, settleQuantityIntent, providerOfStoredCapabilities, toQuantitySnapshot,
+} from './listing-quantity.ts'
+export type {
+  QuantityRequestResult, QuantityRequestDecision, RequestQuantitySyncInput, ClaimedQuantityIntent, QuantityClaimResult, LoadedQuantityTarget, SettleQuantityInput,
+} from './listing-quantity.ts'
+// end S03
 export { commitSale, runCommitSale, restockSale, SaleError } from './sales.ts'
 export type { CommitSaleInput, CommitSaleResult, DelistOutcome, RestockSaleInput, RestockSaleResult } from './sales.ts'
 export { productConditions } from './products.ts'

@@ -104,7 +104,11 @@ See AGENTS.md (*Settings and operations*) and `docs/ui-data-contract.md`. `/sett
 
 ## Stock transaction (task S02)
 
-See AGENTS.md (*Stock transaction*) and `docs/data-model.md` (*Sale transaction*). `commitSale(tx, { workspaceId, orderLineId, ... })` / `runCommitSale(db, ...)` in `packages/db/src/sales.ts` is the only sale path (idempotent by line, conflicts kept with a critical `order_conflict` notification, delist jobs for other live listings in the same transaction, SOLD only at on_hand 0, no version bump); S01 calls it after storing an order, S03 owns the quantity sync of `listings.desired_quantity` and reconciliation. Tests: `packages/db/test/sales.test.ts`, `packages/domain/test/sales.test.ts`.
+See AGENTS.md (*Stock transaction*) and `docs/data-model.md` (*Sale transaction*). `commitSale(tx, { workspaceId, orderLineId, ... })` / `runCommitSale(db, ...)` in `packages/db/src/sales.ts` is the only sale path (idempotent by line, conflicts kept with a critical `order_conflict` notification, delist jobs for other live listings in the same transaction, SOLD only at on_hand 0, no version bump); S01 calls it after storing an order, S03 syncs `listings.desired_quantity` and reconciles unknown writes. Tests: `packages/db/test/sales.test.ts`, `packages/domain/test/sales.test.ts`.
+
+## Delisting and quantity sync (task S03)
+
+See AGENTS.md (*Delisting and quantity sync*) and `docs/worker.md`. Quantity writes only through `callOperation('listing.set_quantity')` from the intent machinery (`packages/db/src/listing-quantity.ts`, worker `apps/worker/src/listings/quantity.ts`); never write a quantity blind (open operation, unknown state, drift); never retry a create without native idempotency; the maintenance chains are seeded under the credential-key gate like the account maintenance; no titles, ids or provider text in logs.
 
 ## Marketplace adapter contract (task M01)
 
