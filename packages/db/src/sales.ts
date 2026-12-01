@@ -35,6 +35,7 @@ import type { Db, Tx } from './client.ts'
 import { recordAudit } from './audit.ts'
 import { applyInventoryMovement, type ProductStock } from './inventory.ts'
 import { requestDelistInTransaction } from './listing-commands.ts'
+import { requestQuantitySyncInTransaction } from './listing-quantity.ts'
 import { enqueueNotification } from './notifications.ts'
 import { customerOrders, inventoryMovements, listings, orderConflicts, orderLines, products } from './schema/index.ts'
 
@@ -218,13 +219,26 @@ export async function commitSale(tx: Tx, input: CommitSaleInput): Promise<Commit
     }
   }
 
+  // Task S03: queue the quantity sync (`listing.sync_quantity`) for every live listing the delist did NOT take over (a partial sale; with nothing available,
+  // the source account's own listing, which that marketplace ends itself, and any listing a delist could not be queued for). The request decides again under
+  // the listing lock: a listing that is not observed active, an operation in flight, or a provider without inventory update is refused and only the need stays recorded.
+  let quantityJobs = 0
+  if (movement && effects.quantityChanged) {
+    const delisted = new Set(delists.filter((d) => d.decision === 'queued' || d.decision === 'already_requested').map((d) => d.listingId))
+    for (const l of listingsToSync(listingRows.map(toFacts))) {
+      if (delisted.has(l.id)) continue
+      const queued = await requestQuantitySyncInTransaction(tx, { workspaceId, listingId: l.id, actor: { type: 'system' }, batchId: orderLineId })
+      if (queued.decision === 'queued' || queued.decision === 'ended') quantityJobs += 1
+    }
+  }
+
   if (movement) {
     await recordAudit(tx, {
       workspaceId, actor: { type: 'system' }, source: 'worker', action: 'stock.sale_committed', targetType: 'product', targetId: productId,
       change: {
         orderLineId, movementId: movement.id, quantity: allocated, requested: line.quantity, fromReservation, manual,
         onHandAfter: result.product.onHand, reservedAfter: result.product.reserved, availableAfter: result.product.available, status: result.product.status, becameSold: result.becameSold,
-        exhausted: effects.exhausted, delistsQueued: delists.filter((d) => d.decision === 'queued').length, quantitySynced,
+        exhausted: effects.exhausted, delistsQueued: delists.filter((d) => d.decision === 'queued').length, quantitySynced, quantityJobs,
       },
       correlationId: orderLineId,
     })

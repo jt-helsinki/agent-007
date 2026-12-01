@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  COMMAND_BLOCK_CODES, LISTING_COMMANDS, LISTING_COMMAND_TYPES, buildListingPayload, judgeUnknownWrite, listingCommandKey, money, needsImmediateDelist, payloadHash,
+  COMMAND_BLOCK_CODES, DELIST_SLOW_RETRY_MS, LISTING_COMMANDS, LISTING_COMMAND_TYPES, buildListingPayload, delistBackoffMs, judgeUnknownWrite, listingCommandKey, money, needsImmediateDelist, payloadHash,
   planListingCommand, retryDelayMs, settleCommand, type CommandSnapshot, type MaterialContent, type RemoteObservation,
 } from '../src/index.ts'
 
@@ -136,8 +136,40 @@ describe('settleCommand', () => {
     for (const code of ['validation_rejected', 'auth_expired', 'conflict', 'duplicate', 'unsupported_capability', 'internal']) {
       expect(settleCommand('publish', err(code), false)).toMatchObject({ intentStatus: 'failed', code, listing: { operationState: 'failed', desired: 'revert', lastError: code } })
     }
-    expect(settleCommand('delist', err('not_found'), false).listing).toMatchObject({ observedState: 'unknown', drift: true })
+    expect(settleCommand('publish', err('not_found'), false).listing).toMatchObject({ observedState: 'unknown', drift: true })
     expect(settleCommand('publish', { kind: 'refused', code: 'no_stock_available' }, false)).toMatchObject({ intentStatus: 'failed', code: 'no_stock_available', next: 'none' })
+  })
+})
+
+describe('delist settlement (task S03)', () => {
+  it('a stale revision of a delist is retried on the same intent after a re-read; on the last attempt it fails like any other command', () => {
+    expect(settleCommand('delist', err('stale_revision'), false)).toEqual({
+      intentStatus: 'pending', code: 'stale_revision', next: 'read_remote',
+      listing: { operationState: null, desired: 'keep', observedState: null, drift: true, lastError: null },
+    })
+    expect(settleCommand('delist', err('stale_revision'), true)).toMatchObject({ intentStatus: 'failed', code: 'stale_revision', next: 'read_remote' })
+    expect(settleCommand('update', err('stale_revision'), false).intentStatus).toBe('failed')
+  })
+  it('a remote listing that is gone is an ALREADY withdrawn listing: a success that confirms inactive, never drift', () => {
+    expect(settleCommand('delist', err('not_found'), false)).toEqual({
+      intentStatus: 'succeeded', code: 'already_gone', next: 'none',
+      listing: { operationState: 'idle', desired: 'keep', observedState: 'inactive', drift: false, lastError: null },
+    })
+  })
+  it('a delist never gives up on a rate limit or an outage, not even on the last attempt; other commands do', () => {
+    expect(settleCommand('delist', err('rate_limited', { retryable: true }), true)).toMatchObject({ intentStatus: 'pending', code: 'rate_limited', next: 'retry_later' })
+    expect(settleCommand('delist', err('unavailable', { retryable: true }), true)).toMatchObject({ intentStatus: 'pending', next: 'retry_later' })
+    expect(settleCommand('update', err('rate_limited', { retryable: true }), true).intentStatus).toBe('failed')
+  })
+  it('a delist backs off to at least 15 minutes once the normal attempts are used', () => {
+    expect(delistBackoffMs(5, 6, 30_000)).toBe(30_000)
+    expect(delistBackoffMs(6, 6, 30_000)).toBe(DELIST_SLOW_RETRY_MS)
+    expect(delistBackoffMs(9, 6, 3_600_000)).toBe(3_600_000)
+  })
+  it('a refusal after an unknown create can flag drift; a plain refusal does not', () => {
+    expect(settleCommand('publish', { kind: 'refused', code: 'no_stock_available', flagDrift: true }, false).listing).toMatchObject({ drift: true })
+    expect(settleCommand('publish', { kind: 'refused', code: 'no_stock_available' }, false).listing.drift).toBeNull()
+    expect(settleCommand('publish', { kind: 'refused', code: 'no_stock_available', flagDrift: false }, false).listing.drift).toBeNull()
   })
 })
 

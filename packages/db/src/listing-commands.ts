@@ -15,14 +15,15 @@
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import {
-  LISTING_COMMAND_TYPES, listingCommandKey, moneyFromJSON, money, needsImmediateDelist, planListingCommand, OPEN_INTENT_STATUSES, readAccountCapabilities, requiredFieldsOfCapabilities,
-  type CommandAction, type CommandBlock, type CommandSnapshot, type JsonObject, type ListingCommand, type ListingPayload, type MaterialContent,
+  LISTING_COMMAND_TYPES, QUANTITY_OPERATION_TYPE, listingCommandKey, moneyFromJSON, money, needsImmediateDelist, planListingCommand, OPEN_INTENT_STATUSES, readAccountCapabilities, requiredFieldsOfCapabilities,
+  NotificationError, type CommandAction, type CommandBlock, type CommandSnapshot, type JsonObject, type ListingCommand, type ListingPayload, type MaterialContent,
   type RemoteObservation, type Settlement,
 } from '@marketplace/domain'
 import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit, type AuditActor } from './audit.ts'
 import { transitionProductStatus } from './inventory.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
+import { enqueueNotification, NotificationStoreError } from './notifications.ts'
 import { listingExternalRefs, listingRevisions, listings, marketplaceAccounts, operationIntents, productImages, products } from './schema/index.ts'
 
 export const LISTING_COMMAND_LEASE_MS = 3 * 60_000
@@ -226,7 +227,10 @@ async function decide(
   const open = await openIntents(executor, workspaceId, loaded.listing.id)
   const same = open.find((i) => i.operationKey === key)
   if (same) return { result: { ...base, decision: 'already_requested', action: null, blocks: [], intentId: same.id, operationKey: key }, loaded, key, existing: same }
-  if (open.length > 0) return { result: refusedResult(target.listingId, [{ code: 'operation_in_progress' }], { ...base, operationKey: key }), loaded, key, existing: null }
+  // A QUANTITY sync (task S03) yields: a delist (the remedy) goes past any of them and cancels the pending ones; every other command supersedes a PENDING one (nothing was sent yet).
+  // A quantity sync that is in progress or uncertain still blocks a publish or update (its outcome must be known first).
+  const blocking = open.filter((i) => !(i.operationType === QUANTITY_OPERATION_TYPE && (command === 'delist' || i.status === 'pending')))
+  if (blocking.length > 0) return { result: refusedResult(target.listingId, [{ code: 'operation_in_progress' }], { ...base, operationKey: key }), loaded, key, existing: null }
 
   const plan = planListingCommand(command, loaded.snapshot)
   if (!plan.ok) return { result: refusedResult(target.listingId, plan.blocks, { ...base, operationKey: key }), loaded, key, existing: null }
@@ -292,6 +296,7 @@ export async function queueOne(tx: Tx, input: RequestListingCommandsInput & { ta
     }).returning()
     intent = created!
   }
+  await cancelPendingQuantityIntents(tx, workspaceId, listing.id)
   await tx.update(listings)
     .set({ desiredState: command === 'delist' ? 'inactive' : 'active', operationState: IN_FLIGHT[command], lastError: null, version: sql`${listings.version} + 1` })
     .where(and(eq(listings.id, listing.id), eq(listings.workspaceId, workspaceId)))
@@ -304,6 +309,16 @@ export async function queueOne(tx: Tx, input: RequestListingCommandsInput & { ta
     change: { intentId: intent.id, revisionId: result.revisionId, action: result.action, batchId: input.batchId }, correlationId: input.batchId,
   })
   return { ...result, decision: 'queued', intentId: intent.id }
+}
+
+/** A command that supersedes pending quantity syncs closes them (`cancelled`, code `superseded`); their queued jobs find a closed intent and do nothing. */
+async function cancelPendingQuantityIntents(tx: Tx, workspaceId: string, listingId: string): Promise<void> {
+  await tx.update(operationIntents)
+    .set({
+      status: 'cancelled', lastError: 'superseded', completedAt: sql`now()`,
+      result: sql`coalesce(${operationIntents.result}, '{}'::jsonb) || '{"outcome": {"code": "superseded"}}'::jsonb`, version: sql`${operationIntents.version} + 1`,
+    })
+    .where(and(eq(operationIntents.workspaceId, workspaceId), eq(operationIntents.listingId, listingId), eq(operationIntents.operationType, QUANTITY_OPERATION_TYPE), eq(operationIntents.status, 'pending')))
 }
 
 /**
@@ -451,6 +466,8 @@ export async function settleListingIntent(db: Db, input: SettleInput): Promise<S
         patch.publishedRevisionId = intent.revisionId
         if (intent.command === 'publish' || locked.publishedAt === null) patch.publishedAt = remote.publishedAt ? new Date(remote.publishedAt) : (sql`now()` as never)
       }
+    } else if (success && intent.command === 'delist') {
+      patch.desiredState = 'inactive' // nothing to withdraw (the remote listing is already gone): the withdrawal is done, no remote data to record
     } else if (settlement.listing.desired === 'revert' && previous?.desiredState) {
       patch.desiredState = previous.desiredState
     }
@@ -461,11 +478,21 @@ export async function settleListingIntent(db: Db, input: SettleInput): Promise<S
     await tx.update(listings).set(patch).where(eq(listings.id, intent.listingId))
 
     let delistIntentId: string | null = null
+    if (success && !remote && intent.command === 'delist') {
+      await afterConfirmed(tx, intent.workspaceId, locked, 'delist')
+      await notifyWithdrawn(tx, intent.workspaceId, locked.productId, resultOf(row).request)
+    }
     if (success && remote) {
       for (const [refType, reference] of [['listing_id', remote.listingId], ['offer_id', remote.offerId]] as const) {
         if (reference) await tx.insert(listingExternalRefs).values({ workspaceId: intent.workspaceId, listingId: intent.listingId, accountId: locked.accountId, refType, reference }).onConflictDoNothing()
       }
       await afterConfirmed(tx, intent.workspaceId, locked, intent.command)
+      if (intent.command === 'delist') await notifyWithdrawn(tx, intent.workspaceId, locked.productId, resultOf(row).request)
+    }
+    // Task S03: whenever a publish or update CLOSES (confirmed or failed) on a listing whose product has nothing available, the sale that emptied the stock could not
+    // queue its delist (this command was open on the listing: `operation_in_progress`). The withdrawal is queued here, in the settlement's transaction, and planned
+    // against the settled state: nothing is queued for a listing that is not live (a refused publish of a draft, an ended listing).
+    if ((settlement.intentStatus === 'succeeded' || settlement.intentStatus === 'failed') && intent.command !== 'delist') {
       const [stock] = await tx.select({ onHand: products.onHand, reserved: products.reserved }).from(products).where(eq(products.id, locked.productId))
       if (stock && needsImmediateDelist(intent.command, stock.onHand - stock.reserved)) {
         const queued = await queueOne(tx, { workspaceId: intent.workspaceId, command: 'delist', targets: [], actor: { type: 'worker' }, reason: 'out_of_stock', target: { listingId: intent.listingId }, batchId: intent.batchId ?? randomUUID() })
@@ -478,6 +505,21 @@ export async function settleListingIntent(db: Db, input: SettleInput): Promise<S
     })
     return { settled: true, intentStatus: settlement.intentStatus, delistIntentId }
   })
+}
+
+/**
+ * A CONFIRMED withdrawal that a stock shortage caused (a sale, a manual sale: reason `sold_elsewhere` / `out_of_stock`) notifies the owner, once per product and
+ * batch (dedup key). An owner's own delist does not. Best effort: a deterministic notification error is swallowed in a savepoint so it can never undo the settlement.
+ */
+async function notifyWithdrawn(tx: Tx, workspaceId: string, productId: string, request: RequestInfo | undefined): Promise<void> {
+  if (request?.reason !== 'sold_elsewhere' && request?.reason !== 'out_of_stock') return
+  const batchId = request.batchId
+  if (typeof batchId !== 'string' || !UUID.test(batchId)) return
+  try {
+    await tx.transaction((savepoint) => enqueueNotification(savepoint, { workspaceId, kind: 'listing_withdrawn', params: { productId, batchId }, severity: 'warning', correlationId: batchId }))
+  } catch (error) {
+    if (!(error instanceof NotificationStoreError) && !(error instanceof NotificationError)) throw error
+  }
 }
 
 /** Confirmed remote state moves the product: first confirmed active listing -> LISTED; no listing left that is or may be live -> UNLISTED. An illegal transition writes nothing. */

@@ -347,19 +347,35 @@ describe('stale revision', { skip: skipDb }, () => {
     assert.deepEqual(again.results[0]!.blocks.map((b) => b.code), ['drift_unresolved'])
   })
 
-  test('a delist on a drifted listing still goes through (it is the remedy) with the re-read revision after a stale refusal', async () => {
+  test('a delist on a drifted listing still goes through (it is the remedy): a stale refusal re-reads the remote and the SAME intent runs again at once with the fresh revision (task S03: nobody asks again)', async () => {
     const { s } = await published()
     const remoteId = mock.remote.listings()[0]!.ref.listingId
     mock.remote.driftListing(remoteId, { price: { minor: '5', currency: 'EUR' } })
     const { results } = await request('delist', [s.listingId])
-    await run('delist', results[0]!.intentId!)
-    assert.equal((await intentOf(results[0]!.intentId!)).last_error, 'stale_revision')
-    assert.equal((await listingOf(s.listingId)).remote_revision, 'r2')
-    const retry = await request('delist', [s.listingId]) // the owner asks again; the key is reopened and now carries the fresh revision
-    assert.equal(retry.results[0]!.decision, 'queued')
-    await run('delist', retry.results[0]!.intentId!)
+    const id = results[0]!.intentId!
+    await run('delist', id)
+    const waiting = await intentOf(id)
+    assert.deepEqual([waiting.status, waiting.last_error], ['pending', 'stale_revision'])
+    assert.equal((await listingOf(s.listingId)).remote_revision, 'r2') // re-read
+    assert.equal((await listingOf(s.listingId)).desired_state, 'inactive') // still wanted
+    assert.equal((await jobsAt('listing.delist')).length >= 1, true) // the retry is queued
+    await run('delist', id)
+    assert.equal((await intentOf(id)).status, 'succeeded')
     assert.equal(mock.remote.listings()[0]!.state, 'inactive')
-    assert.equal((await listingOf(s.listingId)).observed_state, 'inactive')
+    assert.equal(mock.scenarios.callCount('listing.end'), 2) // the stale call and the good one, nothing else
+    assert.deepEqual([(await listingOf(s.listingId)).observed_state, (await listingOf(s.listingId)).drift], ['inactive', false])
+  })
+
+  test('a delist that stays stale on its last attempt fails for the owner like any other command', async () => {
+    const { s } = await published()
+    const remoteId = mock.remote.listings()[0]!.ref.listingId
+    const { results } = await request('delist', [s.listingId])
+    const id = results[0]!.intentId!
+    await h.owner.query(`update operation_intents set attempts = 5 where id = $1`, [id])
+    mock.remote.driftListing(remoteId, { price: { minor: '5', currency: 'EUR' } })
+    await run('delist', id) // claim 6 = the last attempt
+    assert.deepEqual([(await intentOf(id)).status, (await intentOf(id)).last_error], ['failed', 'stale_revision'])
+    assert.equal((await listingOf(s.listingId)).drift, true)
   })
 })
 

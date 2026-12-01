@@ -164,6 +164,10 @@ No schema change and no migration. Code: pure rules `packages/domain/src/sales.t
 
 **What S01 and S03 must do.** S01 (ingestion): upsert `incoming_events`, `customer_orders`, `order_lines` (product match, `listing_id`, snapshots), then call `commitSale` (or `runCommitSale`) per line in the same transaction when the verified status commits stock; call it again on every poll/webhook repeat (idempotent); never decrement stock itself. S03: the quantity-sync handler for `desired_quantity` (above), reconciliation of unknown writes, the delayed-publish guard, and clearing `desired_quantity`/observed state after a confirmed sync; also mark the source listing `sold` from the order and resolve `order_conflicts`.
 
+## Delisting and quantity sync (task S03)
+
+No schema change, no migration. `listings.desired_quantity` is now consumed: `requestQuantitySyncInTransaction` (`packages/db/src/listing-quantity.ts`) records the available stock there and queues `listing.sync_quantity` (operation intent, `acct:<accountId>` queue); the settlement writes `observed_quantity`, `remote_revision` and `last_observed_at` only while the listing is still active. `commitSale` calls it for every live listing the delists did not take over. Unfinished from S02's list: marking the source listing sold and resolving `order_conflicts` stay with S01/S04. Full behaviour: `docs/worker.md` (*Delisting and quantity sync*).
+
 ## Order ingestion (task S01)
 
 No schema change and no migration. Code: pure rules `packages/domain/src/orders.ts`, database `packages/db/src/order-ingestion.ts` and `order-sync.ts`, worker `apps/worker/src/orders/` and `src/tasks/orders.ts`. Tests: `packages/domain/test/orders.test.ts`, `packages/db/test/order-ingestion.test.ts`, `apps/worker/test/orders.test.ts`.

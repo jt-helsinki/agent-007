@@ -161,7 +161,7 @@ export type RemoteObservation = {
 export type CommandOutcome =
   | { readonly kind: 'success'; readonly remote: RemoteObservation }
   /** Refused by the second `planListingCommand` run (or for lack of an adapter); no remote call was made. */
-  | { readonly kind: 'refused'; readonly code: string }
+  | { readonly kind: 'refused'; readonly code: string; /** The refusal follows an UNKNOWN outcome of a create that cannot be read back: a remote listing may exist, so the listing is flagged as drifted for the reconciliation (task S03). */ readonly flagDrift?: boolean }
   | { readonly kind: 'adapter_error'; readonly code: string; readonly retryable: boolean; readonly outcomeUnknown: boolean; readonly retryAfterSeconds?: number }
 
 /** What the worker does next after settling. */
@@ -183,6 +183,9 @@ export type Settlement = {
   }
 }
 
+/** The code of a delist that found nothing to withdraw (the remote listing is gone): a success. */
+export const ALREADY_GONE = 'already_gone'
+
 const EXPECTED_STATES: { readonly [C in ListingCommand]: readonly ListingObservedState[] } = { publish: ['active'], update: ['active'], delist: ['inactive', 'sold'] }
 
 /**
@@ -198,19 +201,25 @@ export function settleCommand(command: ListingCommand, outcome: CommandOutcome, 
     if (!EXPECTED_STATES[command].includes(outcome.remote.state)) return failed('unexpected_remote_state', { observedState: outcome.remote.state, drift: true })
     return { intentStatus: 'succeeded', code: null, next: 'none', listing: { operationState: 'idle', desired: 'keep', observedState: outcome.remote.state, drift: false, lastError: null } }
   }
-  if (outcome.kind === 'refused') return failed(outcome.code)
+  if (outcome.kind === 'refused') return failed(outcome.code, outcome.flagDrift === true ? { drift: true } : {})
   // adapter error
   if (outcome.outcomeUnknown) {
     return { intentStatus: 'uncertain', code: outcome.code, next: 'reconcile', listing: { operationState: null, desired: 'keep', observedState: 'unknown', drift: null, lastError: null } }
   }
   switch (outcome.code) {
     case 'stale_revision':
+      // Task S03: a delist (the remedy for an oversell, usually queued by a SALE with nobody watching) re-reads the remote and tries again with the fresh revision, on the
+      // same intent and key (the provider refused the stale call, so it recorded nothing). The last attempt fails it for the owner like any other command.
+      if (command === 'delist' && !lastAttempt) return { intentStatus: 'pending', code: 'stale_revision', next: 'read_remote', listing: { operationState: null, desired: 'keep', observedState: null, drift: true, lastError: null } }
       return failed('stale_revision', { operationState: 'idle', drift: true }, 'read_remote')
     case 'not_found':
+      // Task S03: a withdrawal of a listing the marketplace does not know (or has archived) is ALREADY DONE: nothing is live there. Settle it as confirmed inactive.
+      if (command === 'delist') return { intentStatus: 'succeeded', code: ALREADY_GONE, next: 'none', listing: { operationState: 'idle', desired: 'keep', observedState: 'inactive', drift: false, lastError: null } }
       return failed('not_found', { observedState: 'unknown', drift: true })
     case 'rate_limited':
     case 'unavailable':
-      if (lastAttempt) return failed(outcome.code)
+      // A delist is the remedy for an oversell: a rate-limited or unavailable provider never ends it (the worker backs off, `delistBackoffMs`); other commands give up on the last attempt.
+      if (lastAttempt && command !== 'delist') return failed(outcome.code)
       return { intentStatus: 'pending', code: outcome.code, next: 'retry_later', listing: { operationState: null, desired: 'keep', observedState: null, drift: null, lastError: null } }
     default:
       return failed(outcome.code)
@@ -219,6 +228,10 @@ export function settleCommand(command: ListingCommand, outcome: CommandOutcome, 
 
 /** After a confirmed publish or update: did the last unit sell while the call was in flight? Then the worker queues a delist at once. */
 export const needsImmediateDelist = (command: ListingCommand, availableNow: number): boolean => command !== 'delist' && availableNow <= 0
+
+/** A delist that keeps being deferred (attempts beyond the normal budget) waits at least 15 minutes between tries: it never stops, it just stops hammering. */
+export const DELIST_SLOW_RETRY_MS = 15 * 60_000
+export const delistBackoffMs = (attempts: number, normalAttempts: number, hintMs: number): number => (attempts >= normalAttempts ? Math.max(hintMs, DELIST_SLOW_RETRY_MS) : hintMs)
 
 /** Retry delay of a rate-limited or unavailable provider: its hint, bounded to 10 s .. 1 h; 60 s without a hint. */
 export function retryDelayMs(retryAfterSeconds: number | undefined): number {

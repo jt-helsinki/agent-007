@@ -21,7 +21,7 @@ import {
   type ClaimedIntent, type Db, type LoadedTarget, type TaskName,
 } from '@marketplace/db'
 import {
-  LISTING_COMMAND_TYPES, judgeUnknownWrite, planListingCommand, retryDelayMs, settleCommand,
+  LISTING_COMMAND_TYPES, delistBackoffMs, judgeUnknownWrite, planListingCommand, retryDelayMs, settleCommand,
   type CommandOutcome, type CommandSnapshot, type ListingCommand, type RemoteObservation, type Settlement,
 } from '@marketplace/domain'
 import { callOperation, type AccountContext, type MarketplaceAdapter, type RemoteListing } from '@marketplace/integrations'
@@ -33,7 +33,7 @@ export const LISTING_MAX_ATTEMPTS = 6
 export const LISTING_CALL_TIMEOUT_MS = 60_000
 export const RECONCILE_FOLLOW_UP_MS = 30_000
 
-const observationOf = (l: RemoteListing): RemoteObservation => ({
+export const observationOf = (l: RemoteListing): RemoteObservation => ({
   state: l.state, remoteRevision: l.remoteRevision, listingId: l.ref.listingId, offerId: l.ref.offerId, quantity: l.quantity, url: l.url, publishedAt: l.publishedAt,
 })
 
@@ -108,7 +108,15 @@ export async function executeListingCommand(job: Job, context: TaskContext): Pro
 
   // 2. re-plan with fresh data
   const plan = planListingCommand(intent.command, snapshot)
-  if (!plan.ok) return void (await settleOutcome(db, intent, { kind: 'refused', code: plan.blocks[0]?.code ?? 'refused' }, lastAttempt, context))
+  if (!plan.ok) {
+    // S03: a delist whose listing is already ended or sold has nothing to withdraw: that is a confirmed withdrawal, not a failure that would revert the desired state.
+    if (intent.command === 'delist' && plan.blocks[0]?.code === 'not_active' && (loaded.listing.observedState === 'inactive' || loaded.listing.observedState === 'sold')) {
+      return void (await settleOutcome(db, intent, { kind: 'adapter_error', code: 'not_found', retryable: false, outcomeUnknown: false }, lastAttempt, context))
+    }
+    // S03: a create whose outcome is unknown and cannot be read back (no remote id) may exist remotely: whatever refuses it now (a sale emptied the stock), flag the listing for the reconciliation.
+    const mayExist = intent.command !== 'delist' && intent.writeMayHaveStarted && refOf(loaded) === null
+    return void (await settleOutcome(db, intent, { kind: 'refused', code: plan.blocks[0]?.code ?? 'refused', ...(mayExist ? { flagDrift: true } : {}) }, lastAttempt, context))
+  }
 
   // 4. the write
   const key = intent.operationKey
@@ -146,20 +154,20 @@ export async function executeListingCommand(job: Job, context: TaskContext): Pro
   await settleOutcome(db, { ...intent, fence }, outcome, lastAttempt, context, { loaded, adapter, ctx, retryAfterSeconds: result.ok ? undefined : result.error.retryAfterSeconds })
 }
 
-const refOf = (loaded: LoadedTarget): { listingId: string; offerId: string | null } | null =>
+export const refOf = (loaded: LoadedTarget): { listingId: string; offerId: string | null } | null =>
   loaded.listing.externalListingId === null ? null : { listingId: loaded.listing.externalListingId, offerId: loaded.listing.externalOfferId }
 
 function unwrap(r: Awaited<ReturnType<typeof callOperation<'listing.create'>>>) {
   return r.ok ? ({ ok: true, listing: r.value.listing } as const) : ({ ok: false, error: r.error } as const)
 }
 
-const settle = (db: Db, intent: ClaimedIntent, settlement: Settlement, remote?: RemoteObservation | null) =>
+export const settle = (db: Db, intent: ClaimedIntent, settlement: Settlement, remote?: RemoteObservation | null) =>
   settleListingIntent(db, { intent, settlement, ...(remote === undefined ? {} : { remote }) })
 
-type Extra = { loaded: LoadedTarget; adapter: MarketplaceAdapter; ctx: AccountContext; retryAfterSeconds: number | undefined }
+export type Extra = { loaded: LoadedTarget; adapter: MarketplaceAdapter; ctx: AccountContext; retryAfterSeconds: number | undefined }
 
 /** Maps the outcome (domain `settleCommand`), writes it, then does the next step the settlement asks for. */
-async function settleOutcome(db: Db, intent: ClaimedIntent, outcome: CommandOutcome, lastAttempt: boolean, context: TaskContext, extra?: Extra): Promise<void> {
+export async function settleOutcome(db: Db, intent: ClaimedIntent, outcome: CommandOutcome, lastAttempt: boolean, context: TaskContext, extra?: Extra): Promise<void> {
   const final = lastAttempt
   // An unknown outcome on the last attempt stays `uncertain` (never failed: a failed intent would let a blind retry through) and gets no follow-up.
   const settlement = settleCommand(intent.command, outcome, final)
@@ -170,13 +178,19 @@ async function settleOutcome(db: Db, intent: ClaimedIntent, outcome: CommandOutc
   }
   context.log(`listing: ${intent.command} intent ${intent.id} -> ${settlement.intentStatus}${settlement.code ? ` (${settlement.code})` : ''}`)
   if (!extra) return
-  if (settlement.next === 'retry_later') await schedule(db, intent, extra.loaded, retryDelayMs(extra.retryAfterSeconds))
+  if (settlement.next === 'retry_later') {
+    // A delist (the remedy for an oversell) never gives up: beyond the normal budget it only slows down (`delistBackoffMs`).
+    const hint = retryDelayMs(extra.retryAfterSeconds)
+    await schedule(db, intent, extra.loaded, intent.command === 'delist' ? delistBackoffMs(intent.attempts, LISTING_MAX_ATTEMPTS, hint) : hint)
+  }
   else if (settlement.next === 'reconcile' && !final) await schedule(db, intent, extra.loaded, RECONCILE_FOLLOW_UP_MS)
   else if (settlement.next === 'read_remote') {
     const ref = refOf(extra.loaded)
     if (ref) {
       const read = await callOperation(extra.adapter, 'listing.get', extra.ctx, { ref })
       if (read.ok) await recordRemoteObservation(db, { workspaceId: intent.workspaceId, listingId: intent.listingId, remote: observationOf(read.value), drift: true })
+      // A delist that was refused as stale stays pending: run it again now, with the revision just read (a read that failed leaves the retry to the job's own backoff).
+      if (settlement.intentStatus === 'pending') await schedule(db, intent, extra.loaded, read.ok ? 0 : RECONCILE_FOLLOW_UP_MS)
     }
   }
 }
@@ -190,7 +204,7 @@ async function followUpOrStop(db: Db, intent: ClaimedIntent, loaded: LoadedTarge
 }
 
 /** A follow-up job for the same intent at a later time (same job key: at most one pending job per intent). */
-async function schedule(db: Db, intent: ClaimedIntent, loaded: LoadedTarget, delayMs: number): Promise<void> {
+export async function schedule(db: Db, intent: ClaimedIntent, loaded: LoadedTarget, delayMs: number): Promise<void> {
   const task = LISTING_COMMAND_TYPES[intent.command satisfies ListingCommand] as TaskName & `listing.${ListingCommand}`
   await db.transaction((tx) =>
     enqueueJob(tx, {
