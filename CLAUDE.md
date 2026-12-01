@@ -104,7 +104,7 @@ See AGENTS.md (*Settings and operations*) and `docs/ui-data-contract.md`. `/sett
 
 ## Marketplace adapter contract (task M01)
 
-See AGENTS.md (*Marketplace adapter contract*) and `docs/marketplace-adapters.md`. `packages/integrations` is pure (domain + zod only); call adapters only through `callOperation`; unsupported operations are refused through the manifest (`unsupported_capability`), never by throwing; never put a token, email or buyer detail in an `AdapterError` (use `adapterError()`, which redacts); The M02 mock (`@marketplace/integrations/mock`) and the reusable contract suite (`@marketplace/integrations/suite`, `runAdapterContractSuite`) are subpath exports, not part of the root; every new provider runs the suite (see `docs/marketplace-adapters.md`, *Mock provider and contract suite*). `pnpm mutate:integrations` has a baseline (`docs/mutation-testing.md`).
+See AGENTS.md (*Marketplace adapter contract*) and `docs/marketplace-adapters.md`. `packages/integrations` is pure (domain + zod only); call adapters only through `callOperation`; unsupported operations are refused through the manifest (`unsupported_capability`), never by throwing; never put a token, email or buyer detail in an `AdapterError` (use `adapterError()`, which redacts); The M02 mock (`@marketplace/integrations/mock`) and the reusable contract suite (`@marketplace/integrations/suite`, `runAdapterContractSuite`) are subpath exports, not part of the root; every new provider runs the suite (see `docs/marketplace-adapters.md`, *Mock provider and contract suite*); the second mock `mock_ledger` (M06) and the guide `docs/writing-an-adapter.md` show the recipe. `pnpm mutate:integrations` has a baseline (`docs/mutation-testing.md`).
 
 ## Listing commands (task M05)
 
