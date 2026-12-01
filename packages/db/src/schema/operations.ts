@@ -4,8 +4,8 @@ import { user } from './auth.ts'
 import { productImages, products } from './catalog.ts'
 import { createdAt, id, nonNegative, oneOf, updatedAt, version, versionCheck } from './columns.ts'
 import { workspaceId } from './workspace.ts'
-import { listingRevisions, listings } from './marketplace.ts'
-import { ACTOR_TYPES, DELIVERY_STATES, MEDIA_KINDS, FILE_DOWNLOAD_STATES, INTENT_STATUSES, JOB_STATUSES, OUTBOX_STATUSES, REPORT_RUN_STATUSES, SEVERITIES, SUBMISSION_STATES } from '@marketplace/domain'
+import { listingRevisions, listings, marketplaceAccounts } from './marketplace.ts'
+import { ACTOR_TYPES, DELIVERY_STATES, RETRY_OUTCOMES, MEDIA_KINDS, FILE_DOWNLOAD_STATES, INTENT_STATUSES, JOB_STATUSES, OUTBOX_STATUSES, REPORT_RUN_STATUSES, SEVERITIES, SUBMISSION_STATES } from '@marketplace/domain'
 
 export const telegramSubmissions = pgTable(
   'telegram_submissions',
@@ -327,4 +327,42 @@ export const settings = pgTable(
     version: version(),
   },
   (t) => [unique('settings_workspace_key_unique').on(t.workspaceId, t.key), versionCheck('settings', t.version)],
+)
+
+/**
+ * The retry ledger (task S06): one row per failed or deferred attempt of a job, so a retry history survives (`job_records` keeps only the last attempt).
+ * Append-only (trigger `job_retry_events_no_update`; rows are deleted only by the retention prune, `pruneRetryEvents`). Holds a FIXED reason code, never a payload,
+ * a title, a provider message or an error text.
+ */
+export const jobRetryEvents = pgTable(
+  'job_retry_events',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    jobType: text('job_type').notNull(),
+    /** Graphile's job id (`job_records.queue_job_id`); a deferral's follow-up job has its own id. */
+    queueJobId: text('queue_job_id'),
+    queueName: text('queue_name'),
+    accountId: uuid('account_id').references(() => marketplaceAccounts.id, { onDelete: 'restrict' }),
+    operationIntentId: uuid('operation_intent_id').references(() => operationIntents.id, { onDelete: 'restrict' }),
+    /** The attempt this event describes (1 = the first run). */
+    attempt: integer('attempt').notNull(),
+    maxAttempts: integer('max_attempts').notNull(),
+    reasonCode: text('reason_code').notNull(),
+    outcome: text('outcome').notNull(),
+    /** When the next attempt (or the follow-up of a deferral) is due; null when nothing is queued. */
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }),
+    /** When the attempt failed or was deferred. */
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('job_retry_events_workspace_time_idx').on(t.workspaceId, t.createdAt),
+    index('job_retry_events_job_idx').on(t.queueJobId),
+    index('job_retry_events_intent_idx').on(t.operationIntentId),
+    index('job_retry_events_account_time_idx').on(t.accountId, t.createdAt),
+    oneOf('job_retry_events_outcome_valid', t.outcome, RETRY_OUTCOMES),
+    check('job_retry_events_reason_code_format', sql`${t.reasonCode} ~ '^[a-z][a-z0-9_]{0,63}$'`),
+    check('job_retry_events_attempt_positive', sql`${t.attempt} >= 1`),
+    check('job_retry_events_max_attempts_positive', sql`${t.maxAttempts} >= 1`),
+  ],
 )

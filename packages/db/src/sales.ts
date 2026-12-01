@@ -37,6 +37,7 @@ import { applyInventoryMovement, type ProductStock } from './inventory.ts'
 import { requestDelistInTransaction } from './listing-commands.ts'
 import { requestQuantitySyncInTransaction } from './listing-quantity.ts'
 import { enqueueNotification } from './notifications.ts'
+import { withDeadlockRetry } from './tx.ts'
 import { customerOrders, inventoryMovements, listings, orderConflicts, orderLines, products } from './schema/index.ts'
 
 export class SaleError extends Error {
@@ -255,22 +256,12 @@ export async function commitSale(tx: Tx, input: CommitSaleInput): Promise<Commit
 
 const toFacts = (l: typeof listings.$inferSelect): ListingFacts => ({ id: l.id, accountId: l.accountId, desiredState: l.desiredState, observedState: l.observedState, operationState: l.operationState })
 
-const RETRYABLE = new Set(['40P01', '40001'])
-const sqlState = (error: unknown): string | undefined => ((error as { cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code)
-
 /**
  * `commitSale` in its own transaction, retried from the start (up to `attempts`, default 3) on a deadlock (40P01) or serialisation failure
  * (40001): the victim's whole transaction was rolled back, so repeating it is safe (the key makes it idempotent).
  */
 export async function runCommitSale(db: Db, input: CommitSaleInput, attempts = 3): Promise<CommitSaleResult> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await db.transaction((tx) => commitSale(tx, input))
-    } catch (error) {
-      const state = sqlState(error)
-      if (attempt >= attempts || state === undefined || !RETRYABLE.has(state)) throw error
-    }
-  }
+  return withDeadlockRetry(() => db.transaction((tx) => commitSale(tx, input)), attempts)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

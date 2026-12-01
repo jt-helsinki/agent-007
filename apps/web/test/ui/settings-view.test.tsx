@@ -13,6 +13,7 @@ const status = (over: Partial<OperationsStatusDto> = {}): OperationsStatusDto =>
   telegram: { state: 'running', lastPollAt: '2026-05-01T09:59:50.000Z', lastErrorCode: null, updatedAt: '2026-05-01T09:59:50.000Z', accepted: 12, dropped: 3, skipped: 0, allowlistCount: 1 },
   backup: { state: 'ok', finishedAt: '2026-05-01T06:00:00.000Z', ageHours: 4, stage: 'done', check: 'structure' },
   recovery: { active: false, since: null },
+  sync: { accounts: [] },
   reasons: [],
   notifications: { enabled: true, chatIdMasked: '•••789' },
   ai: { enabled: false, state: 'not_configured', providerConfigured: false, generations: 0, succeeded: 0, failed: 0, costs: [] },

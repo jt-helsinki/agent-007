@@ -134,6 +134,10 @@ See AGENTS.md (*Order ingestion*), `docs/worker.md` and `docs/data-model.md` (*O
 
 See AGENTS.md (*Reconciliation*), `docs/worker.md` (*Reconciliation (task S04)*) and `docs/ui-data-contract.md` (*Reconciliation*). Worker `apps/worker/src/reconcile/run.ts` (read only; provider through `callOperation` only, never the command queue), DB `packages/db/src/reconciliation*.ts`, server functions `apps/web/src/server/reconciliation.ts`. Never make a run change listing content, observed state or stock, and never turn an unreadable remote into missing or inactive. The screen is a follow-up; the adopted-baseline column and migration `0017_s04_reconciliation` are documented in `docs/data-model.md`.
 
+## Reliability (task S06)
+
+See AGENTS.md (*Reliability*), `docs/worker.md` (*Reliability*: priorities and queues, the rate-limit policy, stale sync, retry ledger, locks, crash matrix) and `docs/notifications.md` (*Stale sync alert*). Rate waits only through `rateLimitDelayMs` (`apps/worker/src/reliability/rate-limit.ts`) or `pollAccountOrders`; the retry ledger takes fixed codes only (`recordJobRetry`, `retryReasonCode`); migration `0018` adds `job_retry_events`. Tests: `reliability-*.test.ts` in `apps/worker/test` and `packages/db/test`.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

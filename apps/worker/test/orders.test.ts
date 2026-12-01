@@ -89,7 +89,7 @@ function seed(over: { listing?: string | null; quantity?: number; payment?: 'pen
   })
 }
 const poll = (accountId: string, extra: { maxPages?: number; pageLimit?: number; resolver?: ListingAdapterResolver | null; ws?: string } = {}): Promise<PollOutcome> =>
-  pollAccountOrders({ db: db(), resolver: extra.resolver === undefined ? resolver : extra.resolver, now: () => mock.clock.now() }, { workspaceId: extra.ws ?? workspaceId, accountId, ...(extra.maxPages ? { maxPages: extra.maxPages } : {}), ...(extra.pageLimit ? { pageLimit: extra.pageLimit } : {}) })
+  pollAccountOrders({ db: db(), resolver: extra.resolver === undefined ? resolver : extra.resolver, now: () => mock.clock.now(), random: () => 0 }, { workspaceId: extra.ws ?? workspaceId, accountId, ...(extra.maxPages ? { maxPages: extra.maxPages } : {}), ...(extra.pageLimit ? { pageLimit: extra.pageLimit } : {}) })
 const count = async (table: string, where = 'true') => (await h.owner.query(`select count(*)::int as n from ${table} where ${where}`)).rows[0].n as number
 const onHand = async (productId: string) => (await h.owner.query('select on_hand from products where id = $1', [productId])).rows[0].on_hand as number
 const cursor = (accountId: string) => readOrdersCursor(db(), workspaceId, accountId)
@@ -274,6 +274,9 @@ describe('failures leave the cursor where it was', { skip: skipDb }, () => {
     assert.ok(c.state.scan?.cursor)
     assert.equal(c.state.watermark, null)
     assert.equal(c.state.claim, null, 'the claim is released')
+    const early = await poll(accountId, { pageLimit: 2, maxPages: 10 })
+    assert.deepEqual(early.kind === 'retry_later' && [early.waiting, early.code, early.seconds], [true, 'rate_limited', 45], 'S06: still inside the wait, the provider is not called')
+    clock.advance(46 * SEC)
     const done = await poll(accountId, { pageLimit: 2, maxPages: 10 })
     assert.equal(done.kind, 'completed')
     assert.equal(await count('customer_orders'), 4)
@@ -288,6 +291,7 @@ describe('failures leave the cursor where it was', { skip: skipDb }, () => {
     assert.equal(out.kind, 'retry_later')
     assert.equal(await count('customer_orders'), 0)
     assert.equal((await cursor(accountId))!.state.watermark, null)
+    clock.advance(61 * SEC) // S06: the account is inside its rate-limit wait (60 s without a hint) until then; the provider is not called during it
     mock.scenarios.next('orders.list', { kind: 'internal', providerMessage: `token=secret1234567890 ${BUYER}` })
     const bad = await poll(accountId)
     assert.deepEqual(bad.kind === 'failed' && bad.code, 'internal')
@@ -494,8 +498,10 @@ describe('the tasks', { skip: skipDb }, () => {
     queued = await jobs('orders.poll_account')
     assert.equal(queued.length, 1, 'one pending poll per account (job key)')
     const dueIn = (new Date(queued[0].run_at).getTime() - mock.clock.now().getTime()) / 1000
-    assert.ok(Math.abs(dueIn - 90) < 2, `due in ${dueIn} s`)
+    // S06: the shared policy honours the hint and only ADDS jitter (up to 20 %): 90 .. 108 s (this used to be exactly the hint)
+    assert.ok(dueIn >= 88 && dueIn <= 110, `due in ${dueIn} s`)
 
+    clock.advance(120 * SEC) // out of the account's wait
     mock.scenarios.next('orders.list', { kind: 'internal' })
     await assert.rejects(() => ordersPollAccount({ workspaceId, accountId }, makeContext(db(), services())), /orders poll: internal/)
   })

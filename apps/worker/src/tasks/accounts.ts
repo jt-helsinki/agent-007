@@ -2,7 +2,7 @@
 // outcomes: apps/worker/src/accounts/. Handlers are idempotent (a repeat finds nothing to do or takes the claim lease). No token, key, reference or
 // provider text is logged: fixed words and counts only.
 import {
-  enqueueJob, listConnectedAccounts, listingQueueName, purgeExpiredOAuthAttempts, purgeOrphanCredentials, recordAudit, workspaces, type Db,
+  enqueueJob, listConnectedAccounts, listingQueueName, purgeExpiredOAuthAttempts, purgeOrphanCredentials, pruneRetryEvents, recordAudit, workspaces, type Db,
 } from '@marketplace/db'
 import { needsRefresh } from '@marketplace/domain'
 import { checkAccountHealthNow } from '../accounts/health.ts'
@@ -76,6 +76,8 @@ export const accountMaintenance: TaskHandler<'account.maintenance'> = async (_pa
   const cutoff = new Date(now.getTime() - ORPHAN_MIN_AGE_MS)
   const orphans = await purgeOrphanCredentials(db, cutoff)
   const attempts = await purgeExpiredOAuthAttempts(db, cutoff)
+  // Retention of the retry ledger (task S06): events older than 30 days go (it is a diagnostic aid, not history; docs/worker.md *Reliability*).
+  const retriesPruned = await pruneRetryEvents(db, { now })
   let rotated = 0
   let rotationFailed = 0
   let remaining = 0
@@ -86,5 +88,5 @@ export const accountMaintenance: TaskHandler<'account.maintenance'> = async (_pa
       await recordAudit(db, { workspaceId, actor: { type: 'worker' }, source: 'worker', action: 'credentials.rotated', targetType: 'credential_vault', targetId: workspaceId, change: { rotated, failed: rotationFailed, remaining } })
     }
   }
-  context.log(`account maintenance: ${refreshes} refresh(es) and ${checks} check(s) queued, ${rotated} rotated (${rotationFailed} failed, ${remaining} left), ${orphans} orphan(s) and ${attempts} attempt(s) purged`)
+  context.log(`account maintenance: ${refreshes} refresh(es) and ${checks} check(s) queued, ${rotated} rotated (${rotationFailed} failed, ${remaining} left), ${orphans} orphan(s) and ${attempts} attempt(s) purged${retriesPruned > 0 ? `, ${retriesPruned} old retry event(s) pruned` : ''}`)
 }

@@ -10,7 +10,7 @@
 
 import { PRODUCT_STATUSES } from './values.ts'
 
-export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn'] as const
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn', 'sync_stale'] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 export const NOTIFICATION_LOCALES = ['en'] as const
@@ -39,6 +39,10 @@ export type NotificationParams = {
   orderLineId?: string
   /** listing_withdrawn (task S03): the batch of delists one sale (or one manual end) caused; its id is the order line id for a sale. One notification per product and batch. */
   batchId?: string
+  /** sync_stale (task S06): the marketplace account whose sync is behind (id only: the name is read at send time). */
+  accountId?: string
+  /** sync_stale: which sync is behind. */
+  syncScope?: 'orders' | 'reconcile'
 }
 
 /** Kinds whose subject is a product that must exist (and be read at send time for the title and SKU). */
@@ -67,6 +71,17 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
     return (value as string).toLowerCase()
   }
   const params: NotificationParams = {}
+  if (kind === 'sync_stale') {
+    // The subject is an account, not a product: the stale EPISODE label (`revision`, `<scope>-<epoch>`) makes one notification per account and episode.
+    params.accountId = uuid('accountId')
+    const scope = raw.syncScope
+    if (scope !== 'orders' && scope !== 'reconcile') bad('syncScope must be orders or reconcile')
+    params.syncScope = scope as 'orders' | 'reconcile'
+    const revision = raw.revision
+    if (typeof revision !== 'string' || !REVISION.test(revision)) bad('revision must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
+    params.revision = revision as string
+    return params
+  }
   if (kind === 'needs_title') {
     params.submissionId = uuid('submissionId')
     return params
@@ -115,6 +130,8 @@ export function notificationDedupKey(kind: NotificationKind, params: Notificatio
       return `${kind}:${parsed.orderLineId}` // ONE per order line, however often the sale is redelivered
     case 'listing_withdrawn':
       return `${kind}:${parsed.productId}:${parsed.batchId}` // ONE per product and delist batch, however many listings of the batch are confirmed
+    case 'sync_stale':
+      return `${kind}:${parsed.accountId}:${parsed.revision}` // ONE per account and stale episode (the episode label names the sync scope and the last success)
     default:
       return `${kind}:${parsed.productId}:${parsed.revision}`
   }
@@ -201,6 +218,11 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<Notificat
     order_conflict: ({ title, sku, link }) =>
       `More orders arrived for <b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) than there were units. Every order is kept and nothing was cancelled or refunded automatically. Please check and handle the extra order yourself.${reviewLine(link)}`,
     // S03: sent when the marketplace CONFIRMED a withdrawal (never on the request). No buyer, no order reference, no marketplace name.
+    // S06 (N12): `title` carries the ACCOUNT name here (read at send time), `sku` is unused. No order, buyer or product detail.
+    sync_stale: ({ params, title }) =>
+      params.syncScope === 'reconcile'
+        ? `The listing check for <b>${escapeTelegramHtml(title)}</b> has not succeeded for a while, so differences between this app and the marketplace may go unnoticed. Check the connection in the app.`
+        : `Order sync for <b>${escapeTelegramHtml(title)}</b> has not succeeded for a while, so new sales may not be seen and the stock shown may be out of date. Check the connection in the app.`,
     listing_withdrawn: ({ title, sku, link }) =>
       `<b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) has no stock left to offer, so a listing was withdrawn from a marketplace to avoid a double sale. Other listings are withdrawn the same way; check the product page for each one.${reviewLine(link)}`,
   },
