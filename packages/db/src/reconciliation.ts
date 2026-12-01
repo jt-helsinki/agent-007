@@ -11,7 +11,7 @@
 // (version, no operation in flight); a listing that moved is skipped (counted `raced`) and looked at again next run.
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
-import { effectiveChannelContent, ignoreExpired, moneyToJSON, type DifferenceField, type DifferenceKind, type DifferenceStatus, type ReconcileRunCode } from '@marketplace/domain'
+import { MANUAL_PROVIDER_KEY, effectiveChannelContent, ignoreExpired, moneyToJSON, type DifferenceField, type DifferenceKind, type DifferenceStatus, type ReconcileRunCode } from '@marketplace/domain'
 import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit, type AuditActor } from './audit.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
@@ -379,7 +379,7 @@ export type RunStatusRow = {
 
 /** One row per account of the workspace (also one that never ran): the status of its last run and how many differences are open. */
 export async function readRunStatuses(db: DbOrTx, workspaceId: string): Promise<RunStatusRow[]> {
-  const accounts = await db.select().from(marketplaceAccounts).where(eq(marketplaceAccounts.workspaceId, workspaceId)).orderBy(asc(marketplaceAccounts.createdAt), asc(marketplaceAccounts.id))
+  const accounts = await db.select().from(marketplaceAccounts).where(and(eq(marketplaceAccounts.workspaceId, workspaceId), ne(marketplaceAccounts.providerKey, MANUAL_PROVIDER_KEY))).orderBy(asc(marketplaceAccounts.createdAt), asc(marketplaceAccounts.id))
   const runs = await db.select().from(reconciliationRuns).where(eq(reconciliationRuns.workspaceId, workspaceId))
   const open = await db.select({ accountId: reconciliationDifferences.accountId, n: sql<number>`count(*)::int` }).from(reconciliationDifferences).where(and(eq(reconciliationDifferences.workspaceId, workspaceId), eq(reconciliationDifferences.status, 'open'))).groupBy(reconciliationDifferences.accountId)
   const runBy = new Map(runs.map((r) => [r.accountId, r]))

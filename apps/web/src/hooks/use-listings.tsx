@@ -29,7 +29,7 @@ export function useListingsContext(): ListingsContextValue {
 }
 
 export type Load<T> = { status: 'loading' | 'error' | 'ready'; data: T | undefined; error: unknown; /** The newest refresh failed; `data` is the older result. */ stale: boolean; refetch: () => unknown; fetching: boolean }
-function load<T>(q: { status: string; data: T | undefined; error: unknown; isError: boolean; refetch: () => unknown; isFetching: boolean }): Load<T> {
+export function load<T>(q: { status: string; data: T | undefined; error: unknown; isError: boolean; refetch: () => unknown; isFetching: boolean }): Load<T> {
   const has = q.data !== undefined
   return { status: has ? 'ready' : q.status === 'pending' ? 'loading' : q.status === 'error' ? 'error' : 'ready', data: q.data, error: q.error, stale: has && q.isError, refetch: q.refetch, fetching: q.isFetching }
 }

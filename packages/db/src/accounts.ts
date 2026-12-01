@@ -7,9 +7,9 @@
 // (health, refresh) never bump it, so they cannot make an owner's pending toggle conflict. Disconnecting revokes LOCALLY (credential deleted, writes
 // disabled) and never ends or deletes a remote listing; the remote listings stay and are counted so the owner can see them.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
-import { and, count, eq, inArray, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm'
+import { and, count, eq, inArray, isNotNull, isNull, lt, ne, notExists, sql } from 'drizzle-orm'
 import {
-  OAUTH_STATE_TTL_MS, enableRefusal, judgeOAuthState, type EnableRefusal, type OAuthStateFailure,
+  MANUAL_PROVIDER_KEY, OAUTH_STATE_TTL_MS, enableRefusal, judgeOAuthState, type EnableRefusal, type OAuthStateFailure,
 } from '@marketplace/domain'
 import { recordAudit, type AuditActor } from './audit.ts'
 import type { Db, DbOrTx } from './client.ts'
@@ -51,7 +51,8 @@ const summaryColumns = {
 }
 
 export async function listAccountSummaries(db: DbOrTx, workspaceId: string): Promise<AccountSummaryRow[]> {
-  return db.select(summaryColumns).from(marketplaceAccounts).where(eq(marketplaceAccounts.workspaceId, workspaceId)).orderBy(marketplaceAccounts.createdAt, marketplaceAccounts.id)
+  // Task S05: the pseudo account of manual sales is not a marketplace account and is never listed here.
+  return db.select(summaryColumns).from(marketplaceAccounts).where(and(eq(marketplaceAccounts.workspaceId, workspaceId), ne(marketplaceAccounts.providerKey, MANUAL_PROVIDER_KEY))).orderBy(marketplaceAccounts.createdAt, marketplaceAccounts.id)
 }
 
 export async function getAccountSummary(db: DbOrTx, workspaceId: string, accountId: string): Promise<AccountSummaryRow | null> {

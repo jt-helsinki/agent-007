@@ -1,4 +1,4 @@
-# DESIGN.md: Product UI as built (tasks I05, M04, M03)
+# DESIGN.md: Product UI as built (tasks I05, M04, M03, S05)
 
 > Derived from the source tokens (`apps/web/src/styles/theme.css`, `globals.css`) and the components under `apps/web/src/components`. It must be regenerated from those files when they change, not forked or edited by hand. Measured values (contrast, target sizes) are recorded in the I05 report, not here.
 
@@ -39,7 +39,7 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 ## Layout and breakpoints
 
 - Below 1024px (`lg`): no sidebar; the navigation is a drawer opened by the menu button (44px target). The top bar keeps search and the account menu.
-- From 1024px: persistent 15rem sidebar with the destinations that exist (Overview, Products, Listings, Settings). No other navigation links are rendered; the mobile drawer lists the same four.
+- From 1024px: persistent 15rem sidebar with the destinations that exist (Overview, Products, Listings, Sales, Settings). No other navigation links are rendered; the mobile drawer lists the same five.
 - Content max width 80rem (`max-w-7xl`). Page padding 16px, 24px from 640px.
 - The 360px baseline is checked: no page-level horizontal scroll (`scrollWidth === clientWidth`). The Products table scrolls inside its own bounded box with a sticky header; Overview and Add product are single-column.
 
@@ -63,6 +63,10 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 | Marketplace accounts (M03) | section of `/settings` (`components/app/accounts-section.tsx`) | Account cards (`<li><article>` with a named heading), provider catalog cards, `EnvironmentBadge` / `ConnectionBadge` / `HealthBadge`. Buttons carry `aria-label`s that start with the visible text and name the account ("Turn on Main shop"). |
 | Add / reconnect account | `Modal` + `Dialog` (`account-add-dialog.tsx`) | Native `SelectField` for marketplace and region, `RadioGroup` for the environment (none selected), `Checkbox` for the Live confirmation, `Input` for the label. Not dismissable by an outside click; unsaved input is guarded by `useUnsavedGuard`. |
 | Disconnect | `ConfirmDialog` + `Checkbox` (`account-disconnect-dialog.tsx`) | The confirm button stays unavailable until the acknowledgement box is ticked; the reason is linked with `aria-describedby`. |
+| Sales (S05) | `SalesTable` / `SalesCards` (`components/app/sales-table.tsx`) | `Table` grid in a focusable named region with a sticky header; the order reference is a real button (`data-sale-open`), Enter on a row opens it too. Columns by width: sm 5 (Order, SKU, Units, Net item amount, Status badges), md 6 (adds Gross item amount), lg 16 (date, account, reference, SKU, units, currency, gross, fees, refunds, shipping, net, payment, fulfilment, match, conflict, removal). Below `sm`: one card per sale. No totals row: each amount is in its own currency. |
+| Sale drawer | `SideDrawer` (`side-drawer.tsx`, `sale-detail-drawer.tsx`) | Right-hand modal like the channel panel (focus trapped, Escape and outside click close it, asks first when a correction or restock form holds input). Sections: Order, Line item, Money (figures, finance timeline, correction form), Stock (movements, restock panel), Removal on other marketplaces, History. |
+| Manual sale | `Modal` + `Dialog` (`manual-sale-dialog.tsx`) | Form, preview, explicit confirm, result. Fields become read-only (not disabled) after the preview; once a record was attempted the request is fixed under its idempotency key and only "Start a new form" changes it. |
+| Conflicts | tab panel + `SideDrawer` (`conflicts-panel.tsx`, `conflict-drawer.tsx`) | Cards (open first), drawer with the two orders side by side, stock now, a `RadioGroup` of the four kinds and a note. Count badge on the tab (the library's own `badge` prop is hidden below md, so a local `Badge` is used). |
 | Tooltips | `Tooltip` (library) | Not used by the product screens yet; essential information is never placed in a tooltip. |
 
 ## Status patterns
@@ -100,6 +104,20 @@ Marketplace accounts (M03; text + icon + colour; maps in `lib/accounts.ts`, a te
 
 The section never shows a token, credential reference, OAuth code or state, the authorisation URL, or provider text: only fixed-code sentences (`ACCOUNT_MESSAGES`, `HEALTH_REASON_TEXT`, `ENABLE_BLOCK_TEXT`); unknown codes get a generic sentence. Enable is a disabled button with the reason as visible text next to it. A new connection is "Connected, not enabled" and the dialogs say so.
 
+Sales (S05; text + icon + colour; maps in `lib/sales-messages.ts`, a test covers every code):
+
+| Kind | Values (label, icon, colour) |
+|---|---|
+| Payment | Payment pending (Clock, gray) / Paid (CheckCircle, success) / Partly refunded and Refunded (ReverseLeft, warning) / Payment failed (XCircle, error) |
+| Cancellation (shown only when not "none") | Cancellation requested (Clock, warning) / Cancelled (XCircle, warning) |
+| Fulfilment | Not shipped (Clock, gray) / Shipped (Truck01, brand) / Delivered (CheckCircle, success) / Returned (ReverseLeft, warning) |
+| Match | Matched (CheckCircle, success) / Unmatched (AlertTriangle, warning) always with the sentence "No local listing matched; no stock taken." as visible text |
+| Conflict (shown only when not "none") | Conflict open (AlertCircle, error) / resolved (CheckCircle, success) / dismissed (XCircle, gray) |
+| Removal elsewhere | Nothing to remove (gray) / Removing elsewhere (RefreshCw01, brand) / Needs attention (AlertTriangle, warning) / Removed elsewhere (CheckCircle, success) |
+| Figure | known: the amount; estimated and incomplete: the amount with "Estimated" or "Incomplete: a part is missing" under it; unknown: the word "Unknown" in italics (never 0, never blank) |
+
+A value a newer server sends is a warning "... not confirmed" with a sentence, never a quiet gray and never the raw code.
+
 Unknown is never gray or quiet. A cell also shows, when true: "Wanted: ..." (desired differs), "Differs from marketplace" (drift), "(overridden)" price, the sentence for the last error code (never raw text), the open intent ("Publish in progress", "being checked" for an uncertain outcome), the approval badge (Approved / Approval out of date / Not approved) and the allowed actions in server order. A blocked action stays visible with its reason as text under the buttons, except where the state badge already says why (`STRUCTURAL_REASONS`); the channel panel lists every action with every reason. Sync now and reconcile are not rendered (not built).
 
 Stock shows `available` (on hand minus reserved). When something is reserved the number carries a `title` attribute with the split (on hand, reserved). A product's `version` is shown in the header for support, not as a status.
@@ -109,6 +127,8 @@ Stock shows `available` (on hand minus reserved). When something is reserved the
 Every data region has loading (skeleton with a `role="status"` label), empty (a sentence on the next step plus an action), error (`role="alert"` with the public message and Retry) and stale (warning notice, the old rows stay, Retry offered). Loading never shows a spinner in the middle of content; skeletons match the final layout.
 
 Marketplace accounts: loading skeleton (`role="status"` "Loading marketplace accounts"), empty ("No marketplace account connected yet" with Add account), error (`role="alert"` with Try again), stale notice, and a vault alert (`role="alert"`, the sentence of `vault_unconfigured` / `vault_key_invalid`) with every connect and reconnect action disabled and the reason as text. "Check connection" queues a job and says "Check queued" until the account's `lastCheckedAt` moves; it polls every 3 s at most 20 times, gives up after 3 failed reads in a row, and stops when the card unmounts. A version conflict shows the latest values and a "Reload latest values" button; the OAuth callback message is a dismissable `status` (success) or `alert` (error), and its URL parameters are removed with a replace.
+
+Sales: loading (`TableSkeleton` "Loading sales", skeletons in the drawers), empty ("No sales yet": orders appear after a marketplace account is connected and its orders are read, or record a manual sale; with filters: "No sales match these filters" and Clear all filters), error (`role="alert"` with Try again), stale notice ("Showing older results"), a page past the end offers the first page. Conflicts: "No open conflicts" with the explanation of what a conflict is. The sale detail polls every 5 s while a removal elsewhere is in flight, at most 24 times in a row, gives up after 3 failed reads in a row (and says so), and stops when the drawer closes. After any write the sales, products and listings queries are invalidated; nothing is optimistic.
 
 Listings: empty "No marketplace account is enabled yet" (accounts come in a later step; no link); batch results poll every 2.5 s, at most 120 times, and stop on close.
 
@@ -138,6 +158,7 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 - Accounts (M03): the account list is read as a whole (no pagination; one owner, a handful of accounts). Details come from the list DTO; `getMarketplaceAccount` is used only to poll a check and to reload after a conflict. There is no UI to rename an account, change its region, or rotate credentials, and no owner notification when an account needs reconnecting (not built on the server). The mock's placeholder authorisation host does not resolve, so a mock connection is completed by hand (`docs/ui-data-contract.md`). Verified in headless Chrome with fake data only (no app shell, no real OAuth round trip).
 - Listings (M04): the product tab finds its row by searching the matrix for its SKU (no product-id filter in the contract). Attributes and policies overrides are edited as JSON text. A failed target is retried from its cell, not from the results dialog. Verified in headless Chrome at 360px and 1440px (light and dark) with fake data only; not against a real database.
 
+- Sales (S05): no nav badge for the open-conflict count (the shell has no sales context; the tab badge reads once and after writes, never on a timer); the manual sale takes a SKU (no product picker, the preview shows which product it is); dates are days or date-times in the browser's time zone; the account filter comes from the M03 account list plus a fixed "Manual sales" provider; no stock adjustment other than restock; no order link (none is stored). At `lg` the table is 2405px wide and scrolls inside its region. Verified in headless Chrome with fake data only, not against a real database.
 - The top bar search is a form that opens the Products list with `q`; there is no global results panel.
 - The Overview shows only inventory counts. Revenue, charts, sync status, backups and alerts are not built and are stated as "Not available yet".
 - Photo alt text is not in the contract; alt text is generated from the product title and the photo position.
@@ -164,3 +185,11 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 - 360px: no horizontal overflow in any scenario (document width equals the viewport; the -15px difference at 1440px is the dialog scrollbar). Cards stack, badges wrap.
 - Not measured: the real app shell, a real OAuth round trip, touch targets on a real device, a screen reader, Firefox and Safari, focus order by hand in a browser (covered in jsdom tests only).
 
+## Measured (S05 frontend pass, headless Chrome 360px and 1280px, light and dark, real AppShell and Sales components with fake data)
+
+- Method: temporary Vite harness (deleted afterwards) rendering `AppShell` + `SalesScreen` with a fake `SalesApi`; Chrome driven over the DevTools protocol, light and dark through emulated `prefers-color-scheme`; contrast computed from rendered colours (canvas-resolved sRGB, background composited through the ancestors); widths 360 and 1280 for every scenario, plus 1024, 768 and 640 for the table. Scenarios: orders, sale drawer, correction and restock forms open, restock preview and result, manual sale form, preview and result, Conflicts tab, conflict drawer, empty state.
+- 360px: no page-level horizontal overflow in any scenario (document scroll width 360 of 360; at 1280 it equals the viewport width less the 15px scrollbar). The table region at 1280 is 975px wide with 2405px of content (16 columns), at 1024 719 of 2405, at 768 688 of 985 (6 columns), at 640 560 of 828 (5 columns); the page itself never scrolls sideways and the header stays `position: sticky`.
+- Contrast (lowest text per scenario, drawers and dialogs scanned on their own): light 4.72:1 (sale drawer), 4.77 (manual sale preview), 4.96 (manual sale form and result, conflict drawer); dark 4.96:1 (page, preview and result) and 7.66 (forms). All new text and badges (payment, fulfilment, match, conflict, removal, figure notes, "Unknown") are at or above 4.5:1 in both modes. The page-level light scan includes one text below 4.5:1 that is not part of this task: the account menu's avatar initials in the shell (`text-quaternary text-sm font-semibold`, 4.35:1). It is reported, not changed here.
+- Target size: every visible button, link, tab, select and text input in every scenario is at least 24px high and wide. The only measured elements under 24px are the visually hidden native checkbox and radio inputs (13x13), whose labels are the real targets (checkbox label 302x80 at 360px and 583x40 at 1280px; radio labels 328x60 and 609x40), and the skip link while it is not focused (32x16).
+- Focus: opening a drawer puts focus on the dialog; Escape returns it to the order reference button (cards, 360px) or to the grid row (1280px, where the row holds focus); the manual sale preview moves focus to "What would happen", the result to "Sale recorded"; the restock preview to its heading and the result to "Units put back in stock"; closing the manual sale dialog returns focus to "Record a manual sale". When the opener is gone the page title takes focus (seen in Chrome before the opener got its marker, and covered by `restoreFocus`).
+- Not measured: a real server and database, touch targets on a real device, a real screen reader, Firefox and Safari, long real order references beyond the one wrapping row in the fixture.

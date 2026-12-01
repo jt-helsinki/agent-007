@@ -82,6 +82,17 @@ export { commitSale, runCommitSale, restockSale, SaleError } from './sales.ts'
 export type { CommitSaleInput, CommitSaleResult, DelistOutcome, RestockSaleInput, RestockSaleResult } from './sales.ts'
 export { ingestVerifiedOrder, ingestOrder, rematchUnmatchedLines, findListingMatch, OrderIngestError } from './order-ingestion.ts'
 export type { IngestOrderInput, IngestResult, IngestedLine, ListingMatch, RematchResult } from './order-ingestion.ts'
+// Task S05: sales screen reads and writes
+export { listSaleRows, getSaleDetailRow, listConflictRows, getConflictDetail, figuresOf, syncStateOf, SALES_MAX_PAGE_SIZE, SALES_SORTS, AUDIT_DETAIL_LIMIT } from './sales-read.ts'
+export type {
+  SalesQuery, SaleRow, SaleDetail, FinanceEntryView, MovementView, RemovalView, AuditView, ConflictQuery, ConflictRow, ConflictDetail, CompetingSale, ConflictFilter, SaleConflictStatus, SyncState, SalesSort,
+} from './sales-read.ts'
+export { previewManualSale, recordManualSale, recordFinanceAdjustment, previewRestock, confirmRestock, resolveConflict, SalesError, MANUAL_SALE_SOURCES } from './sales-write.ts'
+export type {
+  SalesErrorCode, ManualSaleInput, ManualSalePreview, ManualSaleResult, ManualSaleSource, AdjustmentInput, AdjustmentResult, RestockPreview, ConfirmRestockInput, ConfirmRestockResult, ResolveConflictInput, ResolveConflictResult,
+} from './sales-write.ts'
+export { lineSaleSums } from './sales.ts'
+// end S05
 export { claimOrdersPoll, saveOrdersScan, releaseOrdersPoll, readOrdersCursor } from './order-sync.ts'
 export type { PollClaim } from './order-sync.ts'
 export { productConditions } from './products.ts'

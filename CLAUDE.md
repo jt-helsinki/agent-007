@@ -137,3 +137,7 @@ See AGENTS.md (*Reconciliation*), `docs/worker.md` (*Reconciliation (task S04)*)
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.
+
+## Sales (task S05)
+
+See AGENTS.md (*Sales*), `docs/ui-data-contract.md` (*Sales*) and `docs/data-model.md` (*Sales screen*). Server functions `apps/web/src/server/sales.ts` (cores tested on real PostgreSQL in `apps/web/test/sales.core.test.ts`, repository tests `packages/db/test/sales-ui.test.ts`); manual sale -> pseudo account `manual` + `commitSale(manual: true)`; never a provider call, never an automatic cancel, refund or republish; the owner's reason notes live in the audit event and are never logged.
