@@ -13,6 +13,7 @@ import { ACCOUNT_HEALTH, CHANNEL_FIELDS, effectiveChannelContent } from '@market
 import type { DbOrTx } from './client.ts'
 import { orderBy, productConditions, type ListProductsQuery, type ProductRow, type ProductSort } from './products.ts'
 import { payloadOfRevision, toMaterialContent } from './listing-commands.ts'
+import { openDifferenceIdsByListing } from './reconciliation.ts'
 import { listingRevisions, listings, marketplaceAccounts, operationIntents, productImages, products, shippingProfiles } from './schema/index.ts'
 
 export type ListingRow = typeof listings.$inferSelect
@@ -121,6 +122,8 @@ export type CellView = {
   readonly observedState: ListingObservedState | null
   readonly operationState: ListingOperationState | null
   readonly drift: boolean
+  /** Task S04: the open reconciliation difference that explains the drift flag (link target of the badge); null when the flag has none (or the cell was built without the lookup). */
+  readonly driftDifferenceId: string | null
   /** A fixed code (`stale_revision`, `no_stock_available`...), never provider text; null when none. */
   readonly lastError: string | null
   /** When the remote state was last confirmed (null: never). */
@@ -161,6 +164,8 @@ export type CellFacts = {
   readonly revision: RevisionRow | null
   readonly lastIntent: IntentRow | null
   readonly shippingProfiles: readonly string[] | null
+  /** Task S04 (optional: callers that do not show the drift link leave it out). */
+  readonly driftDifferenceId?: string | null
 }
 
 const FIXED_CODE = /^[a-z][a-z0-9_]{0,59}$/
@@ -211,6 +216,7 @@ export function buildCell(facts: CellFacts): CellView {
     observedState: listing?.observedState ?? null,
     operationState: listing?.operationState ?? null,
     drift: listing?.drift ?? false,
+    driftDifferenceId: facts.driftDifferenceId ?? null,
     lastError: errorCode(listing?.lastError ?? null),
     lastObservedAt: listing?.lastObservedAt ?? null,
     price: effective.price,
@@ -263,6 +269,7 @@ export async function loadCells(db: DbOrTx, workspaceId: string, pairs: readonly
       .orderBy(asc(operationIntents.listingId), desc(operationIntents.createdAt), desc(operationIntents.id))
     for (const i of intents) if (i.listingId) intentOf.set(i.listingId, i)
   }
+  const driftOf = pairs.some((p) => p.listing?.drift) ? await openDifferenceIdsByListing(db, workspaceId, listingIds) : new Map<string, string>()
   const profileRows = await db.select({ accountId: shippingProfiles.accountId, id: shippingProfiles.externalProfileId }).from(shippingProfiles)
     .where(and(eq(shippingProfiles.workspaceId, workspaceId), inArray(shippingProfiles.accountId, accountIds)))
   const profilesOf = new Map<string, string[]>()
@@ -274,7 +281,7 @@ export async function loadCells(db: DbOrTx, workspaceId: string, pairs: readonly
     buildCell({
       product: pair.product, content: contentOf.get(pair.product.id)!, account: pair.account, listing: pair.listing,
       revision: pair.listing ? (revisionOf.get(pair.listing.id) ?? null) : null, lastIntent: pair.listing ? (intentOf.get(pair.listing.id) ?? null) : null,
-      shippingProfiles: profilesOf.get(pair.account.id) ?? null,
+      shippingProfiles: profilesOf.get(pair.account.id) ?? null, driftDifferenceId: pair.listing ? (driftOf.get(pair.listing.id) ?? null) : null,
     }),
   )
 }

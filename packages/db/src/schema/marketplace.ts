@@ -153,6 +153,8 @@ export const listings = pgTable(
     externalUrl: text('external_url'),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     drift: boolean('drift').notNull().default(false),
+    /** Task S04: remote values the owner ADOPTED (title, price) and the revision token they belong to. Used as the comparison baseline only while it equals `remote_revision`; any later write moves the token and retires it. Never sent to a provider. */
+    reconciledBaseline: jsonb('reconciled_baseline'),
     /** The last published (approved) revision; an active listing keeps it until updated explicitly. */
     publishedRevisionId: uuid('published_revision_id').references((): AnyPgColumn => listingRevisions.id, { onDelete: 'restrict' }),
     createdAt: createdAt(),
@@ -174,6 +176,7 @@ export const listings = pgTable(
     check('listings_price_currency_pair', sql`(${t.priceMinor} is null) = (${t.currency} is null)`),
     check('listings_currency_format', sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`),
     check('listings_overrides_is_object', sql`jsonb_typeof(${t.overrides}) = 'object'`),
+    check('listings_reconciled_baseline_is_object', sql`${t.reconciledBaseline} is null or jsonb_typeof(${t.reconciledBaseline}) = 'object'`),
   ],
 )
 

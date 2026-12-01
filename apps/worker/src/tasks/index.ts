@@ -12,6 +12,7 @@ import { unconfiguredSender, type NotificationSender } from '../notifications/se
 import { aiGenerateSuggestions } from '../ai/generate.ts'
 import { listingDelist, listingPublish, listingUpdate } from './listing-commands.ts'
 import { accountCheckHealth, accountMaintenance, accountRefreshCredential } from './accounts.ts'
+import { listingReconcileAccount, listingReconcileSchedule } from './reconcile.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -39,6 +40,9 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     'account.refresh_credential': accountRefreshCredential,
     'account.check_health': accountCheckHealth,
     'account.maintenance': accountMaintenance,
+    // Reconciliation (task S04)
+    'listing.reconcile_account': listingReconcileAccount,
+    'listing.reconcile_schedule': listingReconcileSchedule,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

@@ -20,6 +20,7 @@ const inputs: Record<AdapterOperation, unknown> = {
   'listing.end': { idempotencyKey: key, ref, expectedRemoteRevision: 'r1', reason: 'sold_elsewhere' },
   'listing.relist': { idempotencyKey: key, ref, expectedRemoteRevision: 'r1' },
   'listing.get': { ref },
+  'listing.list': {},
   'listing.set_price': { idempotencyKey: key, ref, expectedRemoteRevision: 'r1', price: { minor: '100', currency: 'EUR' } },
   'listing.set_quantity': { idempotencyKey: key, ref, expectedRemoteRevision: 'r1', quantity: 3 },
   'orders.list': {},

@@ -3,7 +3,7 @@
 // (`replayed: true`) instead of acting twice; a stale revision is refused with `stale_revision`, never overwritten.
 import { LISTING_OBSERVED_STATES } from '@marketplace/domain'
 import { z } from 'zod'
-import { isoTimestampSchema, moneySchema, remoteIdSchema } from './common.ts'
+import { isoTimestampSchema, moneySchema, pageRequestSchema, pageSchema, remoteIdSchema } from './common.ts'
 import { listingDraftSchema, listingPatchSchema } from './draft.ts'
 
 /** Idempotency key (see `@marketplace/domain` idempotency): stable for one intended change, reused on every retry. */
@@ -50,6 +50,10 @@ export const setPriceInputSchema = z.strictObject({ ...existing, price: moneySch
 export const setQuantityInputSchema = z.strictObject({ ...existing, quantity: z.number().int().min(0).max(1_000_000) })
 export const getListingInputSchema = z.strictObject({ ref: remoteRefSchema })
 
+/** Task S04: one page of the account's listings in any state, ordered by listing id (a stable order, so a cursor survives concurrent edits). */
+export const listListingsInputSchema = z.strictObject({ page: pageRequestSchema.optional() })
+export const remoteListingPageSchema = pageSchema(remoteListingSchema)
+
 export type CreateListingInput = z.infer<typeof createListingInputSchema>
 export type UpdateListingInput = z.infer<typeof updateListingInputSchema>
 export type EndListingInput = z.infer<typeof endListingInputSchema>
@@ -57,3 +61,4 @@ export type RelistListingInput = z.infer<typeof relistListingInputSchema>
 export type SetPriceInput = z.infer<typeof setPriceInputSchema>
 export type SetQuantityInput = z.infer<typeof setQuantityInputSchema>
 export type GetListingInput = z.infer<typeof getListingInputSchema>
+export type ListListingsInput = z.infer<typeof listListingsInputSchema>

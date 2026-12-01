@@ -114,6 +114,12 @@ export const TASKS = {
   /** Periodic account upkeep (every 30 minutes, self-rescheduling): queues refreshes and health checks, re-encrypts credentials under the current key, purges stale attempts and orphans. */
   'account.maintenance': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
   // --- end M03 ---
+  // --- Reconciliation (task S04): ids only. Per-account runs use the queue `recon:<accountId>` (NOT the command queue: a long read must never hold a delist back). Handlers: apps/worker/src/reconcile/.
+  /** Compares one account's remote listings with the local ones and records differences (never writes to the provider or to listing content). */
+  'listing.reconcile_account': task({ schema: z.object({ workspaceId: z.uuid(), accountId: z.uuid() }).strict(), maxAttempts: 4, priority: 'low' }),
+  /** Hourly, self-rescheduling: queues one `listing.reconcile_account` for each enabled, connected account. */
+  'listing.reconcile_schedule': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end S04 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS
