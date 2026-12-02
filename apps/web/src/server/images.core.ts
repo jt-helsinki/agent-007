@@ -21,7 +21,7 @@ import type { Ctx } from './ctx'
 import { storeDerivatives } from '@marketplace/storage/derive'
 import { deriveForWeb, WEB_IMAGE_LIMITS, type DeriveFn } from './image-derive'
 import { toImageDto, type ProductImageDto } from './product-dto'
-import { PublicError } from './public-errors'
+import { PublicError, toPublicError } from './public-errors'
 
 export type ImageDeps = { db: Db; storage: Storage; derive?: DeriveFn }
 
@@ -34,6 +34,11 @@ export const IMAGE_REJECTION_STATUS: Record<ImageRejection, number> = {
 export const VIDEO_REJECTION_STATUS: Record<VideoRejection, number> = { empty: 400, too_large: 413, unsupported_type: 415 }
 
 export type UploadResult = { image: ProductImageDto; productVersion: number }
+
+/** Best-effort removal of a file this request created. A failure is logged (class and code only, never the key) and the orphan is left for the explicit orphan report (task H04: no silent catch). */
+async function dropFile(storage: Storage, key: string): Promise<void> {
+  await storage.delete(key).catch((error: unknown) => void toPublicError('imageFileCleanup', error))
+}
 
 /** `bytes` is the whole file (the route has already enforced the size cap while reading). The client file name is never used or stored. */
 export async function uploadProductImageCore(deps: ImageDeps, ctx: Ctx, productId: string, bytes: Uint8Array, correlationId: string = randomUUID()): Promise<UploadResult> {
@@ -73,7 +78,7 @@ export async function uploadProductImageCore(deps: ImageDeps, ctx: Ctx, productI
     } catch (error) {
       if (error instanceof PublicError) throw error // for example `busy`: refuse the upload instead of storing a half-processed image
       // Derivation failed (codec error, memory, unreadable file): keep the original, drop partial derivatives, mark the image.
-      for (const key of created.splice(1)) await storage.delete(key).catch(() => false)
+      for (const key of created.splice(1)) await dropFile(storage, key)
       variants = []
       uploadState = 'failed'
       console.error(`[server] image derivation failed: name=${error instanceof Error && /^\w{1,60}$/.test(error.name) ? error.name : 'Error'}`)
@@ -87,7 +92,7 @@ export async function uploadProductImageCore(deps: ImageDeps, ctx: Ctx, productI
   } catch (error) {
     // The row was (as far as can be told) not written: remove the files this request created (and only those). If the row turns out to
     // exist (a commit whose answer was lost) or cannot be checked, keep them: an orphan file is harmless, a row without its file is not.
-    if (!(await rowExists(db, workspaceId, imageId))) for (const key of created) await storage.delete(key).catch(() => false)
+    if (!(await rowExists(db, workspaceId, imageId))) for (const key of created) await dropFile(storage, key)
     throw error
   }
 }
@@ -175,7 +180,7 @@ async function storeVideo(
     return { image: toImageDto(image), productVersion }
   } catch (error) {
     // After a non-ProductError the transaction may have COMMITTED (a connection lost after COMMIT): never delete a file a row points at.
-    if (stored && !(await rowExists(db, workspaceId, imageId))) await storage.delete(storageKey).catch(() => false)
+    if (stored && !(await rowExists(db, workspaceId, imageId))) await dropFile(storage, storageKey)
     throw error
   }
 }
