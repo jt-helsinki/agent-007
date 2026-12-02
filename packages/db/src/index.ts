@@ -145,3 +145,8 @@ export {
 export type {
   JobHistoryQuery, JobHistoryRow, JobDetailRow, CorrelationView, AutomationOverview, AlertRow, FailedFileRow, AutomationActor, RetryJobResult, ResendAlertResult, RetryFileResult, RepairKind, RepairResult,
 } from './automation.ts'
+export { runReport, ReportError, REPORT_IMPLEMENTATIONS } from './reporting.ts'
+export type {
+  Amount, MetricResult, SalesRevenueRow, SalesRevenueResult, ContributionRow, FeesRefundsRow, ValuationRow, AgeBucketRow, InventoryAgeRow, SellThroughRow, CoverageRow, CoverageData,
+  AutomationData, ReportMetrics, ReportRun,
+} from './reporting.ts'

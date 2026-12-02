@@ -28,7 +28,7 @@ Enums vs CHECK: the closed state machines of architecture section 6 (`product_st
 | listings, listing_revisions, listing_external_refs | desired/observed/operation state, qty, price, external URL, published_at, drift, `remote_revision` (M05: the provider's revision token we last observed or wrote, sent as `expectedRemoteRevision`); immutable approved payloads; historical external IDs | listings; listing revisions and external references; review additions |
 | customer_orders, order_lines, order_conflicts | external IDs/status/times, paid_at, nullable product match, sale-time snapshots (sku, category, cost + currency); excess kept as a conflict | orders, lines and conflicts; review additions |
 | inventory_movements | signed deltas, reason, idempotency key, source line/event: immutable ledger | inventory ledger |
-| financial_entries | typed signed exact amounts, completeness, source reference: append-only (corrections are new `adjustment` entries; a COGS entry type is left to RPT01) | financial entries; review additions |
+| financial_entries | typed signed exact amounts, completeness, source reference: append-only (corrections are new `adjustment` entries; cost of goods sold is read from the order line cost snapshot, see `docs/reporting.md`) | financial entries; review additions |
 | category_mappings, shipping_profiles | account-specific taxonomy and shipping rules | taxonomy and shipping |
 | telegram_submissions, telegram_messages, telegram_files | media group, finalisation key, quiet_until; update/message uniqueness; one row per file with download state, `media_kind` (task C09) and the product image it became | telegram; review additions |
 | incoming_events, sync_cursors | event dedup key, status; cursor and overlap window | events and cursors |
