@@ -145,3 +145,7 @@ See AGENTS.md (*Reliability*), `docs/worker.md` (*Reliability*: priorities and q
 ## Sales (task S05)
 
 See AGENTS.md (*Sales*), `docs/ui-data-contract.md` (*Sales*) and `docs/data-model.md` (*Sales screen*). Server functions `apps/web/src/server/sales.ts` (cores tested on real PostgreSQL in `apps/web/test/sales.core.test.ts`, repository tests `packages/db/test/sales-ui.test.ts`); manual sale -> pseudo account `manual` + `commitSale(manual: true)`; never a provider call, never an automatic cancel, refund or republish; the owner's reason notes live in the audit event and are never logged.
+
+## Reporting (task RPT01)
+
+See AGENTS.md (*Reporting*) and `docs/reporting.md`. Catalog `packages/domain/src/metrics.ts`, SQL `packages/db/src/reporting.ts` (`runReport`; tests `packages/db/test/reporting.test.ts`, `packages/domain/test/metrics.test.ts`). Never sum across currencies, never read a missing figure as zero, bump the metric version in the catalog and `REPORT_IMPLEMENTATIONS` together, and call it from the web only behind `requireAuth` + `requireWorkspace`.

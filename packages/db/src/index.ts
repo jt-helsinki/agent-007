@@ -137,3 +137,8 @@ export { recordRetryEvent, recordJobRetry, listRetries, retrySummaryByAccount, p
 export type { RetryEventInput, RetryQuery, RetryRow, RetrySummary } from './retry-ledger.ts'
 export { readSyncHealth, ORDERS_POLL_SETTING } from './sync-health.ts'
 export type { SyncHealthRow } from './sync-health.ts'
+export { runReport, ReportError, REPORT_IMPLEMENTATIONS } from './reporting.ts'
+export type {
+  Amount, MetricResult, SalesRevenueRow, SalesRevenueResult, ContributionRow, FeesRefundsRow, ValuationRow, AgeBucketRow, InventoryAgeRow, SellThroughRow, CoverageRow, CoverageData,
+  AutomationData, ReportMetrics, ReportRun,
+} from './reporting.ts'
