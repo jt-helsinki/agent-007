@@ -7,7 +7,8 @@
     "build": "vite build",
     "start": "node dist/index.js",
     "test": "node --test --test-concurrency=1",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "perf": "node --test --test-concurrency=1 perf/queue-sync.perf.ts"
   },
   "dependencies": {
     "@jsquash/jpeg": "1.6.0",
