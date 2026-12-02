@@ -68,7 +68,7 @@ describe('migrations', () => {
       expect(idx.rowCount).toBe(1)
       const trg = await pool.query(`select tgname from pg_trigger where not tgisinternal and tgname not like '%\\_set\\_updated\\_at' order by tgname`)
       expect(trg.rows.map((r) => r.tgname)).toEqual([
-        'audit_logs_immutable', 'financial_entries_immutable', 'inventory_movements_immutable', 'listing_revisions_guard',
+        'audit_logs_immutable', 'financial_entries_immutable', 'inventory_movements_immutable', 'job_retry_events_no_update', 'listing_revisions_guard',
         'listing_revisions_no_delete', 'listing_revisions_set_once', 'product_images_guard', 'products_stock_guard',
       ])
       expect((await pool.query(`select 1 from pg_indexes where indexname = 'workspaces_single'`)).rowCount).toBe(1)

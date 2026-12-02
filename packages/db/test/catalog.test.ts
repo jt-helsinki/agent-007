@@ -25,7 +25,7 @@ describe('database conventions (catalog)', () => {
   })
   it('gives every business table a uuid key, a workspace foreign key and timestamptz created_at (and updated_at unless append-only)', async () => {
     const cols = await columns()
-    const appendOnly = new Set(['inventory_movements', 'audit_logs'])
+    const appendOnly = new Set(['inventory_movements', 'audit_logs', 'job_retry_events'])
     const fks = (await pool.query(`select conrelid::regclass::text as t, a.attname from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
       where c.contype = 'f' and c.confrelid = 'workspaces'::regclass`)).rows
     for (const table of businessTables) {

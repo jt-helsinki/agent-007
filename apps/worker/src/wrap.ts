@@ -8,9 +8,11 @@ import {
   markJobSucceeded,
   NonRetryableError,
   parsePayload,
+  recordJobRetry,
   type Db,
   type TaskName,
 } from '@marketplace/db'
+import { retryReasonCode } from '@marketplace/domain'
 import type { WorkerServices } from './media/services.ts'
 import type { TaskHandlers } from './tasks/index.ts'
 
@@ -70,6 +72,10 @@ export function buildTaskList(handlers: TaskHandlers, db: Db, options: BuildOpti
         // A bad payload will never become good by waiting: treat it like an explicit NonRetryableError.
         const final = error instanceof NonRetryableError || (error instanceof JobError && error.code === 'invalid_payload')
         try {
+          // The retry ledger (task S06): one row per failed attempt, a FIXED reason code only (never the error text), written BEFORE the job's ledger row changes state so that
+          // nothing happens between the final state becoming visible and Graphile being told. Best effort: a failed write must not change the outcome.
+          const exhausted = !final && attempt >= job.max_attempts
+          await recordJobRetry(db, jobId, { attempt, maxAttempts: job.max_attempts, reasonCode: final ? (error instanceof NonRetryableError ? 'non_retryable' : 'invalid_payload') : retryReasonCode(error), outcome: final ? 'non_retryable' : exhausted ? 'exhausted' : 'retry_scheduled' }).catch(() => undefined)
           await markJobAttemptFailed(db, jobId, attempt, job.max_attempts, error, secrets, final)
         } catch (ledgerError) {
           log(`worker: could not update the job ledger for job ${jobId}: ${describeError(ledgerError, secrets)}`)

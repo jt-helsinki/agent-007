@@ -17,10 +17,11 @@ import {
   settleQuantityIntent, toQuantitySnapshot, type ClaimedQuantityIntent, type Db, type LoadedQuantityTarget,
 } from '@marketplace/db'
 import {
-  MAX_STALE_GENERATIONS, QUANTITY_ADAPTER_OPERATION, QUANTITY_OPERATION_TYPE, judgeUnknownQuantityWrite, planQuantitySync, retryDelayMs, settleQuantity,
+  MAX_STALE_GENERATIONS, QUANTITY_ADAPTER_OPERATION, QUANTITY_OPERATION_TYPE, judgeUnknownQuantityWrite, planQuantitySync, settleQuantity,
   type CommandOutcome, type QuantityProvider, type QuantitySettlement, type RemoteObservation,
 } from '@marketplace/domain'
 import { callOperation, type AccountContext, type CapabilityManifest, type MarketplaceAdapter } from '@marketplace/integrations'
+import { noteProviderAnswered, rateLimitDelayMs } from '../reliability/rate-limit.ts'
 import type { TaskContext } from '../tasks/types.ts'
 import { LISTING_CALL_TIMEOUT_MS, LISTING_MAX_ATTEMPTS, RECONCILE_FOLLOW_UP_MS, observationOf } from './execute.ts'
 import type { AccountInfo } from './resolver.ts'
@@ -103,7 +104,7 @@ async function runIntent(context: TaskContext, intent: ClaimedQuantityIntent, lo
       const done = await settle(db, intent, settlementOf('uncertain', 'reconcile_failed', { next: 'reconcile' }))
       if (!done.settled) return
       log(`quantity: intent ${intent.id} could not be reconciled yet${lastAttempt ? ', left for the next reconcile run' : ''}`)
-      if (!lastAttempt) await scheduleQuantity(db, intent, loaded.account.id, Math.max(RECONCILE_FOLLOW_UP_MS, read.ok ? 0 : read.error.retryAfterSeconds ? retryDelayMs(read.error.retryAfterSeconds) : 0))
+      if (!lastAttempt) await scheduleQuantity(db, intent, loaded.account.id, Math.max(RECONCILE_FOLLOW_UP_MS, read.ok || !read.error.retryAfterSeconds ? 0 : await rateLimitDelayMs(db, { workspaceId: intent.workspaceId, accountId: loaded.account.id, code: 'rate_limited', hintSeconds: read.error.retryAfterSeconds })))
       return
     }
     if (item.outcome === 'missing') return void (await finish(db, intent, loaded, { kind: 'adapter_error', code: 'not_found', retryable: false, outcomeUnknown: false }, lastAttempt, context))
@@ -183,7 +184,8 @@ export async function finish(db: Db, intent: ClaimedQuantityIntent, loaded: Load
   }
   context.log(`quantity: intent ${intent.id} -> ${settlement.intentStatus}${settlement.code ? ` (${settlement.code})` : ''}`)
   if (!extra) return
-  if (settlement.next === 'retry_later') await scheduleQuantity(db, intent, loaded.account.id, retryDelayMs(extra.retryAfterSeconds))
+  if (outcome.kind === 'success') await noteProviderAnswered(db, intent.workspaceId, loaded.account.id)
+  if (settlement.next === 'retry_later') await scheduleQuantity(db, intent, loaded.account.id, await rateLimitDelayMs(db, { workspaceId: intent.workspaceId, accountId: loaded.account.id, code: outcome.kind === 'adapter_error' ? outcome.code : 'unavailable', hintSeconds: extra.retryAfterSeconds, job: context }))
   else if (settlement.next === 'reconcile' && !lastAttempt) await scheduleQuantity(db, intent, loaded.account.id, RECONCILE_FOLLOW_UP_MS)
   else if (settlement.next === 'read_remote') {
     // The remote moved under us (a stale revision): read it, store what it shows (no drift flag for a quantity), and ask again with the new revision.

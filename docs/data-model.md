@@ -194,3 +194,8 @@ Migration `0017_s04_reconciliation.sql` (named for the task; a sibling task's mi
 - `listings.reconciled_baseline` (jsonb, nullable): title and price the owner ADOPTED and the remote revision they belong to. It is the comparison baseline only while it equals `listings.remote_revision`; any later write moves the token and retires it. Never sent to a provider.
 
 A run never writes anything else about a listing than `drift` and `last_observed_at`; see `docs/worker.md`.
+
+## Retry ledger (task S06)
+
+Migration `0018_s06_job_retry_events.sql` (named for the task; a sibling task's migration may take the same number, rename on merge). One table, append-only, workspace scoped: `job_retry_events` (`job_type`, `queue_job_id`, `queue_name`, `account_id` and `operation_intent_id` (both nullable, restrict), `attempt >= 1`, `max_attempts >= 1`, `reason_code` (format `^[a-z][a-z0-9_]{0,63}$`: a fixed code, never text), `outcome` in `retry_scheduled | deferred | exhausted | non_retryable`, `next_run_at`, `created_at`). No `version` and no `updated_at`; the trigger `job_retry_events_no_update` refuses an UPDATE and a DELETE is allowed only so the retention prune (30 days, `account.maintenance`) can run. The per-account rate-limit state needs no table: it is the internal settings row `ratelimit.<accountId>`. Reads and rules: `docs/worker.md`, *Reliability*.
+
