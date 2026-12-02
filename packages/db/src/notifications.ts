@@ -6,7 +6,7 @@ import { describeError } from './jobs/redact.ts'
 import { notifications, settings } from './schema/operations.ts'
 import { products } from './schema/catalog.ts'
 import { marketplaceAccounts } from './schema/marketplace.ts'
-import { telegramSubmissions } from './schema/index.ts'
+import { reportExports, telegramSubmissions } from './schema/index.ts'
 
 // Notification persistence (task C06). The `notifications` row is the delivery state of ONE logical event on ONE channel:
 //
@@ -23,7 +23,7 @@ export const TELEGRAM_CHANNEL = 'telegram'
 export const NOTIFICATION_SETTINGS_KEY = 'notifications.telegram'
 
 export class NotificationStoreError extends Error {
-  readonly code: 'product_not_found' | 'submission_not_found' | 'account_not_found' | 'not_found'
+  readonly code: 'product_not_found' | 'submission_not_found' | 'account_not_found' | 'export_not_found' | 'not_found'
   constructor(code: NotificationStoreError['code'], message: string) {
     super(message)
     this.name = 'NotificationStoreError'
@@ -64,6 +64,11 @@ export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInpu
     if (!account) throw new NotificationStoreError('account_not_found', 'the account does not exist in this workspace')
     entityType = 'marketplace_account'
     entityId = account.id
+  } else if (input.kind === 'report_ready') {
+    const [created] = await tx.select({ id: reportExports.id }).from(reportExports).where(and(eq(reportExports.id, params.exportId!), eq(reportExports.workspaceId, input.workspaceId)))
+    if (!created) throw new NotificationStoreError('export_not_found', 'the export does not exist in this workspace')
+    entityType = 'report_export'
+    entityId = created.id
   } else if (input.kind === 'needs_title') {
     const [submission] = await tx.select({ id: telegramSubmissions.id }).from(telegramSubmissions).where(and(eq(telegramSubmissions.id, params.submissionId!), eq(telegramSubmissions.workspaceId, input.workspaceId)))
     if (!submission) throw new NotificationStoreError('submission_not_found', 'the submission does not exist in this workspace')
@@ -241,6 +246,12 @@ export async function readNotificationProduct(db: DbOrTx, workspaceId: string, p
 export async function readNotificationAccountName(db: DbOrTx, workspaceId: string, accountId: string): Promise<string | undefined> {
   const [row] = await db.select({ name: marketplaceAccounts.displayName }).from(marketplaceAccounts).where(and(eq(marketplaceAccounts.id, accountId), eq(marketplaceAccounts.workspaceId, workspaceId)))
   return row?.name
+}
+
+/** Whether an export exists in this workspace (task RPT04: `report_ready` is about an export; nothing of it is rendered). */
+export async function readNotificationExportExists(db: DbOrTx, workspaceId: string, exportId: string): Promise<boolean> {
+  const [row] = await db.select({ id: reportExports.id }).from(reportExports).where(and(eq(reportExports.id, exportId), eq(reportExports.workspaceId, workspaceId)))
+  return row !== undefined
 }
 
 /**

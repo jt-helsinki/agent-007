@@ -139,7 +139,10 @@ export const TASKS = {
   'reports.generate_export': task({ schema: z.object({ workspaceId: z.uuid(), exportId: z.uuid() }).strict(), maxAttempts: 4, priority: 'low' }),
   /** Hourly, self-rescheduling: deletes the files of expired exports and marks the rows `expired`; marks exports stuck in requested or generating `failed` (`timed_out`). */
   'reports.sweep_exports': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
-  // --- end RPT03 ---
+  // --- Saved and scheduled reports (task RPT04)
+  /** Every 5 minutes, self-rescheduling (rescheduled FIRST): starts the due schedules (one `report_exports` row each, see `runDueSavedReports`) and prunes old run links. Queue-less; idempotent by (saved report, scheduled instant). */
+  'reports.run_schedules': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end RPT03, RPT04 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

@@ -15,7 +15,7 @@ import { listingReconcileUncertain, listingSyncPendingQuantities, listingSyncQua
 import { accountCheckHealth, accountMaintenance, accountRefreshCredential } from './accounts.ts'
 import { ordersPollAccount, ordersSchedule } from './orders.ts'
 import { listingReconcileAccount, listingReconcileSchedule } from './reconcile.ts'
-import { reportsGenerateExport, reportsSweepExports } from './exports.ts'
+import { reportsGenerateExport, reportsRunSchedules, reportsSweepExports } from './exports.ts'
 import { telegramFinaliseSubmission } from './telegram-finalise-submission.ts'
 import type { TaskHandlers } from './types.ts'
 
@@ -56,6 +56,8 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     // Report exports (task RPT03)
     'reports.generate_export': reportsGenerateExport,
     'reports.sweep_exports': reportsSweepExports,
+    // Saved and scheduled reports (task RPT04)
+    'reports.run_schedules': reportsRunSchedules,
     // Media pipeline (task C03)
     'media.download_file': mediaDownloadFile,
     'media.derive_image': mediaDeriveImage,

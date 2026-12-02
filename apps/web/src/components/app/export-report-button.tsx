@@ -3,6 +3,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { EXPORT_FORMATS, type ExportFormat, type MetricId } from '@marketplace/domain'
 import { Button } from '@/components/base/buttons/button'
 import { ConfirmDialog } from '@/components/app/confirm-dialog'
+import { savedReportErrorText } from '@/lib/saved-report-messages'
 import type { ReportExportApi } from '@/lib/report-export-api'
 import type { ReportExportDto } from '@/server/report-export-dto'
 import type { requestReportExportInput } from '@/server/report-export-schemas'
@@ -45,7 +46,8 @@ export function ExportReportButton({ scope, metricIds, api, queryClient, pollMs 
       queryClient.setQueryData(['report-export', created.id], created)
       setExportId(created.id)
     } catch (e) {
-      setError(e instanceof Error && /^[a-z_]{3,40}$/.test(e.message) ? `The export was refused (${e.message}).` : 'The export could not be requested. Try again.')
+      // A fixed sentence for every refusal code, or the public sentence for anything else (a network failure, an unexpected server error): never the raw code or server text.
+      setError(savedReportErrorText(e))
     } finally {
       setBusy(false)
     }
@@ -81,9 +83,13 @@ export function ExportReportButton({ scope, metricIds, api, queryClient, pollMs 
               {current.expiresAt ? ` (available until ${current.expiresAt.slice(0, 10)})` : ''}
             </p>
           )}
-          {current?.status === 'failed' && <p role="alert" className="text-error-primary">{current.errorMessage}</p>}
-          {current?.status === 'expired' && <p>This file has expired. Close this window and export again.</p>}
-          {query.isError && <p role="alert" className="text-error-primary">The export status could not be read. Try again.</p>}
+          {current?.status === 'failed' && (
+            <p role="alert" className="text-error-primary">{current.errorMessage} <Button size="sm" color="link-color" className="min-h-6" onPress={() => setExportId(null)}>Try again</Button></p>
+          )}
+          {current?.status === 'expired' && <p>This file has expired. <Button size="sm" color="link-color" className="min-h-6" onPress={() => setExportId(null)}>Request a new one</Button></p>}
+          {query.isError && (
+            <p role="alert" className="text-error-primary">The export status could not be read. The file may still be on its way. <Button size="sm" color="link-color" className="min-h-6" onPress={() => void query.refetch()}>Try again</Button></p>
+          )}
         </div>
       </ConfirmDialog>
     </>

@@ -161,3 +161,7 @@ See AGENTS.md (*Report exports*) and `docs/reporting.md` (*Exports*). Files go t
 ## Report UI (task RPT02)
 
 See AGENTS.md (*Report UI*) and `docs/ui-data-contract.md` (*Reports*). `getReport` is the only server function; call `runReport` only through it (it does not authenticate). Never add a cross-currency total, never show a missing figure as 0, never hide an ignored URL filter, never swallow a failure. Tests: `apps/web/test/reports.core.test.ts` (real PostgreSQL), `test/ui/reports-lib.test.ts`, `test/ui/reports-screen.test.tsx` (axe light and dark).
+
+## Saved and scheduled reports (task RPT04)
+
+See AGENTS.md (*Saved and scheduled reports*) and `docs/reporting.md`. Add a saved-report server function only with `requireAuth` + `requireWorkspace` and list it in `test/server-fn-guard.test.ts`; a new task needs a label in `apps/web/src/lib/automation-messages.ts` and the worker guard list. Runs go only through `createReportExportTx` (never a second export path); the scheduler never swallows a failure (`runDueSavedReports` collects them, the job fails). Tests: `packages/domain/test/saved-report.test.ts` (DST, month end), `packages/db/test/saved-reports.test.ts`, `apps/worker/test/saved-report-schedule.test.ts`, `apps/web/test/saved-reports.core.test.ts`, `apps/web/test/ui/saved-reports-*.test.ts(x)`. The old `report_definitions` and `report_runs` tables from I01 stay unused (superseded by `saved_reports` and `saved_report_runs`).

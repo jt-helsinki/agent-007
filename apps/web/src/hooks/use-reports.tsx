@@ -1,7 +1,9 @@
 import { createCollection, localOnlyCollectionOptions, useLiveQuery } from '@tanstack/react-db'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import type { ReportExportApi } from '@/lib/report-export-api'
 import type { ReportsApi, ReportAccountChoice } from '@/lib/reports-api'
+import type { SavedReportsApi } from '@/lib/saved-reports-api'
 import type { ReportDto } from '@/server/reports-dto'
 import type { ReportInput } from '@/server/reports-schemas'
 import { load, type Load } from './use-listings'
@@ -30,7 +32,18 @@ export const createReportStatusCollection = () =>
   createCollection(localOnlyCollectionOptions<ReportStatusRow, 'current'>({ id: `report-status-${Math.random().toString(36).slice(2)}`, getKey: (row) => row.id, initialData: [INITIAL] }))
 export type ReportStatusCollection = ReturnType<typeof createReportStatusCollection>
 
-export type ReportsContextValue = { api: ReportsApi; queryClient: QueryClient; timeZone?: string | null; /** Tests fix "now"; the screen otherwise reads the clock. */ now?: () => Date }
+export type ReportsContextValue = {
+  api: ReportsApi
+  queryClient: QueryClient
+  timeZone?: string | null
+  /** Saved and scheduled reports (task RPT04). Absent: the panel is not shown (older tests). */
+  saved?: SavedReportsApi
+  /** The export button (task RPT03 mounted by RPT04). Absent: no button. */
+  exportApi?: ReportExportApi
+  /** Tests fix "now"; the screen otherwise reads the clock. */ now?: () => Date
+  /** Milliseconds between reads while a saved report has a run being prepared (tests shorten it). */
+  pollMs?: number
+}
 type Inner = ReportsContextValue & { status: ReportStatusCollection }
 const Context = createContext<Inner | null>(null)
 export function ReportsProvider({ value, children }: { value: ReportsContextValue; children: ReactNode }) {

@@ -20,6 +20,7 @@ export const JOB_TYPE_LABEL: Record<string, string> = {
   'storage.report_orphans': 'Check for unused files',
   'reports.generate_export': 'Prepare a report export',
   'reports.sweep_exports': 'Remove expired report exports',
+  'reports.run_schedules': 'Start scheduled reports',
   'notifications.send': 'Send an alert',
   'ai.generate_suggestions': 'Write AI suggestions',
   'listing.publish': 'Publish a listing',
@@ -127,6 +128,7 @@ export const ALERT_KIND_LABEL: Record<string, string> = {
   order_conflict: 'Two sales for one unit',
   listing_withdrawn: 'A listing was withdrawn',
   sync_stale: 'Sales monitoring is behind',
+  report_ready: 'A scheduled report is ready',
 }
 export const alertKindLabel = (kind: string): string => own(ALERT_KIND_LABEL, kind) ?? 'Alert not recognised'
 
