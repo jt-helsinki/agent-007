@@ -57,6 +57,10 @@ Fixtures only (owner decision on #15): no real adapter, no key, no network. See 
 
 Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.
 
+## Operations docs (task H06)
+
+See AGENTS.md (*Operations docs*) and `docs/operations/README.md`. `pnpm check:ops-docs` (offline, in `scripts/check.sh`) checks links, paths, `pnpm` scripts and variable names in `docs/operations/`. Names only: never a secret value. Mark anything not verified as unverified.
+
 ## Telegram grouping (task C02)
 
 See `AGENTS.md` (*Telegram grouping*) and `docs/telegram-grouping.md`. Never an in-memory timer; never log captions or chat ids.
