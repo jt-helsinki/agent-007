@@ -21,7 +21,20 @@ export type BackupHealthDto = {
   stage: string | null
   check: 'structure' | 'deep' | null
 }
-export type AttentionReasonCode = 'recovery_mode' | 'worker_stale' | 'telegram_unauthorized' | 'telegram_conflict' | 'backup_old' | 'backup_failed'
+/** Sync health (task S06, N12): one row per connected account and kind of sync. `provider_delay` = the provider asked us to wait (rate limit or outage): shown as such, not as our stale. */
+export type SyncAccountHealthDto = {
+  accountId: string
+  accountName: string
+  scope: 'orders' | 'reconcile'
+  state: 'ok' | 'stale' | 'provider_delay'
+  ageSeconds: number
+  thresholdSeconds: number
+  cause: 'rate_limited' | 'unavailable' | null
+  needsReconnect: boolean
+  lastSuccessAt: string | null
+}
+export type SyncHealthDto = { accounts: SyncAccountHealthDto[] }
+export type AttentionReasonCode = 'recovery_mode' | 'worker_stale' | 'telegram_unauthorized' | 'telegram_conflict' | 'backup_old' | 'backup_failed' | 'sync_stale' | 'sync_provider_delay'
 export type AttentionReasonDto = { code: AttentionReasonCode; title: string; detail: string }
 export type HealthDto = {
   checkedAt: string
@@ -29,6 +42,8 @@ export type HealthDto = {
   telegram: TelegramHealthDto
   backup: BackupHealthDto
   recovery: { active: boolean; since: string | null }
+  /** Per account and kind of sync (orders, reconciliation): when it last succeeded and whether that is too long ago. */
+  sync: SyncHealthDto
   reasons: AttentionReasonDto[]
 }
 

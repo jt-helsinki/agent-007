@@ -21,10 +21,11 @@ import {
   type ClaimedIntent, type Db, type LoadedTarget, type TaskName,
 } from '@marketplace/db'
 import {
-  LISTING_COMMAND_TYPES, delistBackoffMs, judgeUnknownWrite, planListingCommand, retryDelayMs, settleCommand,
+  LISTING_COMMAND_TYPES, delistBackoffMs, judgeUnknownWrite, planListingCommand, settleCommand,
   type CommandOutcome, type CommandSnapshot, type ListingCommand, type RemoteObservation, type Settlement,
 } from '@marketplace/domain'
 import { callOperation, type AccountContext, type MarketplaceAdapter, type RemoteListing } from '@marketplace/integrations'
+import { noteProviderAnswered, rateLimitDelayMs } from '../reliability/rate-limit.ts'
 import type { TaskContext } from '../tasks/types.ts'
 import { buildDraft, draftToPatch, requiredFieldsOfManifest } from './draft.ts'
 import type { AccountInfo } from './resolver.ts'
@@ -178,9 +179,10 @@ export async function settleOutcome(db: Db, intent: ClaimedIntent, outcome: Comm
   }
   context.log(`listing: ${intent.command} intent ${intent.id} -> ${settlement.intentStatus}${settlement.code ? ` (${settlement.code})` : ''}`)
   if (!extra) return
+  if (outcome.kind === 'success') await noteProviderAnswered(db, intent.workspaceId, extra.loaded.account.id)
   if (settlement.next === 'retry_later') {
     // A delist (the remedy for an oversell) never gives up: beyond the normal budget it only slows down (`delistBackoffMs`).
-    const hint = retryDelayMs(extra.retryAfterSeconds)
+    const hint = await rateLimitDelayMs(db, { workspaceId: intent.workspaceId, accountId: extra.loaded.account.id, code: outcome.kind === 'adapter_error' ? outcome.code : 'unavailable', hintSeconds: extra.retryAfterSeconds, job: context })
     await schedule(db, intent, extra.loaded, intent.command === 'delist' ? delistBackoffMs(intent.attempts, LISTING_MAX_ATTEMPTS, hint) : hint)
   }
   else if (settlement.next === 'reconcile' && !final) await schedule(db, intent, extra.loaded, RECONCILE_FOLLOW_UP_MS)
@@ -200,7 +202,7 @@ async function followUpOrStop(db: Db, intent: ClaimedIntent, loaded: LoadedTarge
   const done = await settle(db, intent, { intentStatus: 'uncertain', code: 'reconcile_failed', next: 'reconcile', listing: { operationState: null, desired: 'keep', observedState: 'unknown', drift: null, lastError: null } })
   if (!done.settled) return
   context.log(`listing: intent ${intent.id} could not be reconciled yet${lastAttempt ? ', left for the owner' : ''}`)
-  if (!lastAttempt) await schedule(db, intent, loaded, Math.max(delayMs, retryAfterSeconds ? retryDelayMs(retryAfterSeconds) : 0))
+  if (!lastAttempt) await schedule(db, intent, loaded, Math.max(delayMs, retryAfterSeconds ? await rateLimitDelayMs(db, { workspaceId: intent.workspaceId, accountId: loaded.account.id, code: 'rate_limited', hintSeconds: retryAfterSeconds }) : 0))
 }
 
 /** A follow-up job for the same intent at a later time (same job key: at most one pending job per intent). */

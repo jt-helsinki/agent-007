@@ -6,6 +6,8 @@ import { enqueueJob, marketplaceAccounts, settings, workspaces, type Db } from '
 import { pollIntervalSeconds } from '@marketplace/domain'
 import { createAccountAdapterResolver } from '../accounts/resolver.ts'
 import { nowOf } from '../accounts/runtime.ts'
+import { alertStaleSync } from '../reliability/stale-sync.ts'
+import { limitCodeOf, noteDeferred } from '../reliability/rate-limit.ts'
 import { pollAccountOrders } from '../orders/poll.ts'
 import type { ListingAdapterResolver } from '../listings/resolver.ts'
 import type { TaskContext, TaskHandler } from './types.ts'
@@ -40,9 +42,13 @@ export const ordersPollAccount: TaskHandler<'orders.poll_account'> = async ({ wo
       await enqueuePoll(context.db, workspaceId, accountId, undefined, 'replace')
       return
     // Rate limit or outage with a hint: a fresh job at that time (the attempt is not spent); the cursor did not move.
-    case 'retry_later':
-      await enqueuePoll(context.db, workspaceId, accountId, new Date((context.services.accounts ? nowOf(context.services.accounts) : new Date()).getTime() + outcome.seconds * 1000), 'replace')
+    case 'retry_later': {
+      const at = new Date((context.services.accounts ? nowOf(context.services.accounts) : new Date()).getTime() + outcome.seconds * 1000)
+      await enqueuePoll(context.db, workspaceId, accountId, at, 'replace')
+      // The retry ledger (S06): the attempt was not spent; `sync_waiting` = the account was still inside an earlier wait and the provider was not called.
+      await noteDeferred(context.db, context, outcome.waiting ? 'sync_waiting' : limitCodeOf(outcome.code), at)
       return
+    }
     case 'failed':
       throw new Error(`orders poll: ${outcome.code}`)
     default:
@@ -95,4 +101,11 @@ export const ordersSchedule: TaskHandler<'orders.schedule'> = async (_payload, c
     queued += 1
   }
   context.log(`orders schedule: ${queued} poll(s) queued, ${skipped} account(s) skipped (every ${interval} s)`)
+  // N12 (task S06): the stale-sync alert rides on the schedule. Best effort: a failing check must never stop the polls or the chain.
+  try {
+    const stale = await alertStaleSync(db, workspaceId, now, interval * 1000)
+    if (stale.stale > 0 || stale.providerDelayed > 0) context.log(`sync health: ${stale.stale} stale, ${stale.alertsCreated} new alert(s), ${stale.providerDelayed} provider-delayed`)
+  } catch {
+    context.log('sync health: the stale check failed; it runs again at the next interval')
+  }
 }

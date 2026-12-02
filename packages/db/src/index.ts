@@ -21,7 +21,7 @@ export {
 export type { ProductImageRow, AddImageInput } from './product-images.ts'
 export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './image-variants.ts'
 export type { ImageVariant } from './image-variants.ts'
-export { inTransaction } from './tx.ts'
+export { inTransaction, withDeadlockRetry } from './tx.ts'
 export { ADVISORY_LOCKS } from './locks.ts'
 export {
   suggestionPayloadSchema, parseSuggestionPayload, getAiAvailability, getSuggestionOverview, fieldsChangedSince, applySuggestionFields, dismissSuggestion,
@@ -39,7 +39,7 @@ export type {
 } from './ai-suggestions.ts'
 export {
   enqueueNotification, notifyHeldBack, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
-  readNotificationSettings, readNotificationProduct, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
+  readNotificationSettings, readNotificationProduct, readNotificationAccountName, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
 } from './notifications.ts'
 export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'
 export {
@@ -129,3 +129,11 @@ export type {
 } from './reconciliation.ts'
 export { previewResolution, resolveDifference } from './reconciliation-resolve.ts'
 export type { ResolveInput, ResolveResult, PreviewResult } from './reconciliation-resolve.ts'
+// --- S06 reliability ---
+export { readRateLimit, readRateLimits, recordRateLimit, clearRateLimit, rateLimitKey, RATE_LIMIT_KEY_PREFIX } from './rate-limit.ts'
+export type { RecordRateLimitInput } from './rate-limit.ts'
+// --- end S06 ---
+export { recordRetryEvent, recordJobRetry, listRetries, retrySummaryByAccount, pruneRetryEvents } from './retry-ledger.ts'
+export type { RetryEventInput, RetryQuery, RetryRow, RetrySummary } from './retry-ledger.ts'
+export { readSyncHealth, ORDERS_POLL_SETTING } from './sync-health.ts'
+export type { SyncHealthRow } from './sync-health.ts'

@@ -14,10 +14,11 @@
 //  4. A remote listing no local listing, offer id or earlier reference answers to is an orphan (only live or draft ones: ended history is not listed).
 //  5. Record the findings (one transaction per listing, re-checked under the lock), then the run's status and counts. A failed run keeps its fixed code.
 // Logs carry counts and fixed codes only: never a title, a price, a remote id or a provider message.
-import { NonRetryableError, applyReconcileFindings, claimReconcileRun, clipTitle, finishReconcileRun, loadReconcileSubject, type ApplyCounts, type BaselineSnapshot, type Finding, type LocalListingFacts, type RemoteSnapshot } from '@marketplace/db'
-import { compareListing, missingMatters, type DifferenceField, type ReconcileRunCode } from '@marketplace/domain'
+import { NonRetryableError, applyReconcileFindings, claimReconcileRun, clipTitle, finishReconcileRun, loadReconcileSubject, readRateLimit, type ApplyCounts, type BaselineSnapshot, type Finding, type LocalListingFacts, type RemoteSnapshot } from '@marketplace/db'
+import { compareListing, isRateLimited, missingMatters, rateLimitRemainingMs, type DifferenceField, type ReconcileRunCode } from '@marketplace/domain'
 import { callOperation, supportsOperation, type AccountContext, type AdapterErrorCode, type MarketplaceAdapter, type RemoteListing } from '@marketplace/integrations'
 import type { AccountInfo } from '../listings/resolver.ts'
+import { noteProviderAnswered, rateLimitDelayMs } from '../reliability/rate-limit.ts'
 import type { TaskContext } from '../tasks/types.ts'
 
 export const RECONCILE_PAGE_SIZE = 100
@@ -45,7 +46,9 @@ function runCodeOf(code: AdapterErrorCode): ReconcileRunCode {
   return 'provider_error'
 }
 
-type Enumeration = { readonly complete: true; readonly remote: Map<string, RemoteListing>; readonly pages: number } | { readonly complete: false; readonly code: ReconcileRunCode; readonly pages: number }
+type Enumeration =
+  | { readonly complete: true; readonly remote: Map<string, RemoteListing>; readonly pages: number }
+  | { readonly complete: false; readonly code: ReconcileRunCode; readonly pages: number; /** Set when the provider asked us to wait (task S06): the shared rate-limit policy records it. */ readonly limit?: { readonly code: string; readonly hintSeconds: number | undefined } }
 
 async function enumerate(adapter: MarketplaceAdapter, ctxFor: () => AccountContext, context: TaskContext, started: number): Promise<Enumeration> {
   let remote = new Map<string, RemoteListing>()
@@ -67,7 +70,8 @@ async function enumerate(adapter: MarketplaceAdapter, ctxFor: () => AccountConte
         pages = 0
         continue
       }
-      return { complete: false, code: runCodeOf(res.error.code), pages }
+      const limit = res.error.code === 'rate_limited' || res.error.code === 'unavailable' ? { limit: { code: res.error.code, hintSeconds: res.error.retryAfterSeconds } } : {}
+      return { complete: false, code: runCodeOf(res.error.code), pages, ...limit }
     }
     pages += 1
     for (const item of res.value.items) remote.set(item.ref.listingId, item)
@@ -120,11 +124,17 @@ async function execute(job: Job, context: TaskContext, finish: (status: 'succeed
   if (!supportsOperation(adapter.manifest, 'listing.list')) return finish('skipped', 'list_unsupported')
   const ctxFor = (): AccountContext => ({ ...resolved.ctx, ...(context.correlationId ? { requestId: context.correlationId } : {}), signal: AbortSignal.any([context.abortSignal, AbortSignal.timeout(RECONCILE_CALL_TIMEOUT_MS)]) })
 
+  // An account still inside a rate-limit wait is not called again (task S06): the next hourly run (or the owner's request) tries when the wait is over.
+  const limited = await readRateLimit(db, job.workspaceId, job.accountId)
+  if (isRateLimited(limited, new Date())) return finish('failed', 'rate_limited', { waitSeconds: Math.ceil(rateLimitRemainingMs(limited, new Date()) / 1000) })
+
   const enumeration = await enumerate(adapter, ctxFor, context, started)
   if (!enumeration.complete) {
+    if (enumeration.limit) await rateLimitDelayMs(db, { workspaceId: job.workspaceId, accountId: job.accountId, ...enumeration.limit, job: context })
     if (enumeration.code === 'aborted' && context.abortSignal.aborted) throw new Error('reconcile: aborted by shutdown')
     return finish('failed', enumeration.code, { pages: enumeration.pages, local: subject.listings.length })
   }
+  await noteProviderAnswered(db, job.workspaceId, job.accountId)
   const remote = enumeration.remote
   const titleMax = adapter.manifest.limits.titleMaxLength
   const findings: Finding[] = []

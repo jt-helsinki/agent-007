@@ -21,7 +21,7 @@ const failure = (fn: () => unknown): NotificationError => {
 
 describe('constants and error type', () => {
   it('lists the kinds exactly', () => {
-    expect([...NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn'])
+    expect([...NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn', 'sync_stale']) // S06 added sync_stale (an account subject, so not a product kind)
     expect([...PRODUCT_NOTIFICATION_KINDS]).toEqual(['product_received', 'ai_ready', 'ai_failed', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn'])
   })
   it('the error carries a name and a code', () => {

@@ -10,9 +10,9 @@
 //   - a rate limit or outage stops the run with the cursor where it was; the caller reschedules (`retry_later`) or retries with backoff.
 // One poller per account: the claim lease in the cursor row (`claimOrdersPoll`); a second concurrent run is `busy` and does nothing.
 import {
-  claimOrdersPoll, ingestOrder, loadAccountForAdapter, rematchUnmatchedLines, releaseOrdersPoll, saveOrdersScan, type Db, type PollClaim,
+  claimOrdersPoll, clearRateLimit, ingestOrder, loadAccountForAdapter, readRateLimit, recordRateLimit, rematchUnmatchedLines, releaseOrdersPoll, saveOrdersScan, type Db, type PollClaim,
 } from '@marketplace/db'
-import { DEFAULT_PAGES_PER_RUN, laterInstant, scanStart, type OrdersCursorState } from '@marketplace/domain'
+import { DEFAULT_PAGES_PER_RUN, isRateLimited, laterInstant, rateLimitRemainingMs, scanStart, type OrdersCursorState } from '@marketplace/domain'
 import { actionForError, callOperation, type OperationInput } from '@marketplace/integrations'
 import type { AccountInfo, ListingAdapterResolver } from '../listings/resolver.ts'
 
@@ -24,16 +24,14 @@ export type PollOutcome =
   | ({ kind: 'completed' } & PollCounts)
   /** The page cap was reached with pages left: the caller queues another run at once. */
   | ({ kind: 'continues' } & PollCounts)
-  | ({ kind: 'retry_later'; seconds: number; code: string } & PollCounts)
+  /** The provider asked us to wait (`seconds` is the shared rate-limit policy's wait: hint, escalation, jitter, cap; `docs/worker.md` *Reliability*). `waiting` is true when the account was still inside an earlier wait and the provider was not called. */
+  | ({ kind: 'retry_later'; seconds: number; code: string; waiting?: boolean } & PollCounts)
   /** The credential was refused even after the resolver's one refresh (M03 marks the account `reauth_required`); polling resumes after a reconnect. */
   | ({ kind: 'auth_expired' } & PollCounts)
   | ({ kind: 'failed'; code: string } & PollCounts)
 
-export type PollDeps = { db: Db; resolver: ListingAdapterResolver | null; now?: () => Date }
+export type PollDeps = { db: Db; resolver: ListingAdapterResolver | null; now?: () => Date; /** Jitter source of the rate-limit policy (tests pin it). */ random?: () => number }
 export type PollInput = { workspaceId: string; accountId: string; correlationId?: string | null; signal?: AbortSignal; maxPages?: number; pageLimit?: number }
-
-const MAX_RETRY_SECONDS = 3600
-const clampSeconds = (s: number | undefined): number => Math.min(MAX_RETRY_SECONDS, Math.max(1, Math.trunc(s ?? 60)))
 
 export async function pollAccountOrders(deps: PollDeps, input: PollInput): Promise<PollOutcome> {
   const { db } = deps
@@ -50,6 +48,9 @@ export async function pollAccountOrders(deps: PollDeps, input: PollInput): Promi
   const { adapter, ctx } = resolved
   if (!adapter.manifest.operations.includes('orders.list') || adapter.manifest.orders.polling !== true) return { kind: 'skipped', code: 'orders_unsupported' }
 
+  // An account still inside a rate-limit wait is not called again (it would only extend the wait): the caller queues the next poll at the end of it.
+  const limited = await readRateLimit(db, input.workspaceId, input.accountId)
+  if (isRateLimited(limited, now())) return { kind: 'retry_later', seconds: Math.max(1, Math.ceil(rateLimitRemainingMs(limited, now()) / 1000)), code: limited!.code, waiting: true, ...counts }
   const claim = await claimOrdersPoll(db, { workspaceId: input.workspaceId, accountId: input.accountId, now: now() })
   if (!claim) return { kind: 'busy' }
   try {
@@ -82,12 +83,16 @@ async function run(deps: PollDeps, input: PollInput, claim: PollClaim, adapter: 
         continue
       }
       switch (actionForError(error)) {
-        case 'retry_later': return { kind: 'retry_later', seconds: clampSeconds(error.retryAfterSeconds), code: error.code, ...counts }
+        case 'retry_later': {
+          const limit = await recordRateLimit(db, { workspaceId: input.workspaceId, accountId: input.accountId, code: error.code === 'rate_limited' ? 'rate_limited' : 'unavailable', hintSeconds: error.retryAfterSeconds, now: now(), ...(deps.random ? { random: deps.random } : {}) })
+          return { kind: 'retry_later', seconds: Math.ceil(limit.delayMs / 1000), code: error.code, ...counts }
+        }
         case 'refresh_auth': return { kind: 'auth_expired', ...counts }
         default: return { kind: 'failed', code: error.code, ...counts }
       }
     }
     const page = result.value
+    if (counts.pages === 0) await clearRateLimit(db, input.workspaceId, input.accountId) // the provider answered: the wait (if any) is over
     // PERSIST the page first (one transaction per order; a transient failure throws and the cursor stays), then move the cursor.
     let maxSeen = scan.max
     for (const order of page.items) {

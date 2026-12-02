@@ -1,11 +1,12 @@
 // Settings and operations functions without TanStack Start, so Vitest runs them against real PostgreSQL (same layering as products.core.ts).
 // `ctx` always comes from the middleware. Nothing here calls Telegram, an AI provider or the filesystem.
-import { readHealthSnapshot, readOperationsSnapshot, saveNotificationSettings, CHAT_ID_PATTERN, type Db, type OperationsSnapshot } from '@marketplace/db'
+import { readHealthSnapshot, readOperationsSnapshot, readSyncHealth, saveNotificationSettings, CHAT_ID_PATTERN, type Db, type OperationsSnapshot } from '@marketplace/db'
 import { randomUUID } from 'node:crypto'
 import type { Ctx } from './ctx'
 import type {
-  AttentionReasonDto, BackupHealthDto, HealthDto, OperationsStatusDto, SaveNotificationsResultDto, TelegramHealthDto, TelegramStateDto, WorkerHealthDto,
+  AttentionReasonDto, BackupHealthDto, HealthDto, OperationsStatusDto, SaveNotificationsResultDto, SyncHealthDto, TelegramHealthDto, TelegramStateDto, WorkerHealthDto,
 } from './operations-dto'
+import { staleSyncSentence } from '@marketplace/domain'
 import { PublicError } from './public-errors'
 
 /** The worker refreshes its heartbeat every 30 s: three missed beats and a margin means it is not running. */
@@ -59,25 +60,42 @@ export function backupHealth(backup: OperationsSnapshot['backup'], now: Date): B
   return { state, finishedAt: r.finishedAt, ageHours: Math.max(0, Math.floor(ageMs / 3_600_000)), stage: r.stage, check: r.check ?? null }
 }
 
-export function attentionReasons(h: Pick<HealthDto, 'worker' | 'telegram' | 'backup' | 'recovery'>): AttentionReasonDto[] {
+export function attentionReasons(h: Pick<HealthDto, 'worker' | 'telegram' | 'backup' | 'recovery'> & { sync?: SyncHealthDto }): AttentionReasonDto[] {
   const out: AttentionReasonDto[] = []
   if (h.recovery.active) out.push({ code: 'recovery_mode', title: 'Recovery mode is on', detail: 'The data was restored from a backup. Check the details against the marketplaces before you resume.' })
   if (h.worker.state === 'stale') out.push({ code: 'worker_stale', title: 'The background worker is not responding', detail: 'Photos from Telegram and notifications wait until it runs again.' })
   if (h.telegram.state === 'unauthorized') out.push({ code: 'telegram_unauthorized', title: 'Telegram rejected the bot token', detail: 'Photos sent to the bot are not received until the token is fixed.' })
   if (h.telegram.state === 'conflict') out.push({ code: 'telegram_conflict', title: 'Another program is reading the Telegram bot', detail: 'A second instance or a webhook is using the same bot, so photos may not arrive.' })
+  const stale = h.sync?.accounts.filter((a) => a.state === 'stale').length ?? 0
+  if (stale > 0) out.push({ code: 'sync_stale', title: 'Sales monitoring is behind', detail: `${staleSyncSentence(stale)} New orders may not be seen, so stock could be out of date. Check the connection on the Accounts screen.` })
+  // The provider's own delay (a rate limit or an outage it reported) is shown as such: nothing to fix on our side, and no alert is sent for it.
+  const delayed = h.sync?.accounts.filter((a) => a.state === 'provider_delay').length ?? 0
+  if (delayed > 0) out.push({ code: 'sync_provider_delay', title: 'A marketplace is slowing down sync', detail: `${delayed === 1 ? '1 account is' : `${delayed} accounts are`} waiting on the marketplace (rate limit or outage). Sync resumes by itself.` })
   if (h.backup.state === 'failed') out.push({ code: 'backup_failed', title: 'The last backup failed', detail: 'Run the backup again and check its output.' })
   if (h.backup.state === 'old') out.push({ code: 'backup_old', title: 'The last backup is more than 48 hours old', detail: 'Run a backup soon.' })
   return out
 }
 
-function healthOf(s: Pick<OperationsSnapshot, 'now' | 'heartbeat' | 'telegramStatus' | 'backup' | 'recovery'>): HealthDto {
-  const base = { worker: workerHealth(s.heartbeat), telegram: telegramHealth(s.telegramStatus), backup: backupHealth(s.backup, s.now), recovery: s.recovery }
+function healthOf(s: Pick<OperationsSnapshot, 'now' | 'heartbeat' | 'telegramStatus' | 'backup' | 'recovery'>, sync: SyncHealthDto): HealthDto {
+  const base = { worker: workerHealth(s.heartbeat), telegram: telegramHealth(s.telegramStatus), backup: backupHealth(s.backup, s.now), recovery: s.recovery, sync }
   return { checkedAt: s.now.toISOString(), ...base, reasons: attentionReasons(base) }
 }
 
 /** Light read for the app-wide banner (worker, Telegram, backup, recovery only). */
 export async function getHealthCore(db: Db, ctx: Ctx): Promise<HealthDto> {
-  return healthOf(await readHealthSnapshot(db, ctx.workspace.id))
+  const snapshot = await readHealthSnapshot(db, ctx.workspace.id)
+  return healthOf(snapshot, await syncHealthOf(db, ctx.workspace.id, snapshot.now))
+}
+
+/** Sync health (task S06, N12) as the wire type: ids, names, ages and fixed codes only. */
+async function syncHealthOf(db: Db, workspaceId: string, now: Date): Promise<SyncHealthDto> {
+  const rows = await readSyncHealth(db, workspaceId, now)
+  return {
+    accounts: rows.map((r) => ({
+      accountId: r.accountId, accountName: r.accountName, scope: r.scope, state: r.state, ageSeconds: r.ageSeconds, thresholdSeconds: r.thresholdSeconds, cause: r.cause,
+      needsReconnect: r.needsReconnect, lastSuccessAt: r.lastSuccessAt?.toISOString() ?? null,
+    })),
+  }
 }
 
 /** Decimal text of a cost in millionths, at least 2 and at most 6 decimals ("0.0123", "12.30"). */
@@ -90,12 +108,13 @@ export function formatMicros(micros: string): string {
 
 export async function getOperationsStatusCore(db: Db, ctx: Ctx): Promise<OperationsStatusDto> {
   const s = await readOperationsSnapshot(db, ctx.workspace.id)
+  const sync = await syncHealthOf(db, ctx.workspace.id, s.now)
   const notif = asObject(s.notificationValue)
   const chatId = typeof notif.chatId === 'string' ? notif.chatId : null
   const ai = asObject(s.aiEnabledValue)
   const aiState = typeof ai.enabled === 'boolean' ? (ai.enabled ? 'enabled' : 'disabled') : 'not_configured'
   return {
-    ...healthOf(s),
+    ...healthOf(s, sync),
     notifications: { enabled: notif.enabled === true && maskChatId(chatId) !== null, chatIdMasked: maskChatId(chatId) },
     ai: {
       enabled: aiState === 'enabled', state: aiState, providerConfigured: false, generations: s.ai.generations, succeeded: s.ai.succeeded, failed: s.ai.failed,

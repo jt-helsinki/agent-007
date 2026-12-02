@@ -1,5 +1,5 @@
 import {
-  claimNotificationAttempt, deferNotificationSend, getNotification, markNotificationSent, markNotificationSuppressed, NonRetryableError, readNotificationProduct,
+  claimNotificationAttempt, deferNotificationSend, getNotification, markNotificationSent, markNotificationSuppressed, NonRetryableError, readNotificationAccountName, readNotificationProduct,
   readNotificationSettings, recordNotificationFailure, releaseNotificationClaim, scrubText, type DbOrTx, type NotificationRecord,
 } from '@marketplace/db'
 import { NOTIFICATION_KINDS, NotificationError, parseNotificationParams, renderNotification, type NotificationKind } from '@marketplace/domain'
@@ -70,7 +70,10 @@ export function createNotificationsSend(deps: NotificationsSendDeps): TaskHandle
         // `needs_title` has no product (the submission has none yet) and echoes nothing from the caption.
         const product = params.productId ? await readNotificationProduct(db, workspaceId, params.productId) : undefined
         if (params.productId && !product) throw new NonRetryableError('product not found')
-        ;({ text, parseMode } = renderNotification(kind, params, { title: product?.title ?? '', sku: product?.sku ?? '', status: product?.status, baseUrl: deps.appUrl() }))
+        // `sync_stale` (S06) is about an account: its name is read now (like a title) and rendered through the same escaping.
+        const accountName = params.accountId ? await readNotificationAccountName(db, workspaceId, params.accountId) : undefined
+        if (params.accountId && accountName === undefined) throw new NonRetryableError('account not found')
+        ;({ text, parseMode } = renderNotification(kind, params, { title: accountName ?? product?.title ?? '', sku: product?.sku ?? '', status: product?.status, baseUrl: deps.appUrl() }))
       } catch (error) {
         if (error instanceof NotificationError) throw new NonRetryableError(`notification cannot be rendered (${error.code})`)
         throw error

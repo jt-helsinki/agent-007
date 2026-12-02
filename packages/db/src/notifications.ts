@@ -5,6 +5,7 @@ import { enqueueJob } from './jobs/enqueue.ts'
 import { describeError } from './jobs/redact.ts'
 import { notifications, settings } from './schema/operations.ts'
 import { products } from './schema/catalog.ts'
+import { marketplaceAccounts } from './schema/marketplace.ts'
 import { telegramSubmissions } from './schema/index.ts'
 
 // Notification persistence (task C06). The `notifications` row is the delivery state of ONE logical event on ONE channel:
@@ -22,7 +23,7 @@ export const TELEGRAM_CHANNEL = 'telegram'
 export const NOTIFICATION_SETTINGS_KEY = 'notifications.telegram'
 
 export class NotificationStoreError extends Error {
-  readonly code: 'product_not_found' | 'submission_not_found' | 'not_found'
+  readonly code: 'product_not_found' | 'submission_not_found' | 'account_not_found' | 'not_found'
   constructor(code: NotificationStoreError['code'], message: string) {
     super(message)
     this.name = 'NotificationStoreError'
@@ -58,7 +59,12 @@ export async function enqueueNotification(tx: Tx, input: EnqueueNotificationInpu
   // The subject must belong to the workspace (a notification never points at another workspace's row).
   let entityType = 'product'
   let entityId: string
-  if (input.kind === 'needs_title') {
+  if (input.kind === 'sync_stale') {
+    const [account] = await tx.select({ id: marketplaceAccounts.id }).from(marketplaceAccounts).where(and(eq(marketplaceAccounts.id, params.accountId!), eq(marketplaceAccounts.workspaceId, input.workspaceId)))
+    if (!account) throw new NotificationStoreError('account_not_found', 'the account does not exist in this workspace')
+    entityType = 'marketplace_account'
+    entityId = account.id
+  } else if (input.kind === 'needs_title') {
     const [submission] = await tx.select({ id: telegramSubmissions.id }).from(telegramSubmissions).where(and(eq(telegramSubmissions.id, params.submissionId!), eq(telegramSubmissions.workspaceId, input.workspaceId)))
     if (!submission) throw new NotificationStoreError('submission_not_found', 'the submission does not exist in this workspace')
     entityType = 'telegram_submission'
@@ -229,6 +235,12 @@ export async function readNotificationProduct(db: DbOrTx, workspaceId: string, p
     .from(products)
     .where(and(eq(products.id, productId), eq(products.workspaceId, workspaceId)))
   return row ? { title: row.title ?? row.originalTitle, sku: row.sku, status: row.status } : undefined
+}
+
+/** Display name of a marketplace account in this workspace, read at send time (task S06: `sync_stale`; never stored on the notification). */
+export async function readNotificationAccountName(db: DbOrTx, workspaceId: string, accountId: string): Promise<string | undefined> {
+  const [row] = await db.select({ name: marketplaceAccounts.displayName }).from(marketplaceAccounts).where(and(eq(marketplaceAccounts.id, accountId), eq(marketplaceAccounts.workspaceId, workspaceId)))
+  return row?.name
 }
 
 /**
