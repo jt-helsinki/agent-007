@@ -32,7 +32,7 @@ import {
   type ListingFacts, type RestockReason, type SaleRefusalCode,
 } from '@marketplace/domain'
 import type { Db, Tx } from './client.ts'
-import { recordAudit } from './audit.ts'
+import { recordAudit, type AuditActor, type AuditSource } from './audit.ts'
 import { applyInventoryMovement, type ProductStock } from './inventory.ts'
 import { requestDelistInTransaction } from './listing-commands.ts'
 import { requestQuantitySyncInTransaction } from './listing-quantity.ts'
@@ -276,11 +276,27 @@ export type RestockSaleInput = {
   readonly restockApproved: boolean
   /** The provider's cancellation or refund event id, or a client key: two partial restocks of one line need different ones; a repeat of the same one is a replay. */
   readonly discriminator: string
+  /** Task S05: who restocked (default the system/worker, the S02 behaviour), where from, and the owner's reason note (stored in the ledger row and the audit event). */
+  readonly actor?: AuditActor
+  readonly source?: AuditSource
+  readonly note?: string
 }
 
 export type RestockSaleResult =
   | { readonly status: 'restocked'; readonly replayed: boolean; readonly movementId: string; readonly product: ProductStock }
   | { readonly status: 'refused'; readonly code: 'restock_not_approved' | 'exceeds_sold' | 'unmatched' }
+
+/** What a line sold and what was already put back: the ledger sums the restock bound is computed from (task S05 shares it with the preview). */
+export async function lineSaleSums(tx: Tx | Db, workspaceId: string, orderLineId: string): Promise<{ sold: number; restocked: number }> {
+  const [sums] = await tx
+    .select({
+      sold: sql<number>`coalesce(sum(-${inventoryMovements.onHandDelta}) filter (where ${inventoryMovements.reason} = 'sale'), 0)::int`,
+      restocked: sql<number>`coalesce(sum(${inventoryMovements.onHandDelta}) filter (where ${inventoryMovements.reason} in ('cancellation', 'return_restock')), 0)::int`,
+    })
+    .from(inventoryMovements)
+    .where(and(eq(inventoryMovements.workspaceId, workspaceId), eq(inventoryMovements.orderLineId, orderLineId)))
+  return { sold: sums?.sold ?? 0, restocked: sums?.restocked ?? 0 }
+}
 
 /**
  * The ledger side of R20: puts units of a SOLD line back on hand (`cancellation` or `return_restock`), only with explicit approval and never
@@ -301,25 +317,19 @@ export async function restockSale(tx: Tx, input: RestockSaleInput): Promise<Rest
   await lockForSale(tx, workspaceId, productId)
   const [existing] = await tx.select({ id: inventoryMovements.id }).from(inventoryMovements).where(and(eq(inventoryMovements.workspaceId, workspaceId), eq(inventoryMovements.idempotencyKey, key)))
   if (!existing && input.restockApproved === true) {
-    const [sums] = await tx
-      .select({
-        sold: sql<number>`coalesce(sum(-${inventoryMovements.onHandDelta}) filter (where ${inventoryMovements.reason} = 'sale'), 0)::int`,
-        restocked: sql<number>`coalesce(sum(${inventoryMovements.onHandDelta}) filter (where ${inventoryMovements.reason} in ('cancellation', 'return_restock')), 0)::int`,
-      })
-      .from(inventoryMovements)
-      .where(and(eq(inventoryMovements.workspaceId, workspaceId), eq(inventoryMovements.orderLineId, orderLineId)))
-    if (input.quantity > restockableUnits(sums?.sold ?? 0, sums?.restocked ?? 0)) return { status: 'refused', code: 'exceeds_sold' }
+    const sums = await lineSaleSums(tx, workspaceId, orderLineId)
+    if (input.quantity > restockableUnits(sums.sold, sums.restocked)) return { status: 'refused', code: 'exceeds_sold' }
   }
   const result = await applyInventoryMovement(tx, {
     workspaceId, productId, idempotencyKey: key,
-    movement: { reason: input.reason, quantity: input.quantity, restockApproved: input.restockApproved === true, orderLineId },
+    movement: { reason: input.reason, quantity: input.quantity, restockApproved: input.restockApproved === true, orderLineId, ...(input.note === undefined ? {} : { note: input.note }) },
   })
   if (result.status === 'invalid') throw new SaleError('invalid_sale', `the restock was refused by the ledger rules (${result.code})`)
   if (result.status === 'conflict') return { status: 'refused', code: 'restock_not_approved' }
   if (!result.replayed) {
     await recordAudit(tx, {
-      workspaceId, actor: { type: 'system' }, source: 'worker', action: 'stock.restocked', targetType: 'product', targetId: productId,
-      change: { orderLineId, movementId: result.movement.id, reason: input.reason, quantity: input.quantity, onHandAfter: result.product.onHand, status: result.product.status }, correlationId: orderLineId,
+      workspaceId, actor: input.actor ?? { type: 'system' }, source: input.source ?? 'worker', action: 'stock.restocked', targetType: 'product', targetId: productId,
+      change: { orderLineId, movementId: result.movement.id, reason: input.reason, quantity: input.quantity, onHandAfter: result.product.onHand, status: result.product.status, ...(input.note === undefined ? {} : { note: input.note }) }, correlationId: orderLineId,
     })
   }
   return { status: 'restocked', replayed: result.replayed, movementId: result.movement.id, product: result.product }
