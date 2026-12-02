@@ -15,6 +15,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedAutomationRouteImport } from './routes/_authed/automation'
 import { Route as AuthedListingsRouteImport } from './routes/_authed/listings'
+import { Route as AuthedReportsRouteImport } from './routes/_authed/reports'
 import { Route as AuthedSalesRouteImport } from './routes/_authed/sales'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
@@ -53,6 +54,11 @@ const AuthedAutomationRoute = AuthedAutomationRouteImport.update({
 const AuthedListingsRoute = AuthedListingsRouteImport.update({
   id: '/listings',
   path: '/listings',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedReportsRoute = AuthedReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSalesRoute = AuthedSalesRouteImport.update({
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
+  '/reports': typeof AuthedReportsRoute
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
+  '/reports': typeof AuthedReportsRoute
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/_authed/automation': typeof AuthedAutomationRoute
   '/_authed/listings': typeof AuthedListingsRoute
+  '/_authed/reports': typeof AuthedReportsRoute
   '/_authed/sales': typeof AuthedSalesRoute
   '/_authed/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/automation'
     | '/listings'
+    | '/reports'
     | '/sales'
     | '/settings'
     | '/api/health'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/automation'
     | '/listings'
+    | '/reports'
     | '/sales'
     | '/settings'
     | '/api/health'
@@ -202,6 +213,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/_authed/automation'
     | '/_authed/listings'
+    | '/_authed/reports'
     | '/_authed/sales'
     | '/_authed/settings'
     | '/api/health'
@@ -268,6 +280,13 @@ declare module '@tanstack/react-router' {
       path: '/listings'
       fullPath: '/listings'
       preLoaderRoute: typeof AuthedListingsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/reports': {
+      id: '/_authed/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof AuthedReportsRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/sales': {
@@ -346,6 +365,7 @@ declare module '@tanstack/react-router' {
 interface AuthedRouteChildren {
   AuthedAutomationRoute: typeof AuthedAutomationRoute
   AuthedListingsRoute: typeof AuthedListingsRoute
+  AuthedReportsRoute: typeof AuthedReportsRoute
   AuthedSalesRoute: typeof AuthedSalesRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
@@ -357,6 +377,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAutomationRoute: AuthedAutomationRoute,
   AuthedListingsRoute: AuthedListingsRoute,
+  AuthedReportsRoute: AuthedReportsRoute,
   AuthedSalesRoute: AuthedSalesRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
   AuthedIndexRoute: AuthedIndexRoute,

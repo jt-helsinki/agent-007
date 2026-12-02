@@ -153,3 +153,7 @@ See AGENTS.md (*Sales*), `docs/ui-data-contract.md` (*Sales*) and `docs/data-mod
 ## Reporting (task RPT01)
 
 See AGENTS.md (*Reporting*) and `docs/reporting.md`. Catalog `packages/domain/src/metrics.ts`, SQL `packages/db/src/reporting.ts` (`runReport`; tests `packages/db/test/reporting.test.ts`, `packages/domain/test/metrics.test.ts`). Never sum across currencies, never read a missing figure as zero, bump the metric version in the catalog and `REPORT_IMPLEMENTATIONS` together, and call it from the web only behind `requireAuth` + `requireWorkspace`.
+
+## Report UI (task RPT02)
+
+See AGENTS.md (*Report UI*) and `docs/ui-data-contract.md` (*Reports*). `getReport` is the only server function; call `runReport` only through it (it does not authenticate). Never add a cross-currency total, never show a missing figure as 0, never hide an ignored URL filter, never swallow a failure. Tests: `apps/web/test/reports.core.test.ts` (real PostgreSQL), `test/ui/reports-lib.test.ts`, `test/ui/reports-screen.test.tsx` (axe light and dark).
