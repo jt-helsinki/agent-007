@@ -13,6 +13,7 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
+import { Route as AuthedAutomationRouteImport } from './routes/_authed/automation'
 import { Route as AuthedListingsRouteImport } from './routes/_authed/listings'
 import { Route as AuthedSalesRouteImport } from './routes/_authed/sales'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
@@ -42,6 +43,11 @@ const SetupRoute = SetupRouteImport.update({
 const AuthedIndexRoute = AuthedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedAutomationRoute = AuthedAutomationRouteImport.update({
+  id: '/automation',
+  path: '/automation',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedListingsRoute = AuthedListingsRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
@@ -138,6 +146,7 @@ export interface FileRoutesById {
   '/_authed': typeof AuthedRouteWithChildren
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/_authed/automation': typeof AuthedAutomationRoute
   '/_authed/listings': typeof AuthedListingsRoute
   '/_authed/sales': typeof AuthedSalesRoute
   '/_authed/settings': typeof AuthedSettingsRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/setup'
+    | '/automation'
     | '/listings'
     | '/sales'
     | '/settings'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/setup'
+    | '/automation'
     | '/listings'
     | '/sales'
     | '/settings'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/_authed'
     | '/login'
     | '/setup'
+    | '/_authed/automation'
     | '/_authed/listings'
     | '/_authed/sales'
     | '/_authed/settings'
@@ -242,6 +254,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthedIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/automation': {
+      id: '/_authed/automation'
+      path: '/automation'
+      fullPath: '/automation'
+      preLoaderRoute: typeof AuthedAutomationRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/listings': {
@@ -325,6 +344,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthedRouteChildren {
+  AuthedAutomationRoute: typeof AuthedAutomationRoute
   AuthedListingsRoute: typeof AuthedListingsRoute
   AuthedSalesRoute: typeof AuthedSalesRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
@@ -335,6 +355,7 @@ interface AuthedRouteChildren {
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedAutomationRoute: AuthedAutomationRoute,
   AuthedListingsRoute: AuthedListingsRoute,
   AuthedSalesRoute: AuthedSalesRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,

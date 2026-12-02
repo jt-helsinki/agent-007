@@ -1,4 +1,4 @@
-# DESIGN.md: Product UI as built (tasks I05, M04, M03, S05)
+# DESIGN.md: Product UI as built (tasks I05, M04, M03, S05, OPS01)
 
 > Derived from the source tokens (`apps/web/src/styles/theme.css`, `globals.css`) and the components under `apps/web/src/components`. It must be regenerated from those files when they change, not forked or edited by hand. Measured values (contrast, target sizes) are recorded in the I05 report, not here.
 
@@ -67,6 +67,7 @@ This file describes what the shipped code does: tokens from `apps/web/src/styles
 | Sale drawer | `SideDrawer` (`side-drawer.tsx`, `sale-detail-drawer.tsx`) | Right-hand modal like the channel panel (focus trapped, Escape and outside click close it, asks first when a correction or restock form holds input). Sections: Order, Line item, Money (figures, finance timeline, correction form), Stock (movements, restock panel), Removal on other marketplaces, History. |
 | Manual sale | `Modal` + `Dialog` (`manual-sale-dialog.tsx`) | Form, preview, explicit confirm, result. Fields become read-only (not disabled) after the preview; once a record was attempted the request is fixed under its idempotency key and only "Start a new form" changes it. |
 | Conflicts | tab panel + `SideDrawer` (`conflicts-panel.tsx`, `conflict-drawer.tsx`) | Cards (open first), drawer with the two orders side by side, stock now, a `RadioGroup` of the four kinds and a note. Count badge on the tab (the library's own `badge` prop is hidden below md, so a local `Badge` is used). |
+| Automation (OPS01) | `AutomationScreen` (`components/screens/automation-view.tsx`), tabs Status / Tasks / Alerts | Status: attention list (`Notice`), worker and sync rows with `DisplayBadge`, figure tiles (`dl`), repairs with `ConfirmDialog`. Tasks: native `SelectField` filters, semantic `<table>` in a focusable named region from `md`, one card per task below, `Pager`. Task drawer: `SideDrawer` with Summary, Retry (explicit `ConfirmDialog` stating the effect), Marketplace change, Retry history and on-demand Linked activity. Alerts: delivery list with per-row "Send again", failed photos with "Try again". |
 | Tooltips | `Tooltip` (library) | Not used by the product screens yet; essential information is never placed in a tooltip. |
 
 ## Status patterns
@@ -193,3 +194,24 @@ Empty states teach the next step: Overview ("Add your first product"), Products 
 - Target size: every visible button, link, tab, select and text input in every scenario is at least 24px high and wide. The only measured elements under 24px are the visually hidden native checkbox and radio inputs (13x13), whose labels are the real targets (checkbox label 302x80 at 360px and 583x40 at 1280px; radio labels 328x60 and 609x40), and the skip link while it is not focused (32x16).
 - Focus: opening a drawer puts focus on the dialog; Escape returns it to the order reference button (cards, 360px) or to the grid row (1280px, where the row holds focus); the manual sale preview moves focus to "What would happen", the result to "Sale recorded"; the restock preview to its heading and the result to "Units put back in stock"; closing the manual sale dialog returns focus to "Record a manual sale". When the opener is gone the page title takes focus (seen in Chrome before the opener got its marker, and covered by `restoreFocus`).
 - Not measured: a real server and database, touch targets on a real device, a real screen reader, Firefox and Safari, long real order references beyond the one wrapping row in the fixture.
+
+## Automation (OPS01; text + icon + colour; maps in `lib/automation-messages.ts`, a test covers every code)
+
+| Kind | Values (label, icon, colour) |
+|---|---|
+| Task status | Waiting (Clock, gray) / Retrying (RefreshCw01, warning: a waiting task that already failed an attempt) / Running (RefreshCw01, brand) / Done (CheckCircle, success) / Failed (XCircle, error) / Cancelled (Minus, gray) |
+| Retry outcome | Will retry (warning) / Waiting for the marketplace (gray) / Gave up (error) / Cannot succeed (error) |
+| Marketplace change | Waiting / In progress / Done / Failed / Outcome not confirmed (HelpCircle, warning, with "The marketplace may or may not have applied it...") / Cancelled |
+| Alert delivery | Waiting to send (gray) / Sent (success) / Not sent (error) / Held back (Bell01, warning) |
+| Sync | Up to date (success) / Behind (warning) / Marketplace is slow (gray, the provider's own delay) |
+
+Failure reasons are sentences from fixed codes (never provider text); a code this build does not know reads "does not recognise ... not confirmed". A retry the server will refuse is not offered: the drawer shows the sentence instead of the button. Every repair and the retry ask first and name the effect.
+
+## Measured (OPS01 frontend pass, headless Chrome 360px and 1280px, light and dark, real Automation components with fake data, no app shell)
+
+- Method: temporary Vite harness (deleted afterwards) rendering `AutomationScreen` with a fake `AutomationApi`; Chrome driven over the DevTools protocol, light and dark through emulated `prefers-color-scheme`; contrast computed from rendered colours (canvas-resolved sRGB, background composited through the ancestors, the drawer scanned on its own). Scenarios: Status (every attention item), Tasks, Alerts, and the task drawer with linked activity open.
+- Contrast, lowest text per scenario: light 4.72:1 (the success "Running" badge) to 4.74:1; dark 4.96:1 (the primary "Retry this task" button) and 8.13:1 elsewhere. All meet WCAG AA.
+- 360px: no horizontal overflow in any scenario (document scroll width 360 of 360; 1280px: equal to the viewport less the scrollbar). Tasks become cards below `md`, the drawer fills the width.
+- Target size: no visible button, link, tab or select under 24px in any scenario.
+- Focus: opening a task puts focus inside the dialog; Escape returns focus to the task button that opened it.
+- Not measured: the real app shell and route, a real server and database, touch targets on a real device, a screen reader, Firefox and Safari. Known gaps: the Tasks tab has no account filter control (the URL and server accept `account`); the Status tab polls every 30 s only while visible; the overview's lag and long-running figures come from ledger rows, so a row that disagrees with the queue shows until "Check the job record" is run.
