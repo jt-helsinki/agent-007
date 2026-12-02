@@ -18,6 +18,8 @@ export const JOB_TYPE_LABEL: Record<string, string> = {
   'media.derive_image': 'Prepare photo sizes',
   'storage.sweep_tmp': 'Clean temporary files',
   'storage.report_orphans': 'Check for unused files',
+  'reports.generate_export': 'Prepare a report export',
+  'reports.sweep_exports': 'Remove expired report exports',
   'notifications.send': 'Send an alert',
   'ai.generate_suggestions': 'Write AI suggestions',
   'listing.publish': 'Publish a listing',

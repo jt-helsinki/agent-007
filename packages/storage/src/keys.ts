@@ -5,7 +5,7 @@ const EXT = /^[a-z0-9]{1,5}$/
 const VARIANT = /^[a-z0-9][a-z0-9-]{0,31}$/
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
-export const KEY_ROOTS = ['originals', 'derivatives'] as const
+export const KEY_ROOTS = ['originals', 'derivatives', 'exports'] as const
 export const MAX_KEY_LENGTH = 512
 
 /**
@@ -45,4 +45,18 @@ export function derivativeKey(parts: ImageKeyParts & { variant: string }): strin
   check(parts)
   if (!VARIANT.test(parts.variant)) throw new StorageError('invalid_key')
   return validateKey(`derivatives/${parts.workspaceId}/${parts.productId}/${parts.imageId}/${parts.variant}.${parts.ext}`)
+}
+
+export interface ExportKeyParts {
+  workspaceId: string
+  /** The `report_exports.id` (a database-generated random UUID, so the key is unguessable). */
+  exportId: string
+  ext: string
+}
+
+/** Task RPT03: `exports/<workspaceId>/<exportId>.<ext>`. One file per export row, never served directly (docs/storage.md). */
+export function exportKey(parts: ExportKeyParts): string {
+  for (const id of [parts.workspaceId, parts.exportId]) if (!UUID.test(id)) throw new StorageError('invalid_key')
+  if (!EXT.test(parts.ext)) throw new StorageError('invalid_key')
+  return validateKey(`exports/${parts.workspaceId}/${parts.exportId}.${parts.ext}`)
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { derivativeKey, originalKey, validateKey } from '../src/index.ts'
+import { derivativeKey, exportKey, originalKey, validateKey } from '../src/index.ts'
 
 const ws = '11111111-1111-4111-8111-111111111111'
 const pr = '22222222-2222-4222-8222-222222222222'
@@ -25,5 +25,18 @@ describe('key validation', () => {
     expect(() => originalKey({ workspaceId: '../x', productId: pr, imageId: im, ext: 'jpg' })).toThrow()
     expect(() => originalKey({ workspaceId: ws, productId: pr, imageId: im, ext: 'j/pg' })).toThrow()
     expect(() => derivativeKey({ workspaceId: ws, productId: pr, imageId: im, ext: 'jpg', variant: '../x' })).toThrow()
+  })
+})
+
+describe('exportKey (task RPT03)', () => {
+  const ex = '22222222-2222-4222-8222-222222222222'
+  it('builds exports/<workspace>/<export>.<ext> and validates', () => {
+    expect(exportKey({ workspaceId: ws, exportId: ex, ext: 'xlsx' })).toBe(`exports/${ws}/${ex}.xlsx`)
+    expect(validateKey(`exports/${ws}/${ex}.csv`)).toBe(`exports/${ws}/${ex}.csv`)
+  })
+  it('refuses a bad id or extension', () => {
+    expect(() => exportKey({ workspaceId: 'x', exportId: ex, ext: 'csv' })).toThrow()
+    expect(() => exportKey({ workspaceId: ws, exportId: '../..', ext: 'csv' })).toThrow()
+    expect(() => exportKey({ workspaceId: ws, exportId: ex, ext: 'c/v' })).toThrow()
   })
 })

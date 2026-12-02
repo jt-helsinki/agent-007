@@ -150,3 +150,8 @@ export type {
   Amount, MetricResult, SalesRevenueRow, SalesRevenueResult, ContributionRow, FeesRefundsRow, ValuationRow, AgeBucketRow, InventoryAgeRow, SellThroughRow, CoverageRow, CoverageData,
   AutomationData, ReportMetrics, ReportRun,
 } from './reporting.ts'
+export {
+  createReportExport, getReportExport, listReportExports, claimReportExport, releaseReportExport, markReportExportReady, markReportExportFailed, listExpiredExports, markReportExportExpired,
+  failStuckReportExports, knownExportKeys, readRetentionDays, normaliseMetricIds, ReportExportError, EXPORT_QUEUE, EXPORT_SWEEP_JOB_KEY, EXPORT_SWEEP_INTERVAL_MS, EXPORT_LIST_LIMIT,
+} from './report-exports.ts'
+export type { ReportExportRow, ReportExportErrorCode, CreateReportExportInput, ExportClaimResult, ReadyInput, ExpiredExport } from './report-exports.ts'

@@ -153,3 +153,7 @@ See AGENTS.md (*Sales*), `docs/ui-data-contract.md` (*Sales*) and `docs/data-mod
 ## Reporting (task RPT01)
 
 See AGENTS.md (*Reporting*) and `docs/reporting.md`. Catalog `packages/domain/src/metrics.ts`, SQL `packages/db/src/reporting.ts` (`runReport`; tests `packages/db/test/reporting.test.ts`, `packages/domain/test/metrics.test.ts`). Never sum across currencies, never read a missing figure as zero, bump the metric version in the catalog and `REPORT_IMPLEMENTATIONS` together, and call it from the web only behind `requireAuth` + `requireWorkspace`.
+
+## Report exports (task RPT03)
+
+See AGENTS.md (*Report exports*) and `docs/reporting.md` (*Exports*). Files go through `@marketplace/storage` under `exports/<workspace>/<exportId>.<ext>` (never served directly; only `GET /api/exports/$id` after a lookup by id AND workspace). Generation is the worker job `reports.generate_export` (enqueued with `enqueueJob` in the request transaction); retention default 7 days, settings key `reports.exports` `{ retentionDays }` (1 to 90). No new environment variable. Tests: `packages/db/test/report-exports.test.ts`, `apps/worker/test/report-export.test.ts`, `apps/web/test/report-export.core.test.ts`, `apps/web/test/ui/export-report-button.test.tsx`.

@@ -24,6 +24,7 @@ import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
 import { ensureListingMaintenanceScheduled } from './tasks/listing-maintenance.ts'
 import { ensureOrdersScheduled } from './tasks/orders.ts'
 import { ensureReconcileScheduled } from './tasks/reconcile.ts'
+import { ensureExportSweepScheduled } from './tasks/exports.ts'
 import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
@@ -183,6 +184,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     // The 6-hour tmp sweep is an application schedule (docs/worker.md): seed its self-rescheduling chain, idempotently. Before the
     // owner exists there is no workspace to attach the job to; the heartbeat tick below tries again until it works.
     let sweepSeeded = !services.sweepTmp
+    let exportSweepSeeded = !services.storage // task RPT03: the expired-export sweep needs storage
     // Only when a credential key is configured (without one no account can exist): a worker without it has nothing to maintain, and a standing job would
     // keep every test that waits for an empty queue from ever seeing one.
     let maintenanceSeeded = !settings.credentialKeys
@@ -191,6 +193,12 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     let ordersSeeded = !settings.credentialKeys
     let reconcileSeeded = !settings.credentialKeys
     const seedSweep = () => {
+      if (!exportSweepSeeded) {
+        ensureExportSweepScheduled(db).then(
+          (ok) => void (exportSweepSeeded = ok),
+          (error) => log(`worker: could not schedule the export sweep: ${describe(error)}`),
+        )
+      }
       if (!sweepSeeded) {
         ensureSweepScheduled(db).then(
           (ok) => void (sweepSeeded = ok),
