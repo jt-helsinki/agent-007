@@ -670,6 +670,7 @@ describe('version checks on every versioned table', () => {
       operation_intents: () => db.insert(s.operationIntents).values({ workspaceId: w, operationKey: 'k', operationType: 'delist', targetType: 'listing', version: 0 }),
       job_records: () => db.insert(s.jobRecords).values({ workspaceId: w, jobType: 'sync', version: 0 }),
       report_definitions: () => db.insert(s.reportDefinitions).values({ workspaceId: w, name: 'r', metricVersion: 1, ownerUserId: owner.id, version: 0 }),
+      report_exports: () => db.insert(s.reportExports).values({ workspaceId: w, requestedByUserId: owner.id, format: 'csv', scope: {}, metricIds: [], retentionDays: 7, version: 0 }),
       settings: () => db.insert(s.settings).values({ workspaceId: w, key: 'k', value: 1, version: 0 }),
     }
     const { rows } = await pool.query(`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'version'`)

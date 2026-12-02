@@ -134,6 +134,12 @@ export const TASKS = {
   /** Hourly, self-rescheduling: queues one `listing.reconcile_account` for each enabled, connected account. */
   'listing.reconcile_schedule': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
   // --- end S04 ---
+  // --- Report exports (task RPT03): ids only (the validated scope lives in the `report_exports` row). Queue `reports:export` runs one at a time (memory). Handlers: apps/worker/src/exports/.
+  /** Re-runs the stored scope through `runReport`, writes the CSV, XLSX or PDF file to private storage and marks the export `ready` (or `failed` with a fixed code). Idempotent by the export row. */
+  'reports.generate_export': task({ schema: z.object({ workspaceId: z.uuid(), exportId: z.uuid() }).strict(), maxAttempts: 4, priority: 'low' }),
+  /** Hourly, self-rescheduling: deletes the files of expired exports and marks the rows `expired`; marks exports stuck in requested or generating `failed` (`timed_out`). */
+  'reports.sweep_exports': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
+  // --- end RPT03 ---
 } as const satisfies Record<string, TaskDefinition>
 
 export type TaskName = keyof typeof TASKS

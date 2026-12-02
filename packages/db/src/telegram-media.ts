@@ -13,6 +13,7 @@ import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit } from './audit.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
 import { MAX_IMAGES_PER_PRODUCT } from './product-images.ts'
+import { knownExportKeys } from './report-exports.ts'
 import { FILE_ERROR_CANCELLED, FILE_ERROR_LATE, FILE_ERROR_PRODUCT_CLOSED, heldBackCode } from './telegram-file-errors.ts'
 import { inTransaction } from './tx.ts'
 import { productImages, products, telegramFiles, telegramMessages, telegramSubmissions } from './schema/index.ts'
@@ -233,7 +234,7 @@ export async function telegramPhotoCounts(db: DbOrTx, workspaceId: string, submi
   return { total: r?.total ?? 0, pending: r?.pending ?? 0, downloaded: r?.downloaded ?? 0, failed: r?.failed ?? 0, imagesReady: r?.ready ?? 0, imagesPending: r?.img_pending ?? 0, imagesFailed: r?.img_failed ?? 0 }
 }
 
-/** Every storage key a database row refers to (originals and derivatives): the `knownKeys` of the orphan report. */
+/** Every storage key a database row refers to (originals, derivatives and, since RPT03, report export files): the `knownKeys` of the orphan report. */
 export async function knownImageKeys(db: DbOrTx): Promise<Set<string>> {
   const rows = await db.select({ storageKey: productImages.storageKey, variants: productImages.variants }).from(productImages)
   const keys = new Set<string>()
@@ -242,6 +243,7 @@ export async function knownImageKeys(db: DbOrTx): Promise<Set<string>> {
     // Stryker disable next-line ConditionalExpression: the column is a validated array; for any other value the loop would find no keys anyway
     if (Array.isArray(row.variants)) for (const v of row.variants as Array<{ key?: unknown }>) if (typeof v.key === 'string') keys.add(v.key)
   }
+  for (const key of await knownExportKeys(db)) keys.add(key)
   return keys
 }
 

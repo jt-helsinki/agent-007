@@ -87,7 +87,7 @@ const noSecrets = async () => {
 }
 /** Waits until no job is queued or running, then a moment more, so "nothing was sent" is asserted after the system settled. */
 const settle = async () => {
-  await until('all jobs finished', async () => (await h.owner.query(`select count(*)::int as n from job_records where status in ('queued', 'running') and job_type <> 'storage.sweep_tmp'`)).rows[0].n === 0 || undefined, 40_000)
+  await until('all jobs finished', async () => (await h.owner.query(`select count(*)::int as n from job_records where status in ('queued', 'running') and job_type not in ('storage.sweep_tmp', 'reports.sweep_exports')`)).rows[0].n === 0 || undefined, 40_000)
   await new Promise((r) => setTimeout(r, 800))
 }
 
@@ -239,7 +239,7 @@ describe('Telegram intake to notification, through the real worker', { skip: ski
       await enqueueJob(tx, { workspaceId, task: 'notifications.send', payload: { workspaceId, notificationId: n.id as string } })
       await enqueueJob(tx, { workspaceId, task: 'media.download_file', payload: { workspaceId, fileRowId: f.id as string } })
     })
-    await until('the redelivered jobs ran', async () => (await h.owner.query(`select count(*)::int as n from job_records where status in ('queued', 'running') and job_type <> 'storage.sweep_tmp'`)).rows[0].n === 0 || undefined, 40_000)
+    await until('the redelivered jobs ran', async () => (await h.owner.query(`select count(*)::int as n from job_records where status in ('queued', 'running') and job_type not in ('storage.sweep_tmp', 'reports.sweep_exports')`)).rows[0].n === 0 || undefined, 40_000)
     await settle()
     assert.equal(sender.sent.length, 1)
     assert.equal(env.fake.calls, callsBefore, 'no second download')

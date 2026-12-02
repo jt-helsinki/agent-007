@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 // getSession only reports the caller's own session (null when none) and is used by the route guards.
 const PUBLIC_SERVER_FUNCTIONS = new Set(['getSetupState', 'getSession', 'setupOwner'])
 // Files under src/routes that may declare `server:` handlers (raw HTTP routes bypass requireAuth). Review before adding.
-const SERVER_ROUTES = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts', 'routes/api.images.$id.$variant.ts', 'routes/api.products.$productId.images.ts', 'routes/api.oauth.callback.ts'])
+const SERVER_ROUTES = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts', 'routes/api.images.$id.$variant.ts', 'routes/api.products.$productId.images.ts', 'routes/api.oauth.callback.ts', 'routes/api.exports.$id.ts'])
 // Server routes that carry no data of their own: the Better Auth endpoints (their own checks) and the health probe. Every OTHER server route must call routeContext.
 const SERVER_ROUTES_WITHOUT_ROUTE_CONTEXT = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts'])
 
@@ -42,7 +42,7 @@ describe('server function authorization guard', () => {
 
   it('scans the source tree', () => {
     expect(files.length).toBeGreaterThan(10)
-    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner', 'getListingMatrix', 'listListings', 'getListingChannel', 'updateListingOverrides', 'approveListingRevisions', 'previewListingCommands', 'requestListingCommands', 'beginAccountAuth', 'listMarketplaceAccounts', 'setMarketplaceAccountEnabled', 'disconnectMarketplaceAccount', 'checkAccountHealth', 'getReport']))
+    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner', 'getListingMatrix', 'listListings', 'getListingChannel', 'updateListingOverrides', 'approveListingRevisions', 'previewListingCommands', 'requestListingCommands', 'beginAccountAuth', 'listMarketplaceAccounts', 'setMarketplaceAccountEnabled', 'disconnectMarketplaceAccount', 'checkAccountHealth', 'getReport', 'requestReportExport', 'listReportExports', 'getReportExport']))
   })
 
   it('does not alias createServerFn on import', () => {
