@@ -6,10 +6,11 @@ import { and, desc, eq, inArray, isNotNull, lte, lt, sql } from 'drizzle-orm'
 import {
   EXPORT_MAX_OPEN, METRIC_CATALOG, isMetricId, resolveScope, retentionDaysFrom, EXPORT_SETTINGS_KEY, type ExportErrorCode, type ExportFormat, type ExportStatus, type MetricId, type ReportScope, type ScopeInput, type ScopeRefusal,
 } from '@marketplace/domain'
-import type { Db, DbOrTx } from './client.ts'
+import type { Db, DbOrTx, Tx } from './client.ts'
 import { recordAudit, type AuditActor } from './audit.ts'
 import { enqueueJob } from './jobs/enqueue.ts'
-import { reportExports, settings, workspaces } from './schema/index.ts'
+import { enqueueNotification } from './notifications.ts'
+import { reportExports, savedReportRuns, settings, workspaces } from './schema/index.ts'
 
 export type ReportExportRow = Omit<typeof reportExports.$inferSelect, 'scope' | 'metricIds' | 'format' | 'status' | 'errorCode'> & {
   format: ExportFormat
@@ -51,6 +52,8 @@ export type CreateReportExportInput = {
   scope: ScopeInput
   metricIds?: readonly string[]
   correlationId?: string
+  /** Task RPT04: the scheduler requests exports as the system, outside the owner's open-export limit (it is bounded by the schedule cap). Default: the user, limited. */
+  scheduled?: boolean
 }
 
 /**
@@ -59,29 +62,34 @@ export type CreateReportExportInput = {
  * At most `EXPORT_MAX_OPEN` exports may be requested or generating at once (counted under a row lock of the workspace, so two requests cannot both slip in).
  */
 export async function createReportExport(db: Db, input: CreateReportExportInput): Promise<ReportExportRow> {
+  return db.transaction((tx) => createReportExportTx(tx, input))
+}
+
+/** `createReportExport` in the CALLER'S transaction (the saved-report runs link the export in the same transaction). */
+export async function createReportExportTx(tx: Tx, input: CreateReportExportInput): Promise<ReportExportRow> {
   const metricIds = normaliseMetricIds(input.metricIds)
-  return db.transaction(async (tx) => {
-    const [workspace] = await tx.select({ timezone: workspaces.timezone }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).for('update')
-    if (!workspace) throw new ReportExportError('not_found')
-    const resolved = resolveScope(input.scope, { timezone: workspace.timezone })
-    if (!resolved.ok) throw new ReportExportError(resolved.code)
+  const [workspace] = await tx.select({ timezone: workspaces.timezone }).from(workspaces).where(eq(workspaces.id, input.workspaceId)).for('update')
+  if (!workspace) throw new ReportExportError('not_found')
+  const resolved = resolveScope(input.scope, { timezone: workspace.timezone })
+  if (!resolved.ok) throw new ReportExportError(resolved.code)
+  if (!input.scheduled) {
     const [open] = await tx.select({ n: sql<number>`count(*)::int` }).from(reportExports).where(and(eq(reportExports.workspaceId, input.workspaceId), inArray(reportExports.status, ['requested', 'generating'])))
     if ((open?.n ?? 0) >= EXPORT_MAX_OPEN) throw new ReportExportError('too_many_open')
-    const retentionDays = await readRetentionDays(tx, input.workspaceId)
-    const [created] = await tx.insert(reportExports).values({
-      workspaceId: input.workspaceId, requestedByUserId: input.actorUserId, format: input.format, scope: resolved.scope, metricIds, retentionDays,
-    }).returning()
-    const row = rowOf(created!)
-    await enqueueJob(tx, {
-      workspaceId: input.workspaceId, task: 'reports.generate_export', payload: { workspaceId: input.workspaceId, exportId: row.id }, jobKey: row.id,
-      queueName: EXPORT_QUEUE, entity: { type: 'report_export', id: row.id }, ...(input.correlationId ? { correlationId: input.correlationId } : {}),
-    })
-    await recordAudit(tx, {
-      workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: 'ui', action: 'report_export.requested', targetType: 'report_export', targetId: row.id,
-      change: { format: row.format, metrics: metricIds, from: resolved.scope.from, to: resolved.scope.to, retentionDays }, correlationId: input.correlationId ?? null,
-    })
-    return row
+  }
+  const retentionDays = await readRetentionDays(tx, input.workspaceId)
+  const [created] = await tx.insert(reportExports).values({
+    workspaceId: input.workspaceId, requestedByUserId: input.actorUserId, format: input.format, scope: resolved.scope, metricIds, retentionDays,
+  }).returning()
+  const row = rowOf(created!)
+  await enqueueJob(tx, {
+    workspaceId: input.workspaceId, task: 'reports.generate_export', payload: { workspaceId: input.workspaceId, exportId: row.id }, jobKey: row.id,
+    queueName: EXPORT_QUEUE, entity: { type: 'report_export', id: row.id }, ...(input.correlationId ? { correlationId: input.correlationId } : {}),
   })
+  await recordAudit(tx, {
+    workspaceId: input.workspaceId, actor: input.scheduled ? { type: 'system' } : { type: 'user', userId: input.actorUserId }, source: input.scheduled ? 'worker' : 'ui', action: 'report_export.requested', targetType: 'report_export', targetId: row.id,
+    change: { format: row.format, metrics: metricIds, from: resolved.scope.from, to: resolved.scope.to, retentionDays, ...(input.scheduled ? { scheduled: true } : {}) }, correlationId: input.correlationId ?? null,
+  })
+  return row
 }
 
 /** The workspace's retention setting (`reports.exports`), bounded; anything invalid or absent gives the default. */
@@ -131,6 +139,10 @@ export async function markReportExportReady(db: Db, input: ReadyInput): Promise<
     }).where(and(eq(reportExports.workspaceId, input.workspaceId), eq(reportExports.id, input.id), eq(reportExports.status, 'generating'))).returning()
     if (!row) return null
     await recordAudit(tx, { workspaceId: input.workspaceId, actor: workerActor, source: 'worker', action: 'report_export.ready', targetType: 'report_export', targetId: input.id, change: { format: row.format, bytes: input.bytes, rows: input.rowCount } })
+    // Task RPT04: a SCHEDULED run of a saved report tells the owner ONE time (dedup per export) in the SAME transaction: if it cannot be queued the whole step rolls back and the
+    // job retries, so a ready scheduled file is never silent. Ids only; no title, name or file content.
+    const [run] = await tx.select({ id: savedReportRuns.id }).from(savedReportRuns).where(and(eq(savedReportRuns.workspaceId, input.workspaceId), eq(savedReportRuns.exportId, input.id), eq(savedReportRuns.trigger, 'schedule')))
+    if (run) await enqueueNotification(tx, { workspaceId: input.workspaceId, kind: 'report_ready', params: { exportId: input.id }, correlationId: input.id })
     return rowOf(row)
   })
 }

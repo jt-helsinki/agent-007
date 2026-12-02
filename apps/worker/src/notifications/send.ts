@@ -1,5 +1,5 @@
 import {
-  claimNotificationAttempt, deferNotificationSend, getNotification, markNotificationSent, markNotificationSuppressed, NonRetryableError, readNotificationAccountName, readNotificationProduct,
+  claimNotificationAttempt, deferNotificationSend, getNotification, markNotificationSent, markNotificationSuppressed, NonRetryableError, readNotificationAccountName, readNotificationExportExists, readNotificationProduct,
   readNotificationSettings, recordNotificationFailure, releaseNotificationClaim, scrubText, type DbOrTx, type NotificationRecord,
 } from '@marketplace/db'
 import { NOTIFICATION_KINDS, NotificationError, parseNotificationParams, renderNotification, type NotificationKind } from '@marketplace/domain'
@@ -73,6 +73,8 @@ export function createNotificationsSend(deps: NotificationsSendDeps): TaskHandle
         // `sync_stale` (S06) is about an account: its name is read now (like a title) and rendered through the same escaping.
         const accountName = params.accountId ? await readNotificationAccountName(db, workspaceId, params.accountId) : undefined
         if (params.accountId && accountName === undefined) throw new NonRetryableError('account not found')
+        // `report_ready` (RPT04) is about an export: it must exist in this workspace; nothing from it is rendered.
+        if (params.exportId && !(await readNotificationExportExists(db, workspaceId, params.exportId))) throw new NonRetryableError('export not found')
         ;({ text, parseMode } = renderNotification(kind, params, { title: accountName ?? product?.title ?? '', sku: product?.sku ?? '', status: product?.status, baseUrl: deps.appUrl() }))
       } catch (error) {
         if (error instanceof NotificationError) throw new NonRetryableError(`notification cannot be rendered (${error.code})`)

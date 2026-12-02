@@ -39,7 +39,7 @@ export type {
 } from './ai-suggestions.ts'
 export {
   enqueueNotification, notifyHeldBack, getNotification, claimNotificationAttempt, markNotificationSent, markNotificationSuppressed, recordNotificationFailure,
-  readNotificationSettings, readNotificationProduct, readNotificationAccountName, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
+  readNotificationSettings, readNotificationProduct, readNotificationAccountName, readNotificationExportExists, releaseNotificationClaim, resendNotification, reconcilePendingNotifications, deferNotificationSend, CLAIM_LEASE_MS, NotificationStoreError, TELEGRAM_CHANNEL, NOTIFICATION_SETTINGS_KEY,
 } from './notifications.ts'
 export type { EnqueueNotificationInput, EnqueuedNotification, NotificationRecord, NotificationSettings, NotificationProduct } from './notifications.ts'
 export {
@@ -152,6 +152,13 @@ export type {
 } from './reporting.ts'
 export {
   createReportExport, getReportExport, listReportExports, claimReportExport, releaseReportExport, markReportExportReady, markReportExportFailed, listExpiredExports, markReportExportExpired,
-  failStuckReportExports, knownExportKeys, readRetentionDays, normaliseMetricIds, ReportExportError, EXPORT_QUEUE, EXPORT_SWEEP_JOB_KEY, EXPORT_SWEEP_INTERVAL_MS, EXPORT_LIST_LIMIT,
+  failStuckReportExports, createReportExportTx, knownExportKeys, readRetentionDays, normaliseMetricIds, ReportExportError, EXPORT_QUEUE, EXPORT_SWEEP_JOB_KEY, EXPORT_SWEEP_INTERVAL_MS, EXPORT_LIST_LIMIT,
 } from './report-exports.ts'
 export type { ReportExportRow, ReportExportErrorCode, CreateReportExportInput, ExportClaimResult, ReadyInput, ExpiredExport } from './report-exports.ts'
+export {
+  createSavedReport, updateSavedReport, deleteSavedReport, getSavedReport, listSavedReports, listSavedReportRuns, latestSavedReportRuns, requestSavedReportRun, runDueSavedReport, runDueSavedReports,
+  pruneSavedReportRuns, toSavedReportRow, SavedReportError, SAVED_REPORT_SCHEDULE_JOB_KEY, SAVED_REPORT_SCHEDULE_INTERVAL_MS, SAVED_REPORT_RUN_RETENTION_DAYS,
+} from './saved-reports.ts'
+export type {
+  SavedReportRow, SavedReportRunRow, SavedReportErrorCode, CreateSavedReportInput, UpdateSavedReportInput, UpdateSavedReportResult, DueRunResult, DueRunsSummary,
+} from './saved-reports.ts'

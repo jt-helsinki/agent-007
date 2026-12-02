@@ -10,7 +10,7 @@
 
 import { PRODUCT_STATUSES } from './values.ts'
 
-export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn', 'sync_stale'] as const
+export const NOTIFICATION_KINDS = ['product_received', 'ai_ready', 'ai_failed', 'needs_title', 'late_needs_confirmation', 'order_conflict', 'listing_withdrawn', 'sync_stale', 'report_ready'] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 
 export const NOTIFICATION_LOCALES = ['en'] as const
@@ -43,6 +43,8 @@ export type NotificationParams = {
   accountId?: string
   /** sync_stale: which sync is behind. */
   syncScope?: 'orders' | 'reconcile'
+  /** report_ready (task RPT04): the export a SCHEDULED saved report produced (id only: no report name, no file content). One notification per export. */
+  exportId?: string
 }
 
 /** Kinds whose subject is a product that must exist (and be read at send time for the title and SKU). */
@@ -84,6 +86,10 @@ export function parseNotificationParams(kind: NotificationKind, input: unknown):
   }
   if (kind === 'needs_title') {
     params.submissionId = uuid('submissionId')
+    return params
+  }
+  if (kind === 'report_ready') {
+    params.exportId = uuid('exportId')
     return params
   }
   params.productId = uuid('productId')
@@ -130,6 +136,8 @@ export function notificationDedupKey(kind: NotificationKind, params: Notificatio
       return `${kind}:${parsed.orderLineId}` // ONE per order line, however often the sale is redelivered
     case 'listing_withdrawn':
       return `${kind}:${parsed.productId}:${parsed.batchId}` // ONE per product and delist batch, however many listings of the batch are confirmed
+    case 'report_ready':
+      return `${kind}:${parsed.exportId}` // ONE per generated scheduled export, however often the job is redelivered
     case 'sync_stale':
       return `${kind}:${parsed.accountId}:${parsed.revision}` // ONE per account and stale episode (the episode label names the sync scope and the last success)
     default:
@@ -157,6 +165,14 @@ export function buildReviewLink(baseUrl: string | undefined | null, productId: s
   }
   const prefix = url.pathname.replace(/\/+$/, '')
   return `${url.origin}${prefix}/products/${productId.toLowerCase()}`
+}
+
+/** The reports page link of a scheduled report notification: `<base>/reports` (same base rules as `buildReviewLink`; no token, the owner's session is required). Null without a base. */
+export function buildReportsLink(baseUrl: string | undefined | null): string | null {
+  if (!baseUrl) return null
+  // The product link builder validates the base; its path is replaced here.
+  const probe = buildReviewLink(baseUrl, '00000000-0000-4000-8000-000000000000')
+  return probe === null ? null : probe.replace(/\/products\/[0-9a-f-]{36}$/, '/reports')
 }
 
 /** Escapes text for Telegram HTML parse mode (the only three characters that need it). */
@@ -223,6 +239,8 @@ export const NOTIFICATION_TEMPLATES: Record<NotificationLocale, Record<Notificat
       params.syncScope === 'reconcile'
         ? `The listing check for <b>${escapeTelegramHtml(title)}</b> has not succeeded for a while, so differences between this app and the marketplace may go unnoticed. Check the connection in the app.`
         : `Order sync for <b>${escapeTelegramHtml(title)}</b> has not succeeded for a while, so new sales may not be seen and the stock shown may be out of date. Check the connection in the app.`,
+    // RPT04: a scheduled report finished. Nothing about its content is sent: the report name, figures and file stay in the app behind the owner's session.
+    report_ready: ({ link }) => `A scheduled report is ready. Open the Reports page in the app to download it.${link ? `\nOpen: ${escapeTelegramHtml(link)}` : ''}`,
     listing_withdrawn: ({ title, sku, link }) =>
       `<b>${escapeTelegramHtml(title)}</b> (${escapeTelegramHtml(sku)}) has no stock left to offer, so a listing was withdrawn from a marketplace to avoid a double sale. Other listings are withdrawn the same way; check the product page for each one.${reviewLine(link)}`,
   },
@@ -236,7 +254,7 @@ export function renderNotification(kind: NotificationKind, params: NotificationP
   let link: string | null = null
   // Stryker disable BlockStatement,ConditionalExpression,LogicalOperator: the only other error buildReviewLink can throw is invalid_params for the product id, which parseNotificationParams already validated, so the rethrow is defensive
   try {
-    link = parsed.productId ? buildReviewLink(context.baseUrl, parsed.productId) : null
+    link = parsed.productId ? buildReviewLink(context.baseUrl, parsed.productId) : parsed.exportId ? buildReportsLink(context.baseUrl) : null
   } catch (error) {
     if (!(error instanceof NotificationError) || error.code !== 'invalid_base_url') throw error
   }

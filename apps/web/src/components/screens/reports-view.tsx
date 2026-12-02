@@ -6,13 +6,15 @@ import { InventoryReport } from '@/components/app/report-inventory'
 import { ListingsReport } from '@/components/app/report-listings'
 import { OperationsReport } from '@/components/app/report-operations'
 import { SalesReport } from '@/components/app/report-sales'
+import { ExportReportButton } from '@/components/app/export-report-button'
 import { ReportStatusStrip } from '@/components/app/report-status'
 import { ReportsToolbar } from '@/components/app/reports-toolbar'
+import { SavedReportsPanel } from '@/components/app/saved-reports-panel'
 import { ErrorState, Notice, PageHeader, Skeleton } from '@/components/app/states'
 import { useReport, useReportAccounts, useReportsContext, useReportStatusSync } from '@/hooks/use-reports'
 import { formatDateTime } from '@/lib/format'
 import { isScopeRefusal, reportErrorText } from '@/lib/report-messages'
-import { compactReportSearch, ignoredByTab, ignoredFilterNames, REPORT_TABS, searchToReportInput, todayIn, type ReportSearch, type ReportTab } from '@/lib/reports'
+import { compactReportSearch, ignoredByTab, ignoredFilterNames, REPORT_TABS, searchToReportInput, TAB_METRICS, todayIn, type ReportSearch, type ReportTab } from '@/lib/reports'
 import type { Breakpoint } from '@/hooks/use-breakpoint'
 
 const TAB_LABEL: Record<ReportTab, string> = { sales: 'Sales', inventory: 'Inventory', listings: 'Listings', operations: 'Automation' }
@@ -23,10 +25,11 @@ const TAB_LABEL: Record<ReportTab, string> = { sales: 'Sales', inventory: 'Inven
  * refresh keeps the older numbers and says so. Nothing here exports a file, calls a marketplace or uses AI.
  */
 export function ReportsScreen({ search, go, breakpoint }: { search: ReportSearch; go: (next: ReportSearch, replace?: boolean) => void; breakpoint?: Breakpoint }) {
-  const { timeZone, now } = useReportsContext()
+  const { timeZone, now, exportApi, queryClient, saved } = useReportsContext()
   const today = useMemo(() => todayIn(timeZone, (now ?? (() => new Date()))()), [timeZone, now])
   const tab: ReportTab = search.tab ?? 'sales'
   const input = useMemo(() => searchToReportInput(search, today), [search, today])
+  const { metrics: _metrics, ...exportScope } = input
   const report = useReport(input)
   useReportStatusSync(report)
   const accounts = useReportAccounts()
@@ -66,7 +69,12 @@ export function ReportsScreen({ search, go, breakpoint }: { search: ReportSearch
       <PageHeader
         title="Reports"
         description="Sales, stock, listings and automation figures for a period. Every number says when it was taken and how it is defined."
-        actions={<Button size="md" color="secondary" iconLeading={RefreshCw01} data-refresh onPress={() => void report.refetch()}>Refresh</Button>}
+        actions={(
+          <>
+            {exportApi && <ExportReportButton scope={exportScope} metricIds={TAB_METRICS[tab]} api={exportApi} queryClient={queryClient} label="Export" />}
+            <Button size="md" color="secondary" iconLeading={RefreshCw01} data-refresh onPress={() => void report.refetch()}>Refresh</Button>
+          </>
+        )}
       />
       {ignored.length > 0 && (
         <Notice tone="warning" role="status" title="Some filters in the link were not applied" icon={BarChartSquare02}>
@@ -83,6 +91,7 @@ export function ReportsScreen({ search, go, breakpoint }: { search: ReportSearch
         onReset={() => go(compactReportSearch({ tab: search.tab }))}
         onRetryAccounts={() => void accounts.refetch()}
       />
+      {saved && <SavedReportsPanel search={search} today={today} metricIds={TAB_METRICS[tab]} go={(next) => go(compactReportSearch(next))} />}
       <ReportStatusStrip report={report.data} error={report.error} onRetry={() => void report.refetch()} />
       <Tabs selectedKey={tab} onSelectionChange={(key) => go(compactReportSearch({ ...search, tab: key as ReportTab }), true)} keyboardActivation="automatic">
         <Tabs.List type="underline" size="md" aria-label="Report sections" items={REPORT_TABS.map((id) => ({ id, label: TAB_LABEL[id] }))} className="mb-5">
