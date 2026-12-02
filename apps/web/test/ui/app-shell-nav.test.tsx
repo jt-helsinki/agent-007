@@ -9,7 +9,7 @@ describe('navigation', () => {
   it('links Marketplace listings, Sales and Automation in the sidebar and in the mobile drawer, in order, and only built destinations', async () => {
     const { container } = await renderInRouter(<AppShell workspaceName="Shop" email="owner@example.test" onSignOut={vi.fn()}><h1>Page</h1></AppShell>)
     const nav = screen.getAllByRole('navigation', { name: 'Primary' })[0]!
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Overview', 'Products', 'Listings', 'Sales', 'Automation', 'Settings'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Overview', 'Products', 'Listings', 'Sales', 'Reports', 'Automation', 'Settings'])
     expect(within(nav).getByRole('link', { name: 'Listings' }).getAttribute('href')).toBe('/listings')
     expect(within(nav).getByRole('link', { name: 'Sales' }).getAttribute('href')).toBe('/sales')
     expect(within(nav).getByRole('link', { name: 'Automation' }).getAttribute('href')).toBe('/automation')

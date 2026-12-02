@@ -157,3 +157,7 @@ See AGENTS.md (*Reporting*) and `docs/reporting.md`. Catalog `packages/domain/sr
 ## Report exports (task RPT03)
 
 See AGENTS.md (*Report exports*) and `docs/reporting.md` (*Exports*). Files go through `@marketplace/storage` under `exports/<workspace>/<exportId>.<ext>` (never served directly; only `GET /api/exports/$id` after a lookup by id AND workspace). Generation is the worker job `reports.generate_export` (enqueued with `enqueueJob` in the request transaction); retention default 7 days, settings key `reports.exports` `{ retentionDays }` (1 to 90). No new environment variable. Tests: `packages/db/test/report-exports.test.ts`, `apps/worker/test/report-export.test.ts`, `apps/web/test/report-export.core.test.ts`, `apps/web/test/ui/export-report-button.test.tsx`.
+
+## Report UI (task RPT02)
+
+See AGENTS.md (*Report UI*) and `docs/ui-data-contract.md` (*Reports*). `getReport` is the only server function; call `runReport` only through it (it does not authenticate). Never add a cross-currency total, never show a missing figure as 0, never hide an ignored URL filter, never swallow a failure. Tests: `apps/web/test/reports.core.test.ts` (real PostgreSQL), `test/ui/reports-lib.test.ts`, `test/ui/reports-screen.test.tsx` (axe light and dark).

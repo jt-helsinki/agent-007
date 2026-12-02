@@ -19,8 +19,13 @@ export const INTERNAL_ERROR = 'internal_error'
 export function toPublicError(label: string, error: unknown, log: (line: string) => void = console.error): Error {
   if (error instanceof PublicError) return error
   const name = error instanceof Error && /^\w{1,60}$/.test(error.name) ? error.name : 'Error'
-  const rawCode = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
-  const code = typeof rawCode === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(rawCode) ? rawCode : 'unknown'
-  log(`[server] ${label} failed: ${INTERNAL_ERROR} name=${name} code=${code}`)
+  const codeOf = (e: unknown): string => {
+    const raw = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined
+    return typeof raw === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(raw) ? raw : 'unknown'
+  }
+  // A wrapped failure (the database driver's error under an ORM error) is logged by its own name and code too, so the cause is not lost. Never its message.
+  const cause = error instanceof Error ? error.cause : undefined
+  const causeName = cause instanceof Error && /^\w{1,60}$/.test(cause.name) ? cause.name : undefined
+  log(`[server] ${label} failed: ${INTERNAL_ERROR} name=${name} code=${codeOf(error)}${causeName ? ` cause=${causeName}/${codeOf(cause)}` : ''}`)
   return new Error(INTERNAL_ERROR)
 }
