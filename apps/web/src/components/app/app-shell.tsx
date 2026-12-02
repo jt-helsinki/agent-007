@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Home02, LogOut01, Menu02, Monitor01, Moon01, Package, Receipt, SearchLg, Settings01, ShoppingCart01, Sun, XClose } from '@untitledui/icons'
+import { Activity, Home02, LogOut01, Menu02, Monitor01, Moon01, Package, Receipt, SearchLg, Settings01, ShoppingCart01, Sun, XClose } from '@untitledui/icons'
 import { useEffect, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react'
 import { Button as AriaButton, Dialog as AriaDialog, Modal as AriaModal, ModalOverlay as AriaModalOverlay } from 'react-aria-components'
 import { Avatar } from '@/components/base/avatar/avatar'
@@ -11,13 +11,14 @@ import { cx } from '@/utils/cx'
 import { AttentionBanner } from './attention-banner'
 import { useTheme } from './use-theme'
 
-// Navigation of docs/product-design.md §2 limited to the screens that exist: Overview, Products, Marketplace listings (M04), Sales (S05) and Settings (OPS02). The other destinations
-// (reports, automation) are not linked until their tasks build them: no dead links.
-const NAV: { to: '/' | '/products' | '/listings' | '/sales' | '/settings'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
+// Navigation of docs/product-design.md §2 limited to the screens that exist: Overview, Products, Marketplace listings (M04), Sales (S05), Automation (OPS01) and Settings (OPS02). The other destinations
+// (reports) are not linked until their tasks build them: no dead links.
+const NAV: { to: '/' | '/products' | '/listings' | '/sales' | '/automation' | '/settings'; label: string; icon: FC<{ className?: string }>; exact?: boolean }[] = [
   { to: '/', label: 'Overview', icon: Home02, exact: true },
   { to: '/products', label: 'Products', icon: Package },
   { to: '/listings', label: 'Listings', icon: ShoppingCart01 },
   { to: '/sales', label: 'Sales', icon: Receipt },
+  { to: '/automation', label: 'Automation', icon: Activity },
   { to: '/settings', label: 'Settings', icon: Settings01 },
 ]
 

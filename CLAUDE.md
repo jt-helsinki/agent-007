@@ -138,6 +138,10 @@ See AGENTS.md (*Reconciliation*), `docs/worker.md` (*Reconciliation (task S04)*)
 
 See AGENTS.md (*Reliability*), `docs/worker.md` (*Reliability*: priorities and queues, the rate-limit policy, stale sync, retry ledger, locks, crash matrix) and `docs/notifications.md` (*Stale sync alert*). Rate waits only through `rateLimitDelayMs` (`apps/worker/src/reliability/rate-limit.ts`) or `pollAccountOrders`; the retry ledger takes fixed codes only (`recordJobRetry`, `retryReasonCode`); migration `0018` adds `job_retry_events`. Tests: `reliability-*.test.ts` in `apps/worker/test` and `packages/db/test`.
 
+## Automation centre (task OPS01)
+
+See AGENTS.md (*Automation centre*), `docs/ui-data-contract.md` and `docs/worker.md`. Server functions `apps/web/src/server/automation.ts` (cores in `automation.core.ts`, tested on real PostgreSQL), repository `packages/db/src/automation.ts`, pure rules `packages/domain/src/automation.ts`, UI `components/screens/automation-view.tsx`. Show codes only (map them in `lib/automation-messages.ts`; a test fails when a code list grows without a sentence); a retry never enqueues, it reschedules the failed Graphile job under `jobRetryDecision`; never retry an `uncertain` or closed intent; every write is audited and idempotent; keep `telegram.*` out of everything shown.
+
 ## Local environment
 
 `.env` is git-ignored and holds local tooling configuration. Never commit it, print its values or copy it into worktrees.

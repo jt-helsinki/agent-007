@@ -56,7 +56,7 @@ export type { FileDecisionCode } from './telegram-file-errors.ts'
 export type { IncomingMessage, IntakeResult, CommandResult, RequestFinalisationResult, CancelResult, FinaliseResult, SubmissionRow, TelegramHooks, FilesPendingEvent, TelegramSubmissionEvent } from './telegram-submissions.ts'
 export {
   imageIdForTelegramFile, uuidV5, loadTelegramFileContext, attachTelegramImage, attachRefusal, recordTelegramFileFailure, telegramPhotoCounts, knownImageKeys, MediaAttachError,
-  enqueueDownload, enqueueFileDownloads, retryTelegramFile, reconcileStrandedMedia, DOWNLOAD_QUEUE, DOWNLOAD_MAX_ATTEMPTS,
+  enqueueDownload, enqueueFileDownloads, retryTelegramFile, reconcileStrandedMedia, RETRYABLE_REASON, DOWNLOAD_QUEUE, DOWNLOAD_MAX_ATTEMPTS,
 } from './telegram-media.ts'
 export type { TelegramFileContext, AttachInput, AttachRefusal, TelegramPhotoCounts } from './telegram-media.ts'
 export {
@@ -137,6 +137,14 @@ export { recordRetryEvent, recordJobRetry, listRetries, retrySummaryByAccount, p
 export type { RetryEventInput, RetryQuery, RetryRow, RetrySummary } from './retry-ledger.ts'
 export { readSyncHealth, ORDERS_POLL_SETTING } from './sync-health.ts'
 export type { SyncHealthRow } from './sync-health.ts'
+// --- OPS01 ---
+export {
+  listJobHistory, getJobDetail, getCorrelation, readAutomationOverview, listAlerts, listFailedFiles, retryJob, resendAlert, retryFailedFile, repairJobLedger, repairMedia, repairNotifications,
+  AUTOMATION_PAGE_MAX, ALERT_VIEWS, FAILED_WINDOW_DAYS, LONG_RUNNING_MS,
+} from './automation.ts'
+export type {
+  JobHistoryQuery, JobHistoryRow, JobDetailRow, CorrelationView, AutomationOverview, AlertRow, FailedFileRow, AutomationActor, RetryJobResult, ResendAlertResult, RetryFileResult, RepairKind, RepairResult,
+} from './automation.ts'
 export { runReport, ReportError, REPORT_IMPLEMENTATIONS } from './reporting.ts'
 export type {
   Amount, MetricResult, SalesRevenueRow, SalesRevenueResult, ContributionRow, FeesRefundsRow, ValuationRow, AgeBucketRow, InventoryAgeRow, SellThroughRow, CoverageRow, CoverageData,

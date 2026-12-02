@@ -292,7 +292,7 @@ export async function enqueueFileDownloads(tx: Tx, workspaceId: string, submissi
 }
 
 /** Failure reasons a person may retry (transient classes). Everything else (`late_needs_confirmation`, `product_closed`, `too_many_images`, `image_deleted`, `submission_cancelled`, rejected images) is a decision or a fact, not a fault. */
-const RETRYABLE_REASON = /^(retries_exhausted:|network$|timeout$|rate_limited$|server_error$|internal$|storage_)/
+export const RETRYABLE_REASON = /^(retries_exhausted:|network$|timeout$|rate_limited$|server_error$|internal$|storage_)/
 
 /**
  * Deliberate retry of a failed file (a Telegram "retry" command or an operator): only from `failed` with a retryable-class reason.
