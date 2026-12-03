@@ -150,6 +150,23 @@ describe('refresh', { skip: skipDb }, () => {
     assert.equal(await refreshAccountCredential(rt, { workspaceId, accountId, force: true }), 'disconnected')
     assert.equal(await refreshAccountCredential(rt, { workspaceId, accountId: randomUUID(), force: true }), 'disconnected')
   })
+  test('a claim that cannot be released after a failure is logged by class and code, and the original error still surfaces (task H04)', async () => {
+    const { accountId } = await connected()
+    let broken = false
+    const flakyDb = new Proxy(h.appDb, {
+      get: (target, prop) => {
+        const value = Reflect.get(target, prop, target)
+        if (!broken || typeof value !== 'function') return value
+        return () => { throw Object.assign(new Error('connection lost h04-secret-text'), { code: 'XX000' }) }
+      },
+    }) as Db
+    const logged: string[] = []
+    const flakyVault = { failure: null, forAccount: (scope: { workspaceId: string; accountId: string }) => vault.forAccount(scope), has: async () => { broken = true; throw new Error('vault exploded h04-secret-text') } } as unknown as CredentialVault
+    const flaky: AccountRuntime = { ...rt, db: flakyDb, vault: flakyVault, log: (line) => logged.push(line) }
+    await assert.rejects(refreshAccountCredential(flaky, { workspaceId, accountId, force: true }), /vault exploded/)
+    assert.ok(logged.some((l) => /could not release the claim after a failure: Error code=XX000/.test(l)), logged.join('\n'))
+    assert.doesNotMatch(logged.join('\n'), /h04-secret-text/)
+  })
   test('a different workspace id cannot refresh the account', async () => {
     const { accountId } = await connected()
     assert.equal(await refreshAccountCredential(rt, { workspaceId: randomUUID(), accountId, force: true }), 'disconnected')

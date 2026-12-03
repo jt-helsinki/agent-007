@@ -8,6 +8,8 @@ export type AccountServices = {
   vault: CredentialVault
   catalog: ProviderCatalog
   now?: () => Date
+  /** One line per call, already free of secrets (class and code only). Defaults to console.error. */
+  log?: (line: string) => void
 }
 export type AccountRuntime = AccountServices & { db: Db }
 

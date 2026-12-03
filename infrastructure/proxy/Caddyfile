@@ -13,6 +13,17 @@
 	@wrong_host not host 127.0.0.1
 	respond @wrong_host 421
 
+	# Baseline response headers (task H04). `?` sets a header only when the app did not (the file routes set their own, stricter ones).
+	# frame-ancestors/base-uri/form-action/object-src are safe with server-rendered pages; a full script-src policy needs nonces from the
+	# app (open finding H04-F03, docs/security-review.md). No HSTS: the dev origin is plain HTTP (TLS is decision #69).
+	header {
+		?X-Content-Type-Options nosniff
+		?X-Frame-Options DENY
+		?Referrer-Policy no-referrer
+		?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		?Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+	}
+
 	# Caddy overwrites a client-supplied X-Forwarded-For (this proxy has no trusted_proxies), so the app sees one value.
 	reverse_proxy web:3000
 }

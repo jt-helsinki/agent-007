@@ -11,6 +11,7 @@ import {
 } from '@marketplace/db'
 import { EXPORT_EXTENSION, EXPORT_MAX_BYTES, type ExportErrorCode } from '@marketplace/domain'
 import { exportKey, StorageError, type Storage } from '@marketplace/storage'
+import { causeOf } from '../cause.ts'
 import type { TaskContext } from '../tasks/types.ts'
 import { buildExportDocument, ExportTooLargeError, type ExportDocument } from './document.ts'
 import { renderCsv } from './csv.ts'
@@ -41,21 +42,7 @@ export function classifyExportFailure(error: unknown): { code: ExportErrorCode; 
   return { code: 'generation_failed', retryable: true }
 }
 
-/**
- * The cause for the log: the error class and a short code only, and the same for a wrapped cause (the database driver's error sits under the ORM's: `DrizzleQueryError code=unknown
- * cause=error/XX000`). The message may hold SQL parameters or owner text, so it is never printed.
- */
-export function causeOf(error: unknown): string {
-  const part = (e: unknown): { name: string; code: string } => {
-    const name = e instanceof Error && /^\w{1,60}$/.test(e.name) ? e.name : 'Error'
-    const raw = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined
-    return { name, code: typeof raw === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(raw) ? raw : 'unknown' }
-  }
-  const top = part(error)
-  const cause = error instanceof Error ? error.cause : undefined
-  const inner = cause instanceof Error ? part(cause) : null
-  return `${top.name} code=${top.code}${inner ? ` cause=${inner.name}/${inner.code}` : ''}`
-}
+export { causeOf }
 
 export async function generateExport(payload: { workspaceId: string; exportId: string }, context: TaskContext): Promise<void> {
   const { db, services, log, attempt, maxAttempts } = context

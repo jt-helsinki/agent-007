@@ -4,7 +4,7 @@
 import assert from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CredentialVault, Keyring, getDb, schema, type Db } from '@marketplace/db'
 import { readAccountCapabilities } from '@marketplace/domain'
 import { err, ok, type AccountContext } from '@marketplace/integrations'
@@ -420,3 +420,21 @@ describe('workspace isolation and the input schemas', () => {
   })
 })
 void MOCK_AUTH_CODE
+
+describe('a failed credential cleanup is never silent (task H04)', () => {
+  it('logs the failure by class and code only, and still surfaces the original error', async () => {
+    const state = await begin()
+    const real = deps.vault
+    const brokenVault = { forAccount: real.forAccount.bind(real), has: async () => { throw new Error('vault exploded with mock-secret-text') } } as unknown as CredentialVault
+    const brokenDb = new Proxy(db, { get: (target, prop, receiver) => (prop === 'delete' ? () => { throw Object.assign(new Error('delete failed mock-secret-text'), { code: 'XX000' }) } : Reflect.get(target, prop, receiver)) }) as Db
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(completeOAuthCallbackCore({ ...deps, db: brokenDb, vault: brokenVault }, ctx, { code: authCode(), state })).rejects.toThrow('vault exploded')
+      const lines = logged.mock.calls.map((c) => String(c[0]))
+      expect(lines.some((l) => l.includes('oauthCredentialCleanup failed') && l.includes('code=XX000'))).toBe(true)
+      expect(lines.join('\n')).not.toContain('mock-secret-text')
+    } finally {
+      logged.mockRestore()
+    }
+  })
+})

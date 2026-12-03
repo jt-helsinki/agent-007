@@ -169,3 +169,7 @@ See AGENTS.md (*Report UI*) and `docs/ui-data-contract.md` (*Reports*). `getRepo
 ## Saved and scheduled reports (task RPT04)
 
 See AGENTS.md (*Saved and scheduled reports*) and `docs/reporting.md`. Add a saved-report server function only with `requireAuth` + `requireWorkspace` and list it in `test/server-fn-guard.test.ts`; a new task needs a label in `apps/web/src/lib/automation-messages.ts` and the worker guard list. Runs go only through `createReportExportTx` (never a second export path); the scheduler never swallows a failure (`runDueSavedReports` collects them, the job fails). Tests: `packages/domain/test/saved-report.test.ts` (DST, month end), `packages/db/test/saved-reports.test.ts`, `apps/worker/test/saved-report-schedule.test.ts`, `apps/web/test/saved-reports.core.test.ts`, `apps/web/test/ui/saved-reports-*.test.ts(x)`. The old `report_definitions` and `report_runs` tables from I01 stay unused (superseded by `saved_reports` and `saved_report_runs`).
+
+## Security and privacy (task H04)
+
+See AGENTS.md (*Security and privacy*), `docs/security-review.md` and `docs/privacy.md`. A new raw route, webhook, listener or personal-data column fails a guard test until it is reviewed and listed; log failures with `toPublicError` / `causeOf` (class and code only); retention is decision #127 (open).

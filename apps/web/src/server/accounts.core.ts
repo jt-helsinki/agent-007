@@ -17,7 +17,7 @@ import {
 } from './account-dto'
 import type { beginAccountAuthInput, disconnectAccountInput, setAccountEnabledInput } from './account-schemas'
 import type { Ctx } from './ctx'
-import { PublicError } from './public-errors'
+import { PublicError, toPublicError } from './public-errors'
 
 /** Everything the account functions use besides the database; the server builds it from the environment, tests inject their own. */
 export type AccountDeps = {
@@ -157,7 +157,7 @@ export async function completeOAuthCallbackCore(deps: AccountDeps, ctx: Ctx, que
   const grant = grantResult.value
   // From here the adapter has stored a credential under `grant.credentialRef`. Whatever fails below, that blob is removed unless the account points at it
   // (a reconnect keeps the credential it had; a new account's blob belongs to nothing).
-  const cleanup = () => removeCredentialIfUnreferenced(deps.db, scopeOf, grant.credentialRef).catch(() => undefined)
+  const cleanup = () => removeCredentialIfUnreferenced(deps.db, scopeOf, grant.credentialRef).catch((error: unknown) => void toPublicError('oauthCredentialCleanup', error)) // logged (name and code only); the hourly orphan purge is the backstop
   try {
     // The adapter stores the credential in the vault under the reference it returns; a grant without one cannot be used.
     if (!(await deps.vault.has(scopeOf, grant.credentialRef))) return bad('credential_missing')
