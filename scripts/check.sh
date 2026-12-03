@@ -9,7 +9,7 @@
 #
 # Steps, in order, when present in package.json: check (alone, if it exists), check:test-chain (every workspace with a
 # test script is in the root test chain), check:mutation-config (offline, <1 s: the StrykerJS configs load and validate against Stryker's schema; the mutation
-# run itself is manual, docs/mutation-testing.md), typecheck, lint, test, build, licenses:check (licence inventory: fails on a
+# run itself is manual, docs/mutation-testing.md), check:ops-docs (offline: links, files, pnpm scripts and variables named in docs/operations exist), typecheck, lint, test, build, licenses:check (licence inventory: fails on a
 # denied licence or when docs/licenses.md is stale; prints the denied count; writes nothing), check:stack (offline Docker
 # stack invariants), test:stack-init (stack-init.sh test), test:backup (backup/restore/upgrade script tests, no Docker daemon), test:drop-test-db (drop-test-db.sh argument validation, offline).
 # Exit: 0 all passed, 1 a step failed, 3 nothing is configured (never reported as a pass).
@@ -34,7 +34,7 @@ has() { [[ " $scripts " == *" $1 "* ]]; }
 
 steps=()
 if has check; then steps=(check); else
-  for s in check:test-chain check:mutation-config typecheck lint test build licenses:check check:stack test:stack-init test:backup test:drop-test-db test:prod-preflight; do has "$s" && steps+=("$s"); done
+  for s in check:test-chain check:mutation-config check:ops-docs typecheck lint test build licenses:check check:stack test:stack-init test:backup test:drop-test-db test:prod-preflight; do has "$s" && steps+=("$s"); done
 fi
 if [[ -n "$only" ]]; then
   filtered=(); for s in "${steps[@]:-}"; do [[ ",$only," == *",$s,"* ]] && filtered+=("$s"); done
