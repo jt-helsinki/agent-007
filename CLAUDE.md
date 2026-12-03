@@ -57,6 +57,10 @@ Fixtures only (owner decision on #15): no real adapter, no key, no network. See 
 
 Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.
 
+## Operations docs (task H06)
+
+See AGENTS.md (*Operations docs*) and `docs/operations/README.md`. `pnpm check:ops-docs` (offline, in `scripts/check.sh`) checks links, paths, `pnpm` scripts and variable names in `docs/operations/`. Names only: never a secret value. Mark anything not verified as unverified.
+
 ## Telegram grouping (task C02)
 
 See `AGENTS.md` (*Telegram grouping*) and `docs/telegram-grouping.md`. Never an in-memory timer; never log captions or chat ids.
@@ -165,3 +169,7 @@ See AGENTS.md (*Report UI*) and `docs/ui-data-contract.md` (*Reports*). `getRepo
 ## Saved and scheduled reports (task RPT04)
 
 See AGENTS.md (*Saved and scheduled reports*) and `docs/reporting.md`. Add a saved-report server function only with `requireAuth` + `requireWorkspace` and list it in `test/server-fn-guard.test.ts`; a new task needs a label in `apps/web/src/lib/automation-messages.ts` and the worker guard list. Runs go only through `createReportExportTx` (never a second export path); the scheduler never swallows a failure (`runDueSavedReports` collects them, the job fails). Tests: `packages/domain/test/saved-report.test.ts` (DST, month end), `packages/db/test/saved-reports.test.ts`, `apps/worker/test/saved-report-schedule.test.ts`, `apps/web/test/saved-reports.core.test.ts`, `apps/web/test/ui/saved-reports-*.test.ts(x)`. The old `report_definitions` and `report_runs` tables from I01 stay unused (superseded by `saved_reports` and `saved_report_runs`).
+
+## Security and privacy (task H04)
+
+See AGENTS.md (*Security and privacy*), `docs/security-review.md` and `docs/privacy.md`. A new raw route, webhook, listener or personal-data column fails a guard test until it is reviewed and listed; log failures with `toPublicError` / `causeOf` (class and code only); retention is decision #127 (open).

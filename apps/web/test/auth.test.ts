@@ -292,3 +292,25 @@ describe('configuration fails fast in every environment', () => {
     await withEnv({ BETTER_AUTH_SECRET: undefined }, () => expect(() => createAuth({ allowSignUp: false })).toThrow(/BETTER_AUTH_SECRET/))
   })
 })
+
+describe('session secret rotation (task H04, docs/security-review.md)', () => {
+  it('a session cookie signed under the old BETTER_AUTH_SECRET is refused under a new one, and the old secret still accepts it', async () => {
+    await bootstrapAuth.api.signUpEmail({ body: owner })
+    const signedIn = await auth.handler(jsonPost('/api/auth/sign-in/email', { email: owner.email, password: owner.password }))
+    const cookie = sessionCookie(signedIn).pair
+    const headers = () => new Headers({ cookie, 'x-forwarded-for': uniqueIp() })
+    expect(await auth.api.getSession({ headers: headers() })).not.toBeNull()
+    const saved = process.env.BETTER_AUTH_SECRET
+    process.env.BETTER_AUTH_SECRET = 'rotated-secret-not-for-real-use-fedcba9876543210'
+    try {
+      const rotated = createAuth({ allowSignUp: false })
+      expect(await rotated.api.getSession({ headers: headers() })).toBeNull() // the owner signs in again
+      // a fresh sign-in under the new secret works (the password is unaffected by the secret)
+      const again = await rotated.api.signInEmail({ body: { email: owner.email, password: owner.password }, asResponse: true })
+      expect(again.status).toBe(200)
+    } finally {
+      process.env.BETTER_AUTH_SECRET = saved
+    }
+    expect(await auth.api.getSession({ headers: headers() })).not.toBeNull()
+  })
+})

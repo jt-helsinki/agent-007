@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { sql } from 'drizzle-orm'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb, imageVariantsSchema } from '@marketplace/db'
 import { FilesystemStorage, type Storage } from '@marketplace/storage'
 import { deriveForWeb, MAX_QUEUED_DERIVATIONS, WEB_IMAGE_LIMITS, withDeriveLock } from '../src/server/image-derive'
@@ -252,5 +252,25 @@ describe('image management', () => {
     await expect(listImagesCore(db, other, productId)).rejects.toMatchObject({ code: 'not_found' })
     await expect(deleteImageCore(db, other, { productId, imageId: ids[0]! })).rejects.toMatchObject({ code: 'not_found' })
     await expect(setPrimaryImageCore(db, other, { productId, imageId: ids[0]! })).rejects.toMatchObject({ code: 'not_found' })
+  })
+})
+
+describe('a failed cleanup of a half-written upload is logged, never silent (task H04)', () => {
+  it('logs class and code only (no key, no message) and still answers with the original error', async () => {
+    const bound = (target: object, prop: string | symbol) => { const v = Reflect.get(target, prop, target); return typeof v === 'function' ? v.bind(target) : v }
+    const failing = new Proxy(storage, {
+      get: (target, prop) => (prop === 'delete' ? async () => { throw Object.assign(new Error(`cannot delete originals/secret-key-${productId}`), { code: 'EIO' }) } : bound(target, prop)),
+    }) as Storage
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      // the original is written first, the row insert fails (connection lost), the cleanup runs and fails too
+      const brokenDb = new Proxy(db, { get: (target, prop) => (prop === 'transaction' ? async () => { throw Object.assign(new Error('connection lost'), { code: 'ECONNRESET' }) } : Reflect.get(target, prop, target)) }) as typeof db
+      await expect(uploadProductImageCore({ db: brokenDb, storage: failing }, ctx, productId, fixture('photo.jpg'))).rejects.toThrow('connection lost')
+      const lines = logged.mock.calls.map((c) => String(c[0]))
+      expect(lines.some((l) => l.includes('imageFileCleanup failed') && l.includes('code=EIO'))).toBe(true)
+      expect(lines.join('\n')).not.toMatch(/secret-key|originals\//)
+    } finally {
+      logged.mockRestore()
+    }
   })
 })

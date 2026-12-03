@@ -269,6 +269,23 @@ describe('hardening: unknown tasks, hand-made payloads, non-retryable errors, co
     assert.equal(await queueRow(h.owner, job.queueJobId), undefined)
   })
 
+  test('a failed retry-ledger write is logged by class and code and does not change the outcome (task H04)', async () => {
+    await h.owner.query('alter table job_retry_events add constraint h04_refuse_all check (false) not valid')
+    try {
+      const job = await enqueue('system.ping', { note: 'h04-private-note' }, { maxAttempts: 1 })
+      await start({ 'system.ping': async () => { throw new NonRetryableError('never') } })
+      const row = await finalRow(job.queueJobId)
+      assert.equal(row.attempts, 1)
+      const text = lines.join('\n')
+      assert.match(text, new RegExp(`could not record the retry for job ${job.queueJobId}: \\w+ code=\\w+`))
+      assert.doesNotMatch(text, /h04-private-note|h04_refuse_all/)
+    } finally {
+      await running?.stop()
+      running = undefined
+      await h.owner.query('alter table job_retry_events drop constraint if exists h04_refuse_all')
+    }
+  })
+
   test('the correlation id reaches the handler context and the log lines', async () => {
     const job = await enqueue('system.ping', {}, { correlationId: 'sale:order-77' })
     let seen: string | null = 'unset'

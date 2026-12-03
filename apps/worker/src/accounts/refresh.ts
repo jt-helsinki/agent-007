@@ -8,6 +8,7 @@
 import { claimRefresh, commitRefresh, failRefresh, loadAccountForAdapter, releaseRefresh, removeCredentialIfUnreferenced, type AccountForAdapter } from '@marketplace/db'
 import { REFRESH_CALL_TIMEOUT_MS, REFRESH_LEASE_MS, needsRefresh, parseAdapterInstant } from '@marketplace/domain'
 import { callOperation, type AccountContext, type AccountScope } from '@marketplace/integrations'
+import { causeOf } from '../cause.ts'
 import { nowOf, type AccountRuntime } from './runtime.ts'
 
 export const REFRESH_OUTCOMES = ['refreshed', 'not_needed', 'busy', 'disconnected', 'reauth_required', 'transient_failure', 'vault_unavailable', 'provider_unavailable'] as const
@@ -69,7 +70,7 @@ export async function refreshAccountCredential(rt: AccountRuntime, input: Refres
     return 'busy'
   } catch (error) {
     // Never leave the claim behind (it would block refreshes until the lease ran out); the job retries.
-    await failRefresh(rt.db, { workspaceId: input.workspaceId, accountId: input.accountId, claim: claim.claim, reauth: false, reason: 'internal', now }).catch(() => undefined)
+    await failRefresh(rt.db, { workspaceId: input.workspaceId, accountId: input.accountId, claim: claim.claim, reauth: false, reason: 'internal', now }).catch((releaseError: unknown) => (rt.log ?? console.error)(`account refresh: could not release the claim after a failure: ${causeOf(releaseError)}`)) // logged, never silent: the lease expiry is the backstop
     throw error
   }
 }

@@ -54,6 +54,7 @@ pnpm db:up         # Postgres only (runs stack:init first); pnpm db:down stops o
 ## Where things are
 
 - Specs: `docs/requirements.md`, `docs/architecture.md`, `docs/product-design.md`, `docs/implementation-plan.md`; provider findings in `docs/feasibility.md`.
+- Operator guide (setup, credentials and keys, Mac and Linux hosts, upgrades, backup and restore, troubleshooting, adapter authors): `docs/operations/README.md` (task H06).
 - Working rules for people and agents: `AGENTS.md` and `CLAUDE.md`.
 - Tasks, phases and decisions: GitHub Issues and Milestones, shown on the Kanban board at https://github.com/users/jt-helsinki/projects/1. How to use it: `docs/agentic-kit.md`.
 - Agent workflow (`/x-supervised`, `/x-milestone`, `/x-autonomous`): `.claude/workflows/WORKFLOW_POLICY.md`.
