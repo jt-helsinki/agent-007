@@ -27,11 +27,13 @@ Compiled 2026-11-28 from official documentation, plus a few commands run on the 
 
 ## 3. eBay
 
+E01 researched these points again and extended them: see [ebay-prerequisites.md](ebay-prerequisites.md). Where it differs from the bullets below, that file is newer (withdraw semantics resolved, `sell.account` confirmed for the opt-in call, token lifetimes only from secondary sources).
+
 - **Prerequisites to publish:** developer account, business-policies opt-in, payment, fulfilment and return policies, at least one merchant location, and an inventory item with a unique SKU. An offer references all of them and is published to become a listing. **[D]** [overview](https://developer.ebay.com/api-docs/sell/inventory/overview.html)
 - **Scopes (E01):** `sell.inventory` for the Inventory API; `sell.fulfillment` or `sell.fulfillment.readonly` for orders; `commerce.notification.subscription` for user-based notification subscriptions. Production apps get Account, Inventory, Fulfillment, Taxonomy and other APIs under the standard scope. Whether Account API policy calls need a separate `sell.account` scope was **[U]**: confirm from each method's reference page, gating E01. **[D]** [authorization guide](https://developer.ebay.com/develop/guides/sell/authorization)
 - **Eligibility and site:** which seller countries and marketplaces the API supports, and any business-account requirement beyond the policies opt-in, were **[U]**, gating E01 and #13.
 - Listings created through the Inventory API **cannot be edited in Seller Hub**. Existing listings can be migrated with `bulkMigrateListings` under extra requirements that were not read; whether listings made elsewhere can be managed without migration is **[U]** (R33 is SHOULD, so this does not block).
-- `POST /offer/{offerId}/withdraw` exists; what it does to the listing and inventory item is **[U]**, gating E02 and S03 (withdrawing other listings after a sale).
+- `POST /offer/{offerId}/withdraw` ends the active listing and returns the offer to UNPUBLISHED with its settings kept; `publishOffer` relists it **[D]** ([managing offers](https://developer.ebay.com/api-docs/sell/static/inventory/managing-offers.html), see [ebay-prerequisites.md](ebay-prerequisites.md) §9). The effect on the inventory item and whether a relist keeps the listing id are still **[U]**, gating S03.
 - **Limits:** default 2 million Inventory API calls per day; raising it needs an Application Growth Check (about 5–7 business days). A forum report says `updateOffer` may share a lower Trading API limit; **[U]**, gating E02. `getRateLimits` shows actual usage. [limits](https://developer.ebay.com/develop/api/sell/api_call_limits) **[D]**
 - **OAuth:** one RuName per environment; the accepted URL behind it must use **HTTPS**. The user's browser follows that redirect, so the documentation requires HTTPS but does not say a non-public host is refused; localhost is not documented as allowed. Whether a private-network HTTPS hostname is accepted is **[U]**, gating E01. Sandbox and production use separate keysets, RuNames and endpoints. Token lifetimes were not retrieved **[U]** (E01). [redirect](https://developer.ebay.com/api-docs/static/oauth-redirect-uri.html) **[D]**
 - **Marketplace account deletion notifications are mandatory.** Before the first production API call an app must subscribe, or opt out only if it stores no eBay data. The endpoint must be public HTTPS (no localhost or internal IP), answer a challenge (`challengeResponse` = SHA-256 of challenge code, verification token and endpoint), acknowledge with 2xx, and verify `x-ebay-signature`. After 24 hours of failures it is marked down; 30 days later the app is marked non-compliant. [docs](https://developer.ebay.com/marketplace-account-deletion) **[D]** This product stores orders, so opting out looks unlikely (inference, not documented). There is no polling alternative for this endpoint. Whether sandbox keys need it was **[U]**, gating whether E01/E02 sandbox work depends on #16.
@@ -83,10 +85,10 @@ No provider is chosen (#15), so the privacy terms of any provider (data retentio
 
 | Item | Gates |
 |---|---|
-| eBay token lifetimes; order topics, retries and signature header | E01, E02, E05 (N09) |
-| eBay withdraw semantics; `updateOffer` limit sharing | E02, S03 |
-| eBay `sell.account` scope; seller site and country eligibility; sandbox need for the deletion endpoint | E01, #13, #16 |
-| eBay private-host OAuth redirect; Etsy private-host redirect | E01, E03 |
+| eBay token lifetimes (E01: only secondary sources, 2 h access and about 18 months refresh, rotation conflicting); order topics, retries and signature header for orders | E02, E05 (N09); [details](ebay-prerequisites.md) §2, §10 |
+| eBay withdraw semantics: resolved by E01 for the offer and listing ([ebay-prerequisites.md](ebay-prerequisites.md) §9); still **[U]**: inventory item effect, relist listing id, `updateOffer` limit sharing | E02, S03 |
+| eBay `sell.account` scope: confirmed for `optInToProgram` only (E01), not per policy method; seller site and country eligibility, sandbox coverage and need for the deletion endpoint (owner choices in [ebay-prerequisites.md](ebay-prerequisites.md) §12) | E02, #13, #16 |
+| eBay private-host OAuth redirect (moot under #69: public HTTPS domain); Etsy private-host redirect | E03 |
 | Etsy Seller App webhook access; receipts polling fallback | E03, E04 (R17) |
 | Etsy listing eligibility, shipping profiles, country availability | E03, E04, R12 |
 | `bulkMigrateListings` eligibility | R33 (SHOULD, non-blocking) |
