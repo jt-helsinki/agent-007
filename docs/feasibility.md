@@ -40,11 +40,12 @@ Compiled 2026-11-28 from official documentation, plus a few commands run on the 
 ## 4. Etsy
 
 - **Access path:** a **Seller App** (own shop only, active shop required, usually approved within minutes) fits a single seller. Commercial Access is for apps other sellers connect to and needs an approved Personal App first; not needed. **[D]** [help](https://help.etsy.com/hc/en-us/articles/41918478450967-How-to-Register-a-Seller-App-with-Etsy-s-API)
-- **OAuth 2.0 with PKCE is mandatory.** The redirect URI must be **HTTPS** and match a registered URI exactly; localhost is not documented as allowed, and whether a private-network host is accepted is **[U]** (E03). Scopes: `listings_r`, `listings_w`, `listings_d`, `transactions_r`, `transactions_w`. Access token 1 hour; refresh token 90 days, each refresh returns a new refresh token (E03, confirm before coding). Every call also needs `x-api-key`. [authentication](https://developers.etsy.com/documentation/essentials/authentication) **[D]**
-- **Webhooks:** `order.paid`, `order.canceled`, `order.shipped`, `order.delivered`, plus listing and inventory events. Endpoints are registered in the developer portal, must be publicly reachable, and the payload carries only `event_type`, `resource_url` and `shop_id` (the receipt must be fetched). Signature: HMAC-SHA256 over `webhook-id.webhook-timestamp.body`, 300-second replay window; the `webhook-id` is stable across retries. Retries: 8 attempts over about 27.5 hours. Whether a Seller App can use webhooks is contradictory on the page: **[U]**, gating the E03/E04 design (R17). [webhooks](https://developers.etsy.com/documentation/essentials/webhooks/) **[D]**
-- **Polling fallback for orders:** the report's earlier claim that receipts can be polled instead of using webhooks is **[U]**: no receipts list endpoint was read, and R17 depends on it (E03).
+- **OAuth 2.0 with PKCE is mandatory.** The redirect URI must be **HTTPS** and match a registered URI exactly; localhost is not documented as allowed, and whether a private-network host is accepted is **[U]** (E03 re-checked: still [U], moot under decision #69's public HTTPS host). Scopes: `listings_r`, `listings_w`, `listings_d`, `transactions_r`, `transactions_w`. Access token 1 hour; refresh token 90 days, each refresh returns a new refresh token (confirmed by E03, **[D]**; old-token overlap **[U]**). Every call also needs `x-api-key`. [authentication](https://developers.etsy.com/documentation/essentials/authentication) **[D]**
+- **Webhooks:** `order.paid`, `order.canceled`, `order.shipped`, `order.delivered`, plus listing and inventory events. Endpoints are registered in the developer portal, must be publicly reachable, and the payload carries only `event_type`, `resource_url` and `shop_id` (the receipt must be fetched). Signature: HMAC-SHA256 over `webhook-id.webhook-timestamp.body`, 300-second replay window; the `webhook-id` is stable across retries. Retries: 8 attempts over about 27.5 hours. Whether a Seller App can use webhooks is still **[U]** after E03 (the page names commercial and personal apps only); polling is the design, so R17 no longer depends on it. [webhooks](https://developers.etsy.com/documentation/essentials/webhooks/) **[D]**
+- **Polling for orders (resolved by E03):** `GET /shops/{shop_id}/receipts` (`getShopReceipts`, scope `transactions_r`) lists receipts with `min_last_modified`, `was_paid` and paging (`limit` up to 100, `offset`), so receipts CAN be polled **[D]** (official OpenAPI spec). Caveat **[U]**: post-sale changes may not move `min_last_modified`. Details in `docs/etsy-prerequisites.md` section 9.
 - **Rate limits** are per app (queries per second and per rolling 24 hours), shown in the developer portal; exceeding them returns 429 with `retry-after`; increases are requested by email; defaults were not stated. [rate limits](https://developers.etsy.com/documentation/essentials/rate-limits) **[D]**
-- Listing eligibility rules (handmade, vintage, supplies), shipping profile requirements and seller-country availability were **[U]**, gating E03, E04 and R12.
+- Listing eligibility rules (handmade, vintage, supplies), shipping profile requirements and seller-country availability: E03 documented the API side (`who_made`, `when_made`, `is_supply`, shipping and processing profiles, taxonomy, lifecycle, no sandbox, no native create idempotency) in `docs/etsy-prerequisites.md`. Etsy's policy text on eligibility and country availability is still **[U]** (the pages returned 403), gating E04 and R12.
+- **Etsy prerequisites (E03):** full findings, owner checklist and open choices are in `docs/etsy-prerequisites.md`.
 
 ## 5. Callback and ingress needs
 
@@ -54,7 +55,7 @@ Compiled 2026-11-28 from official documentation, plus a few commands run on the 
 | eBay OAuth accepted URL | HTTPS required; whether a private host is accepted is **[U]** |
 | eBay account-deletion notifications | **Public HTTPS**, before the first production call; no polling alternative |
 | Etsy OAuth redirect | HTTPS required; whether a private host is accepted is **[U]** |
-| Etsy webhooks | Public URL; polling replacement **[U]** |
+| Etsy webhooks | Public URL; polling replacement documented (`getShopReceipts`), see `docs/etsy-prerequisites.md` |
 | Web UI | None; LAN or VPN is enough |
 
 Implication (not a decision): the eBay compliance endpoint is the one documented requirement that no polling or LAN setup can satisfy for a production key, which narrows N07 and A07's "no public ingress" to Telegram capture and the UI. Architecture §11 already allows optional secure ingress for callback and webhook paths only. A one-line note in plan §7 or architecture §11 is proposed, to be applied once approved (the four specs are updated together). How ingress is provided (domain, reverse proxy, tunnel) is open in #16.
@@ -87,8 +88,8 @@ No provider is chosen (#15), so the privacy terms of any provider (data retentio
 | eBay withdraw semantics; `updateOffer` limit sharing | E02, S03 |
 | eBay `sell.account` scope; seller site and country eligibility; sandbox need for the deletion endpoint | E01, #13, #16 |
 | eBay private-host OAuth redirect; Etsy private-host redirect | E01, E03 |
-| Etsy Seller App webhook access; receipts polling fallback | E03, E04 (R17) |
-| Etsy listing eligibility, shipping profiles, country availability | E03, E04, R12 |
+| Etsy Seller App webhook access (polling fallback now **[D]**; see `docs/etsy-prerequisites.md`) | E04 (R17) |
+| Etsy eligibility policy text and country availability (API side documented in `docs/etsy-prerequisites.md`; remaining [U] listed in its section 16) | E04, R12 |
 | `bulkMigrateListings` eligibility | R33 (SHOULD, non-blocking) |
 | rest-server append-only; Graphile Worker behind a pooler | I06/H02 (N08); F03 if a pooler is used |
 | Docker daemon state on this Mac; Sharp, Caddy, Postgres version on arm64 and amd64 | F01, F03, H01 |
