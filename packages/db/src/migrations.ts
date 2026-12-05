@@ -12,7 +12,7 @@ const MIGRATION_LOCK_KEY = 7_403_001
 /**
  * Applies pending migrations with the OWNER connection. Same bookkeeping table as `drizzle-kit migrate`. A session advisory
  * lock on a dedicated connection serialises concurrent runs (for example `pnpm db:migrate` while `stack:up` migrates), so two
- * runners cannot interleave. drizzle-orm applies ALL pending migrations in ONE transaction (see AGENTS.md, Data model).
+ * runners cannot interleave. drizzle-orm applies ALL pending migrations in ONE transaction (see docs/agents/data-and-domain.md, Data model).
  */
 export async function runMigrations(pool: Pool): Promise<void> {
   const lock = await pool.connect()
