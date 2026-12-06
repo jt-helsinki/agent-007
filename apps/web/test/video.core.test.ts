@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { sql } from 'drizzle-orm'
 import { VIDEO_MIMES } from '@marketplace/domain'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '@marketplace/db'
 import { FilesystemStorage, MAX_RANGE_BYTES, SERVABLE_VIDEO_MIMES, type Storage } from '@marketplace/storage'
 import { deleteImageCore, listImagesCore, serveImageCore, setPrimaryImageCore, uploadProductImageCore, uploadProductVideoCore, type ImageDeps } from '../src/server/images.core'
@@ -202,9 +202,13 @@ describe('serving a video', () => {
     const { image } = await upload(bytes, CAP)
     return { id: image.id, bytes }
   }
+  // a stream that is never read keeps its file handle open until garbage collection, which Node 26 turns into an uncaught ERR_INVALID_STATE (flaky)
+  const opened: { destroy(): unknown }[] = []
+  afterEach(() => { for (const s of opened.splice(0)) s.destroy() })
   const ok = async (id: string, opts: Parameters<typeof serveImageCore>[5] = {}, etag?: string | null) => {
     const r = await serveImageCore(deps, ctx, id, 'original', etag, opts)
     if (r.status !== 200 && r.status !== 206) throw new Error(`expected 200/206, got ${r.status}`)
+    opened.push(r.stream)
     return r
   }
 
@@ -265,7 +269,7 @@ describe('serving a video', () => {
     const { id } = await seed()
     const etag = (await ok(id)).headers.ETag!
     expect((await serveImageCore(deps, ctx, id, 'original', etag)).status).toBe(304)
-    expect((await serveImageCore(deps, ctx, id, 'original', etag, { range: 'bytes=0-9' })).status).toBe(206)
+    expect((await ok(id, { range: 'bytes=0-9' }, etag)).status).toBe(206)
   })
 
   it('a video has only `original`: any other variant name is 404; another workspace and unknown ids are 404', async () => {

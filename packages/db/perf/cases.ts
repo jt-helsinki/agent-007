@@ -45,7 +45,7 @@ export function readCases(ws: string, accountIds: readonly string[], lineId: str
     { name: 'matrix: default page (25 x 4)', run: (db) => readListingMatrix(db, ws, {}) },
     { name: 'matrix: page of 50', run: (db) => readListingMatrix(db, ws, { pageSize: 50 }) },
     { name: 'matrix: deep page (offset 9,750)', run: (db) => readListingMatrix(db, ws, { page: 196, pageSize: 50 }) },
-    { name: 'matrix: filter listing state published', run: (db) => readListingMatrix(db, ws, { listingStates: ['published'] }) },
+    { name: 'matrix: filter listing state published', run: (db) => readListingMatrix(db, ws, { listingStates: ['active'] }) },
     { name: 'matrix: filter drifted', run: (db) => readListingMatrix(db, ws, { drift: 'drifted' }) },
     { name: 'matrix: search + sort by title', run: (db) => readListingMatrix(db, ws, { search: 'vintage', sort: 'title' }) },
     { name: 'flat listings: default page (25)', run: (db) => readFlatListings(db, ws, {}) },
