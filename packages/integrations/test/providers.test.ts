@@ -17,6 +17,16 @@ const verifier = 'V'.repeat(43)
 const redirectUri = 'https://app.example.test/api/oauth/callback'
 
 describe('the provider catalog', () => {
+  it('registers extra provider factories after the mocks and refuses a repeated key', () => {
+    const other = createMockProvider()
+    const manifest = { ...other.manifest, key: 'other_provider' }
+    const extra = [{ manifest, create: () => ({ ...other.adapter, manifest }) }]
+    const catalog = createProviderCatalog({ extra })
+    expect(catalog.manifests().map((m) => m.key)).toEqual(['mock', 'mock_ledger', 'other_provider'])
+    expect(catalog.get('other_provider')?.connectable).toBe(true) // derived from the manifest operations (auth.begin and auth.complete)
+    expect(() => createProviderCatalog({ extra: [...extra, ...extra] })).toThrow()
+  })
+
   it('registers the two mock providers and says which can be connected through OAuth', () => {
     const catalog = createProviderCatalog()
     expect(catalog.manifests().map((m) => m.key)).toEqual(['mock', 'mock_ledger'])
