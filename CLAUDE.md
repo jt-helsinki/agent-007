@@ -173,3 +173,7 @@ See AGENTS.md (*Saved and scheduled reports*) and `docs/reporting.md`. Add a sav
 ## Security and privacy (task H04)
 
 See AGENTS.md (*Security and privacy*), `docs/security-review.md` and `docs/privacy.md`. A new raw route, webhook, listener or personal-data column fails a guard test until it is reviewed and listed; log failures with `toPublicError` / `causeOf` (class and code only); retention is decision #127 (open).
+
+## Etsy adapter (task E04)
+
+`packages/etsy` (`@marketplace/etsy`, decision #131): the Etsy adapter and an in-process fake of the Etsy API (`@marketplace/etsy/fake`). NOT wired into web, worker or compose and never tested against Etsy. Rules: scopes exactly `shops_r listings_r listings_w transactions_r`, never delete a listing (#132); `who_made`, `when_made`, `is_supply` per listing in `providerFields`, no defaults (#133); `expired` inactive, `removed` unknown (#134); create recovery by marker in `materials` plus SKU, draft adopted, active or inactive SKU match is `duplicate` (#135). No secret, key or buyer detail in an error or log. Bounds marked `[adapter]`, unverified claims and the wiring follow-up: `docs/etsy-adapter.md`. Tests: `pnpm --filter @marketplace/etsy test` (shared contract suite plus `etsy.test.ts`). `packages/integrations` stays free of marketplace names.
