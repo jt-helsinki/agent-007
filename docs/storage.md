@@ -92,7 +92,7 @@ Storage is never served directly: no static mount, no directory listing, Caddy h
 
 The route exists since I05 (`apps/web/src/routes/api.images.$id.$variant.ts`, logic in `src/server/images.core.ts`); it also requires the derivative key to lie under the image's own prefix.
 
-Web upload (I05): same limits as above except `maxPixels` is 12.5 million on the web path and `maxBytes` is 20 MiB (the web container has 768m; a 12.2 MP JPEG measured 342 MB peak, see AGENTS.md *Product data layer*); the upload route admits 3 uploads in flight and answers 503 `busy` before reading a body; the file is written before the row, and when derivation fails the original and row are kept with `upload_state = 'failed'`.
+Web upload (I05): same limits as above except `maxPixels` is 12.5 million on the web path and `maxBytes` is 20 MiB (the web container has 768m; a 12.2 MP JPEG measured 342 MB peak, see docs/agents/products-and-ai.md *Product data layer*); the upload route admits 3 uploads in flight and answers 503 `busy` before reading a body; the file is written before the row, and when derivation fails the original and row are kept with `upload_state = 'failed'`.
 
 ## Uploads and image processing rules (for I05 and C03)
 

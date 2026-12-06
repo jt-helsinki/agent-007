@@ -215,6 +215,37 @@ describe('ensureAppRole', () => {
     expect(Object.values((await owner.pool.query(probe)).rows[0])[0]).toBe(false)
   })
 
+  describe('a deadlock with a concurrent catalog update', () => {
+    // Fake pool: the schema lookup succeeds, then each attempt fails at the advisory lock with the next SQLSTATE of the script.
+    const poolFailing = (codes: string[]) => {
+      let connects = 0
+      const client = {
+        query: async (sql: string) => {
+          if (sql.startsWith('select pg_advisory_xact_lock')) throw Object.assign(new Error('x'), { code: codes[connects - 1] })
+          return { rows: [], rowCount: 0 }
+        },
+        release: () => undefined,
+      }
+      const pool = {
+        query: async () => ({ rows: [{ nspname: 'public' }, { nspname: 'graphile_worker' }] }),
+        connect: async () => { connects++; return client },
+      }
+      return { pool: pool as unknown as Pool, connects: () => connects }
+    }
+
+    it('is retried, and a different error on the retry is reported as itself', async () => {
+      const f = poolFailing(['40P01', '42501'])
+      await expect(ensureAppRole(f.pool, TEST_APP_PASSWORD, TEST_APP_ROLE)).rejects.toThrow('SQLSTATE 42501')
+      expect(f.connects()).toBe(2)
+    })
+
+    it('is retried a bounded number of times, then reported without any statement text', async () => {
+      const f = poolFailing(['40P01', '40P01', '40P01', '40P01'])
+      await expect(ensureAppRole(f.pool, TEST_APP_PASSWORD, TEST_APP_ROLE)).rejects.toThrow('ensure-app-role failed (SQLSTATE 40P01).')
+      expect(f.connects()).toBe(3)
+    })
+  })
+
   it('stores only a SCRAM verifier: the plaintext is never in the SQL it sends nor in pg_authid, yet the role can log in with it', async () => {
     const verifier = buildScramVerifier(TEST_APP_PASSWORD)
     expect(verifier).toMatch(/^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]{24}\$[A-Za-z0-9+/=]{44}:[A-Za-z0-9+/=]{44}$/)

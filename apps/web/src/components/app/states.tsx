@@ -18,14 +18,14 @@ export function EmptyState({ icon: Icon, title, children, actions, className }: 
   )
 }
 
-/** Inline, announced error: names the problem and offers the recovery. Shows the public message only. */
+/** Inline, announced error (text uses `text-error-primary_hover`: `text-error-primary` on this surface is 4.36:1 in light mode; see test/ui/contrast.test.ts): names the problem and offers the recovery. Shows the public message only. */
 export function ErrorState({ title, message, actions, className }: { title: string; message?: string; actions?: ReactNode; className?: string }) {
   return (
     <div role="alert" className={cx('flex items-start gap-3 rounded-lg border border-error_subtle bg-error-primary p-4', className)}>
       <AlertCircle className="mt-0.5 size-5 shrink-0 text-fg-error-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-sm font-semibold text-error-primary">{title}</p>
-        {message && <p className="text-sm text-error-primary">{message}</p>}
+        <p className="text-sm font-semibold text-error-primary_hover">{title}</p>
+        {message && <p className="text-sm text-error-primary_hover">{message}</p>}
         {actions && <div className="flex flex-wrap gap-2 pt-1">{actions}</div>}
       </div>
     </div>

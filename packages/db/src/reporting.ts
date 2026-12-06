@@ -497,6 +497,9 @@ export type ReportRun = {
  */
 export async function runReport(db: Db, workspaceId: string, input: ScopeInput, metricIds: readonly MetricId[] = METRIC_CATALOG.map((m) => m.id)): Promise<ReportRun> {
   return db.transaction(async (tx) => {
+    // Task H05: PostgreSQL's JIT compiler costs ~0.5 s per sales query on the 10k-product / 15k-order fixture (16 ms with it off): the CTE chain is estimated above
+    // jit_above_cost, but the rows are few. Off for THIS transaction only (docs/performance.md); every other statement keeps the server's setting.
+    await tx.execute(sql`set local jit = off`)
     const { rows: snapshot } = await tx.execute(sql`select statement_timestamp() as now, (select timezone from workspaces where id = ${workspaceId}) as tz, (select default_currency from workspaces where id = ${workspaceId}) as cur, exists(select 1 from workspaces where id = ${workspaceId}) as found`)
     const head = snapshot[0] as { now: Date; tz: string | null; cur: string | null; found: boolean }
     if (!head.found) throw new ReportError('workspace_not_found')

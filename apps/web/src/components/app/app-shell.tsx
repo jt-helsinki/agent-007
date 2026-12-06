@@ -55,7 +55,7 @@ function UserMenu({ email, onSignOut }: { email: string; onSignOut: () => void }
         aria-label={`Account menu for ${email}`}
         className="flex cursor-pointer items-center rounded-full outline-focus-ring focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <Avatar size="sm" initials={email.slice(0, 2).toUpperCase()} alt="" />
+        <Avatar size="sm" contentClassName="bg-secondary" initials={email.slice(0, 2).toUpperCase()} alt="" />
       </AriaButton>
       <Dropdown.Popover className="w-64">
         <div className="border-b border-secondary px-4 py-3">

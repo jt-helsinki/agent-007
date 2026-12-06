@@ -43,7 +43,8 @@
     "test:drop-test-db": "bash scripts/test-drop-test-db.sh",
     "test:prod-preflight": "bash scripts/test-prod-preflight.sh",
     "check:mutation-config": "node scripts/check-stryker-configs.mjs",
-    "check:ops-docs": "node scripts/check-ops-docs.mjs"
+    "check:ops-docs": "node scripts/check-ops-docs.mjs",
+    "perf": "bash scripts/perf.sh"
   },
   "devDependencies": {
     "@stryker-mutator/core": "10.1.1",

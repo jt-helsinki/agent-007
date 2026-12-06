@@ -1,0 +1,1 @@
+CREATE INDEX "listings_drift_idx" ON "listings" USING btree ("workspace_id","account_id") WHERE "listings"."drift";

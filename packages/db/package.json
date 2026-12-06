@@ -5,14 +5,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./perf-fixture": "./test-support/perf-fixture.ts",
+    "./perf-measure": "./perf/measure.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../apps/web/.env src/migrate.ts",
-    "db:ensure-app-role": "node --env-file-if-exists=../../apps/web/.env src/migrate.ts --ensure-app-role"
+    "db:ensure-app-role": "node --env-file-if-exists=../../apps/web/.env src/migrate.ts --ensure-app-role",
+    "perf": "vitest run --config vitest.perf.config.ts"
   },
   "dependencies": {
     "@marketplace/domain": "workspace:*",

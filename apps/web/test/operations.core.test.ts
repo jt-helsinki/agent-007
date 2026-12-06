@@ -103,7 +103,7 @@ describe('health', () => {
 
   it('backup: reported ok, older than 48 h, failed; a malformed record counts as not reported', async () => {
     const w = ctx.workspace.id
-    await putSetting(w, 'backup.status', backupRecord())
+    await putSetting(w, 'backup.status', backupRecord({}, 5_400_000)) // 90 min: floors to 1 h even if the DB clock lags the host
     expect(await getHealthCore(db, ctx).then((h) => h.backup)).toMatchObject({ state: 'ok', ageHours: 1, stage: 'done', check: 'structure' })
     await putSetting(w, 'backup.status', backupRecord({}, BACKUP_OLD_MS + 3_600_000))
     const old = await getHealthCore(db, ctx)

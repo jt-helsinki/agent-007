@@ -166,6 +166,8 @@ export const listings = pgTable(
     unique('listings_product_account_unique').on(t.productId, t.accountId),
     index('listings_workspace_state_idx').on(t.workspaceId, t.desiredState, t.observedState),
     index('listings_account_state_idx').on(t.accountId, t.observedState, t.operationState),
+    // Task H05: the "drifted" filter of the matrix and the flat table reads the few drifted rows, not all of them (EXPLAIN-tested, test/perf-smoke.test.ts).
+    index('listings_drift_idx').on(t.workspaceId, t.accountId).where(sql`${t.drift}`),
     // An external listing or offer ID belongs to at most one listing per account.
     uniqueIndex('listings_account_external_listing_unique').on(t.accountId, t.externalListingId).where(sql`${t.externalListingId} is not null`),
     uniqueIndex('listings_account_external_offer_unique').on(t.accountId, t.externalOfferId).where(sql`${t.externalOfferId} is not null`),

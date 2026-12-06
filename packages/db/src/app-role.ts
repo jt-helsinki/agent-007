@@ -9,6 +9,7 @@ export const APP_ROLE = 'marketplace_app'
 export const APP_SCHEMAS: readonly string[] = ['public', GRAPHILE_SCHEMA]
 
 const ROLE_NAME = /^[a-z][a-z0-9_]{2,62}$/
+const DEADLOCK_ATTEMPTS = 3 // a deadlock with a concurrent catalog update is transient (see ensureAppRole)
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/
 
 export type EnsureAppRoleOptions = {
@@ -84,33 +85,38 @@ export async function ensureAppRole(
   const missing = schemas.filter((schema) => !present.rows.some((row) => row.nspname === schema))
   if (missing.length > 0) throw new Error(`ensure-app-role: schema ${missing.join(', ')} does not exist; run the migrations (including the Graphile Worker schema) first.`)
   const role = quoteIdent(roleName)
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    // Serialise concurrent runs (two migrate containers) for the duration of this transaction.
-    await client.query('select pg_advisory_xact_lock(hashtext($1))', [`ensure-app-role:${roleName}`])
-    const exists = await client.query('select 1 from pg_roles where rolname = $1', [roleName])
-    await client.query(roleStatement(roleName, exists.rowCount !== 0, buildScramVerifier(password)))
-    await client.query(`ALTER ROLE ${role} SET statement_timeout = '30s'`)
-    await client.query(`ALTER ROLE ${role} SET idle_in_transaction_session_timeout = '60s'`)
-    const database = quoteIdent((await client.query('select current_database() as name')).rows[0].name)
-    await client.query(`REVOKE TEMPORARY ON DATABASE ${database} FROM PUBLIC`)
-    await client.query(`REVOKE TEMPORARY ON DATABASE ${database} FROM ${role}`)
-    // Never a member of another role (cannot become the owner).
-    const memberOf = await client.query(
-      `select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = $1`,
-      [roleName],
-    )
-    for (const row of memberOf.rows) await client.query(`REVOKE ${quoteIdent(String(row.rolname))} FROM ${role}`)
-    for (const schema of schemas) await grantOnSchema(client, schema, roleName)
-    await client.query('commit')
-  } catch (error) {
-    await client.query('rollback').catch(() => undefined)
-    // pg errors can echo statement fragments; report only the SQLSTATE so the password cannot reach a log.
-    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : 'unknown'
-    throw new Error(`ensure-app-role failed (SQLSTATE ${code}).`)
-  } finally {
-    client.release()
+  // The grants touch a catalog row per table, so a deadlock with a concurrent catalog update (autovacuum, DDL from a migration) is possible and transient: the whole transaction is idempotent, so retry it.
+  for (let attempt = 1; ; attempt++) {
+    const client = await pool.connect()
+    try {
+      await client.query('begin')
+      // Serialise concurrent runs (two migrate containers) for the duration of this transaction.
+      await client.query('select pg_advisory_xact_lock(hashtext($1))', [`ensure-app-role:${roleName}`])
+      const exists = await client.query('select 1 from pg_roles where rolname = $1', [roleName])
+      await client.query(roleStatement(roleName, exists.rowCount !== 0, buildScramVerifier(password)))
+      await client.query(`ALTER ROLE ${role} SET statement_timeout = '30s'`)
+      await client.query(`ALTER ROLE ${role} SET idle_in_transaction_session_timeout = '60s'`)
+      const database = quoteIdent((await client.query('select current_database() as name')).rows[0].name)
+      await client.query(`REVOKE TEMPORARY ON DATABASE ${database} FROM PUBLIC`)
+      await client.query(`REVOKE TEMPORARY ON DATABASE ${database} FROM ${role}`)
+      // Never a member of another role (cannot become the owner).
+      const memberOf = await client.query(
+        `select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where u.rolname = $1`,
+        [roleName],
+      )
+      for (const row of memberOf.rows) await client.query(`REVOKE ${quoteIdent(String(row.rolname))} FROM ${role}`)
+      for (const schema of schemas) await grantOnSchema(client, schema, roleName)
+      await client.query('commit')
+      return
+    } catch (error) {
+      await client.query('rollback').catch(() => undefined)
+      // pg errors can echo statement fragments; report only the SQLSTATE so the password cannot reach a log.
+      const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : 'unknown'
+      if (code === '40P01' && attempt < DEADLOCK_ATTEMPTS) continue
+      throw new Error(`ensure-app-role failed (SQLSTATE ${code}).`)
+    } finally {
+      client.release()
+    }
   }
 }
 

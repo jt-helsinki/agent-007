@@ -80,7 +80,7 @@ describe('inbound webhooks (decisions #13 and #69 are open: none is built)', () 
   it('the Telegram webhook mode stays refused by the worker', () => {
     const config = readFileSync(join(root, 'apps/worker/src/config.ts'), 'utf8')
     expect(config).toMatch(/webhook/)
-    expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toMatch(/`webhook` is NOT built and the worker refuses to start with it/)
+    expect(readFileSync(join(root, 'docs/agents/telegram-and-notifications.md'), 'utf8')).toMatch(/`webhook` is NOT built and the worker refuses to start with it/)
   })
 })
 
