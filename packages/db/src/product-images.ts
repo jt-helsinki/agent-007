@@ -14,7 +14,7 @@ import { productImages, products, telegramFiles } from './schema/index.ts'
 import { FILE_ERROR_IMAGE_DELETED } from './telegram-file-errors.ts'
 
 export type ProductImageRow = typeof productImages.$inferSelect
-export const MAX_IMAGES_PER_PRODUCT = 24 // the largest channel limit (eBay); Etsy takes 10
+export const MAX_IMAGES_PER_PRODUCT = 24 // the largest channel limit (eBay); Etsy takes 20 (its API spec; the adapter manifest says so)
 
 type Actor = { workspaceId: string; actorUserId: string; correlationId?: string; source?: AuditSource }
 
