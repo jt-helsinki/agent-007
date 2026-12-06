@@ -147,7 +147,17 @@ On Linux the host repository directory and the password file must be writable/re
 
 Nothing runs `backup.sh` on a timer (no cron, no launchd job, no scheduler is configured by this task). Architecture §11 target:
 hourly database and new originals, nightly full run, weekly `--deep-check`, monthly isolated restore (`restore.sh`), and a backup
-before every upgrade (`scripts/upgrade.sh` does this). Until then run it by hand or from the host's cron/launchd.
+before every upgrade (`scripts/upgrade.sh` does this). Until then run it by hand or from the host's cron/launchd. Example crontab lines (an example only: nothing installs them;
+replace `<repo>` and keep the Restic password file out of the crontab and environment):
+
+```
+0 * * * *   cd <repo> && bash scripts/backup.sh run --quiesce
+30 2 * * *  cd <repo> && bash scripts/backup.sh run --quiesce --prune
+0 4 * * 0   cd <repo> && bash scripts/backup.sh run --deep-check
+```
+
+The monthly isolated restore stays manual (`restore.sh`). The hourly and nightly lines are not yet proven unattended: `--quiesce`
+stops web and worker for the duration, so pick times accordingly (unverified).
 
 ## What is NOT done or NOT verified, and who owns it
 
@@ -159,9 +169,17 @@ before every upgrade (`scripts/upgrade.sh` does this). Until then run it by hand
 | Scheduler (hourly/nightly/weekly/monthly) | OPS01 / H02 |
 | Linux and Intel hosts, uid 1000 ownership of the bind mounts | H01 |
 | `--deep-check` at scale, RPO/RTO measured on real data volume (the drills used a handful of rows and four small files) | H02 |
-| Re-drill after I05 merges: migration 0008, `settings` rows and real `variants` change the schema and the reconcile inputs; run `bash scripts/backup-smoke.sh` again on the merged tree | I05 follow-up |
+| ~~Re-drill after I05 merges~~ done 2026-12-06 (see *Drills*) | H02 |
 
 ## Drills
+
+### Smoke drill on the merged tree, 2026-12-06 (task H02)
+
+`bash scripts/backup-smoke.sh` from `origin/main` (arm64 macOS, Docker Desktop). **All passed**, 68 s: snapshot of a 238737-byte dump and
+4 files; dump sha256 matched; 47 tables matched the manifest; 21 migrations applied and the last hash matched; app role authenticated
+over the compose network and a wrong password was refused; locked jobs 1 before, 0 after worker start; reconcile `rows=3 files=4
+invalid=0 missing=0 mismatched=0 orphans=1`; the password appeared in no output; the throwaway projects were removed. This closes the
+post-I05 re-drill. Still not covered: `--deep-check`, realistic data volume, Linux or Intel, off-site copy, credentials.
 
 ### Smoke drill (`scripts/backup-smoke.sh`), 2026-11-28
 
