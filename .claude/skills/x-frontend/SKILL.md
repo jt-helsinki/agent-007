@@ -22,5 +22,9 @@ For a new public-facing page or substantial redesign, coordinate the following i
 
 Use `/impeccable adapt`, `typeset`, `layout`, `clarify`, `distill` or `optimize` when the specific issue warrants them. Do not run all commands indiscriminately. Ask the main session to invoke commands if this skill is being read by a subagent that cannot access the upstream skill or its browser tools. Record which commands actually ran; never imply a browser pass occurred without evidence.
 
+## Ponytail
+
+Apply the `ponytail` skill's discipline when writing or reviewing code here: the smallest change that fully solves the task, no speculative options or abstractions with one use, reuse a helper or the standard library before adding code or a dependency. When review is the job, `ponytail-review` is the lens (correct, safe, holds under load, tested, lean) and `ponytail-debt` lists deferred `shortcut:` comments. The project's hard rules (`AGENTS.md`, the policy's gates, tests for changed behaviour) always win over leanness.
+
 ## Connected tools
 Follow the shared connected intelligence protocol in `.claude/workflows/WORKFLOW_POLICY.md`; prioritise TypeScript/React LSP and graph-based component/route tracing; Impeccable remains the UX/UI authority. Do not treat memory or graph output as definitive without source verification.
