@@ -24,7 +24,7 @@ cat > "$T/bin/docker" <<'SHIM'
 #!/usr/bin/env bash
 a="$*"
 echo "$a" >> "$DOCKER_LOG"
-if [[ -n "${SHIM_FAIL:-}" && "$a" =~ $SHIM_FAIL ]]; then exit 1; fi
+if [[ -n "${SHIM_FAIL:-}" && "$a" =~ $SHIM_FAIL ]]; then [[ -n "${SHIM_ERR:-}" ]] && echo "$SHIM_ERR" >&2; exit 1; fi
 case "$a" in
   *"volume inspect"*) [[ -n "${SHIM_VOLUME_EXISTS:-}" ]] && exit 0 || exit 1 ;;
   *"image inspect"*) [[ -n "${SHIM_IMAGES:-}" ]] && exit 0 || exit 1 ;;
@@ -39,7 +39,7 @@ case "$a" in
   *"server_version"*) echo 17.12 ;;
   *"find /data/storage"*) echo "${SHIM_STORAGE:-0 0 0}" ;;
   *"restic backup"*) cat > /dev/null ;;
-  *"snapshots --json"*) run="$(sed -E 's/.*--tag run:([^ ]+).*/\1/' <<<"$a")"
+  *"snapshots --json"*|*"snapshots --no-lock --json"*) run="$(sed -E 's/.*--tag run:([^ ]+).*/\1/' <<<"$a")"
     printf '[{"id":"abcdef0123456789","short_id":"abcdef01","time":"2026-01-01T00:00:00Z","tags":["marketplace","run:%s"]}]\n' "$run" ;;
   *" backup version"*) echo "restic 0.20.0" ;;
   *" backup init"*) [[ -n "${SHIM_REPO:-}" ]] && : > "$SHIM_REPO/config" ;;
@@ -47,6 +47,12 @@ esac
 exit 0
 SHIM
 chmod +x "$T/bin/docker"
+# curl shim for the heartbeat: records argv and stdin separately.
+cat > "$T/bin/curl" <<'SHIM'
+#!/usr/bin/env bash
+echo "$*" >> "$CURL_ARGS"; cat >> "$CURL_STDIN"; [[ -z "${SHIM_CURL_FAIL:-}" ]]
+SHIM
+chmod +x "$T/bin/curl"; export CURL_ARGS="$T/curl.args" CURL_STDIN="$T/curl.stdin"
 export DOCKER_LOG="$T/docker.log"
 # run SCRIPT ARGS...: S_ENV / B_ENV override the env files; any extra VAR=value for the script goes in the array X.
 X=()
@@ -141,6 +147,83 @@ stage_fail "a failing restic backup" restic_backup 'SHIM_FAIL=restic backup'
 stage_fail "a failing restic check" restic_check 'SHIM_FAIL= backup check$'
 X=('SHIM_FAIL=restic backup'); run "$B"; X=()
 grep -q 'start web worker' "$DOCKER_LOG" && bad "backup: restarted services it did not stop" || ok "backup: without --quiesce a failure does not touch web and worker"
+
+# ================================================================ off-site copy (task H02, decision #81): refusals before Docker, the pipeline, the stage
+printf 'fake-offsite-password-0123456789\n' > "$T/offpw"; printf 'fake-offsite-ssh-key\n' > "$T/offkey"; printf '[example.test]:22 ssh-ed25519 AAAAfake\n' > "$T/known_hosts"; chmod 600 "$T/offpw" "$T/offkey"
+OFFURL='sftp://backup@example.test//srv/restic/marketplace'
+offenv() { # name [extra lines...]: a backup env file with a complete off-site block, plus overrides appended
+  local f="$T/$1.env"; shift
+  { cat "$T/backup.env"; printf 'BACKUP_OFFSITE_REPO=%s\nBACKUP_OFFSITE_PASSWORD_FILE=%s\nBACKUP_OFFSITE_KEY_FILE=%s\nBACKUP_OFFSITE_KNOWN_HOSTS=%s\n' "$OFFURL" "$T/offpw" "$T/offkey" "$T/known_hosts"; printf '%s\n' "$@"; } > "$f"
+}
+run "$B" --offsite; refused "off-site: --offsite without any off-site setting is refused" "off-site backup is not configured"
+offenv o1 'BACKUP_OFFSITE_REPO=/srv/restic/local'; B_ENV="$T/o1.env" run "$B" --offsite; refused "off-site: a repository that is not an sftp URL is refused (decision #81)" "sftp:"
+offenv o2 "BACKUP_OFFSITE_PASSWORD_FILE=$T/pw"; B_ENV="$T/o2.env" run "$B" --offsite; refused "off-site: the local password file reused as the off-site one is refused" "different file"
+cp "$T/pw" "$T/pwcopy"; chmod 600 "$T/pwcopy"; offenv o3 "BACKUP_OFFSITE_PASSWORD_FILE=$T/pwcopy"; B_ENV="$T/o3.env" run "$B" --offsite; refused "off-site: a copy of the local password is refused" "own password"
+chmod 644 "$T/offkey"; offenv o4; B_ENV="$T/o4.env" run "$B" --offsite; refused "off-site: a group/world-readable SSH key is refused" "group or others"; chmod 600 "$T/offkey"
+offenv o5 "BACKUP_OFFSITE_KNOWN_HOSTS=$T/no-known-hosts"; B_ENV="$T/o5.env" run "$B" --offsite; refused "off-site: a missing known_hosts file is refused (the host key is pinned)" "known_hosts"
+offenv o6 "BACKUP_OFFSITE_KEY_FILE=relative.key"; B_ENV="$T/o6.env" run "$B" --offsite; refused "off-site: a relative key path is refused" "absolute"
+B_ENV="$T/backup.env" run "$B" offsite-init; refused "off-site: offsite-init without settings is refused" "not configured"
+offenv o7; B_ENV="$T/o7.env" run "$B" offsite-pull relative/dir; refused "off-site: offsite-pull into a relative path is refused" "absolute"
+mkdir -p "$T/pullfull"; : > "$T/pullfull/x"; B_ENV="$T/o7.env" run "$B" offsite-pull "$T/pullfull"; refused "off-site: offsite-pull into a non-empty directory is refused" "not empty"
+B_ENV="$T/o7.env" run "$B" offsite-pull; refused "off-site: offsite-pull without a directory is refused" "usage"
+# Pipeline: copy, remote snapshot lookup, remote check; recorded; the secrets never reach a docker argument or an output.
+: > "$CURL_ARGS"; : > "$CURL_STDIN"; offenv o8 'BACKUP_HEARTBEAT_URL=https://hc.example.test/ping/fake-heartbeat-token'; B_ENV="$T/o8.env" run "$B" --offsite
+if [[ $RC -eq 0 && "$OUT" == *"off-site copy: snapshot present"* && "$(last_state)" == *'"offsite": "yes"'* ]] \
+   && grep -qE 'run --rm --no-deps -T offsite .*copy --no-lock' "$DOCKER_LOG" && grep -qE 'offsite .*snapshots --no-lock --json --tag run:' "$DOCKER_LOG" && grep -qE 'offsite .*check --no-lock' "$DOCKER_LOG"; then
+  ok "off-site: --offsite copies, finds the new snapshot remotely, checks the remote repository and records offsite=yes"
+else bad "off-site pipeline (rc=$RC: ${OUT:0:300})"; fi
+grep -qE 'fake-offsite|sftp://|example\.test|ssh-key' "$DOCKER_LOG" && bad "off-site: a secret or the URL reached a docker argument" || ok "off-site: neither the password, the key content nor the repository URL appears in a docker argument"
+grep -qE 'fake-offsite|example\.test|fake-heartbeat' <<<"$OUT$(last_state)" && bad "off-site: a secret reached the output or state file" || ok "off-site: no off-site secret in the output or the state file"
+grep -q 'sftp.args=-F /dev/null -i /run/secrets/offsite_key .*StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/secrets/offsite_known_hosts' "$DOCKER_LOG" && ok "off-site: the pinned host key and the key file are used (StrictHostKeyChecking=yes, BatchMode)" || bad "off-site: sftp options"
+if grep -q 'fake-heartbeat' "$CURL_ARGS" || ! grep -q 'fake-heartbeat-token' "$CURL_STDIN"; then bad "heartbeat: the URL must reach curl on stdin only"; else ok "heartbeat: pinged after success, the URL goes to curl on stdin (not argv) and is never printed"; fi
+: > "$CURL_ARGS"; : > "$CURL_STDIN"; X=(SHIM_CURL_FAIL=1); B_ENV="$T/o8.env" run "$B" --offsite; X=()
+[[ $RC -eq 0 && "$OUT" == *"heartbeat ping failed"* && "$OUT" != *fake-heartbeat* ]] && ok "heartbeat: a failed ping only warns" || bad "heartbeat failure (rc=$RC)"
+: > "$CURL_ARGS"; : > "$CURL_STDIN"; X=('SHIM_FAIL=offsite .*copy'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
+if [[ $RC -ne 0 && "$(last_state)" == *'"status": "failed"'* && "$(last_state)" == *'"stage": "offsite"'* && ! -s "$CURL_STDIN" ]]; then
+  ok "off-site: a failing copy fails the run at stage offsite and sends no heartbeat"
+else bad "off-site copy failure (rc=$RC, state: $(last_state))"; fi
+X=('SHIM_FAIL=offsite .*check'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
+[[ $RC -ne 0 && "$(last_state)" == *'"stage": "offsite"'* ]] && ok "off-site: a failing remote check fails the run at stage offsite" || bad "off-site check failure"
+X=('SHIM_FAIL=offsite .*snapshots' 'SHIM_ERR=unable to open repository at sftp://backup@example.test//srv/restic/marketplace: dial tcp example.test:22: refused'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
+[[ $RC -ne 0 && "$OUT" == *"off-site"* && "$OUT" != *example.test* && "$OUT" != *backup@* && "$OUT" != *srv/restic* ]] && ok "off-site: restic/ssh errors are scrubbed of the repository URL, user and host on every path" || bad "off-site scrub (rc=$RC: ${OUT:0:300})"
+X=('SHIM_FAIL=offsite .*copy' 'SHIM_ERR=Fatal: cannot reach backup@example.test'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
+[[ $RC -ne 0 && "$OUT" != *example.test* && "$OUT" != *backup@* ]] && ok "off-site: a failing copy shows a scrubbed message" || bad "off-site copy scrub (rc=$RC: ${OUT:0:300})"
+offenv o9 'BACKUP_HEARTBEAT_URL=https://hc.example.test/ping/a\\b'; : > "$CURL_STDIN"; B_ENV="$T/o9.env" run "$B" --offsite
+[[ $RC -eq 0 && "$OUT" == *"must be an https URL"* && ! -s "$CURL_STDIN" ]] && ok "heartbeat: a URL containing a backslash is refused (it would alter the curl config)" || bad "heartbeat backslash (rc=$RC)"
+B_ENV="$T/o8.env" run "$B"; [[ $RC -eq 0 ]] && ! grep -q 'offsite' "$DOCKER_LOG" && [[ "$(last_state)" == *'"offsite": "no"'* ]] && ok "off-site: without --offsite nothing off-site is touched even when it is configured" || bad "off-site: opt-in only (rc=$RC)"
+B_ENV="$T/o7.env" run "$B" offsite-init
+[[ $RC -eq 0 ]] && grep -qE 'offsite .*init --copy-chunker-params' "$DOCKER_LOG" && ok "off-site: offsite-init creates the remote repository with the local chunker parameters" || bad "offsite-init (rc=$RC)"
+B_ENV="$T/o7.env" run "$B" offsite-pull "$T/pulled"
+[[ $RC -eq 0 ]] && grep -qE 'offsite-pull .*init --copy-chunker-params' "$DOCKER_LOG" && grep -qE 'offsite-pull .*copy --no-lock' "$DOCKER_LOG" && ok "off-site: offsite-pull initialises a new local repository and copies every snapshot" || bad "offsite-pull (rc=$RC: ${OUT:0:200})"
+
+# ================================================================ custody bundle (J6): credentials recoverable, never printed
+C="$ROOT/scripts/custody.sh"; printf 'fake-custody-passphrase-0123456789\n' > "$T/cpass"; chmod 600 "$T/cpass"
+printf 'POSTGRES_PASSWORD=fake-pg-password-0123\nMARKETPLACE_CREDENTIAL_KEYS=k1:fake-credential-key-abcdef\n' > "$T/stack2.env"
+custody() { X=(CUSTODY_PASSPHRASE_FILE="${CP:-$T/cpass}"); S_ENV="$T/stack2.env" B_ENV="$T/o7.env" run "$C" "$@"; X=(); }
+custody export "$T/bundle.enc"
+if [[ $RC -eq 0 && -s "$T/bundle.enc" && "$(file_mode_of "$T/bundle.enc" 2>/dev/null || stat -f %Lp "$T/bundle.enc" 2>/dev/null || stat -c %a "$T/bundle.enc")" == 600 ]] && ! grep -aqE 'fake-(pg|credential|restic|offsite)|POSTGRES_PASSWORD' "$T/bundle.enc" && ! grep -qE 'fake-' <<<"$OUT"; then
+  ok "custody: export writes one encrypted mode-600 bundle; no secret in the bundle bytes (encrypted) or in the output"
+else bad "custody export (rc=$RC: ${OUT:0:200})"; fi
+custody export "$T/bundle.enc"; [[ $RC -ne 0 && "$OUT" == *"refusing to overwrite"* ]] && ok "custody: an existing bundle is never overwritten" || bad "custody overwrite (rc=$RC)"
+custody verify "$T/bundle.enc"; [[ $RC -eq 0 && "$OUT" == *"stack.env: current"* && "$OUT" == *"restic.password: current"* && "$OUT" == *"matches the live files"* ]] && ok "custody: verify names the files and reports them current" || bad "custody verify (rc=$RC: ${OUT:0:300})"
+printf 'POSTGRES_PASSWORD=rotated\n' > "$T/stack2.env"; custody verify "$T/bundle.enc"; [[ $RC -eq 0 && "$OUT" == *"stack.env: DIFFERS"* ]] && ok "custody: verify flags a stack.env that changed since the export" || bad "custody stale (rc=$RC)"
+printf 'POSTGRES_PASSWORD=fake-pg-password-0123\nMARKETPLACE_CREDENTIAL_KEYS=k1:fake-credential-key-abcdef\n' > "$T/stack2.env"
+printf 'a-different-passphrase\n' > "$T/cwrong"; chmod 600 "$T/cwrong"; CP="$T/cwrong" custody verify "$T/bundle.enc"; CP=
+[[ $RC -ne 0 && "$OUT" == *"wrong passphrase"* ]] && ok "custody: a wrong passphrase file is refused" || bad "custody wrong passphrase (rc=$RC)"
+cp "$T/bundle.enc" "$T/tampered.enc"; python3 -I - "$T/tampered.enc" <<'PY'
+import sys
+b = bytearray(open(sys.argv[1], "rb").read()); b[40] ^= 1; open(sys.argv[1], "wb").write(b)
+PY
+custody verify "$T/tampered.enc"; [[ $RC -ne 0 && "$OUT" == *"changed or damaged"* ]] && ok "custody: a bundle with one flipped bit is refused before anything is decrypted (HMAC)" || bad "custody tamper (rc=$RC: ${OUT:0:200})"
+head -c 100 "$T/bundle.enc" > "$T/short.enc"; custody verify "$T/short.enc"; [[ $RC -ne 0 ]] && ok "custody: a truncated bundle is refused" || bad "custody truncated"
+custody restore "$T/bundle.enc" "$T/custody-out"
+if [[ $RC -eq 0 && -f "$T/custody-out/stack.env" && -f "$T/custody-out/restic.password" && ! -e "$T/custody-out/MANIFEST.sha256" && "$(stat -f %Lp "$T/custody-out/stack.env" 2>/dev/null || stat -c %a "$T/custody-out/stack.env")" == 600 ]] && cmp -s "$T/custody-out/stack.env" "$T/stack2.env"; then
+  ok "custody: restore puts the files back byte for byte at mode 600 in a new directory"
+else bad "custody restore (rc=$RC: ${OUT:0:200})"; fi
+custody restore "$T/bundle.enc" "$T/custody-out"; [[ $RC -ne 0 && "$OUT" == *"not empty"* ]] && ok "custody: restore refuses a non-empty directory" || bad "custody restore non-empty (rc=$RC)"
+cp "$T/pw" "$T/cpass-same"; chmod 600 "$T/cpass-same"; CP="$T/cpass-same" custody export "$T/bundle2.enc"; CP=
+[[ $RC -ne 0 && "$OUT" == *"must differ"* && ! -e "$T/bundle2.enc" ]] && ok "custody: a passphrase equal to the Restic password is refused (the bundle would protect nothing)" || bad "custody same passphrase (rc=$RC)"
+chmod 644 "$T/cpass"; custody export "$T/bundle3.enc"; chmod 600 "$T/cpass"; [[ $RC -ne 0 && "$OUT" == *"group or others"* ]] && ok "custody: a group-readable passphrase file is refused" || bad "custody passphrase mode (rc=$RC)"
 
 # ================================================================ init
 I="$T/init1"; mkdir -p "$I"

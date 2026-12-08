@@ -11,8 +11,9 @@
 #   - run as uid 1000 (the `node` user that owns every file on app_storage, mode 0600). With cap_drop ALL root would NOT be able to
 #     read them (no DAC override), so the container user must match the owner (docs/backup.md). On Linux the host repository
 #     directory and the password file must be readable/writable by uid 1000 too (H01).
-#   - have no network at all (network_mode none): a local repository needs none. An off-site repository (#81) will need an egress
-#     network and, separately, credentials; add them then, in their own service.
+#   - have no network at all (network_mode none): a local repository needs none. The off-site copy (decision #81: Restic over SFTP to
+#     another host) is the services `offsite` and `offsite-pull` below: the ONLY ones with a network, no application volume, and
+#     their own credentials (a separate repository password and an SSH key, both read-only files).
 #   - have a read-only root filesystem, noexec/nosuid tmpfs only, no capabilities, no privilege gain and limits.
 # The repository directory (BACKUP_REPO_DIR, mounted at /repo) is the ONLY read-write mount of `backup`; the application volume is
 # read-only. The dump and the manifest are streamed into the container's tmpfs /staging (nothing is staged on a host path) and go
@@ -86,4 +87,51 @@ services:
       - type: volume
         source: app_storage
         target: /data/storage
+    command: ["version"]
+
+  # Off-site copy (task H02, decision #81): `restic copy` from the local repository to an SFTP repository on another host. It sees the
+  # local repository READ-ONLY and never the application volume or the database. Its repository has its OWN password
+  # (BACKUP_OFFSITE_PASSWORD_FILE) so the local password is not the key to the remote copy, and an SSH key that should be restricted
+  # on the remote (docs/backup.md). Host keys are pinned (StrictHostKeyChecking=yes with a known_hosts FILE). ssh needs a passwd entry
+  # for uid 1000, which the image lacks, hence the read-only passwd file. scripts/backup.sh passes the repository URL and options.
+  offsite:
+    <<: *restic
+    profiles: ["offsite"]
+    network_mode: bridge
+    environment:
+      RESTIC_REPOSITORY: ${BACKUP_OFFSITE_REPO:-unset}
+      RESTIC_PASSWORD_FILE: /run/secrets/offsite_password
+      RESTIC_FROM_REPOSITORY: /repo
+      RESTIC_FROM_PASSWORD_FILE: /run/secrets/restic_password
+      RESTIC_CACHE_DIR: /tmp/restic-cache
+      HOME: /tmp
+    volumes:
+      - {type: bind, source: "${BACKUP_REPO_DIR:?set BACKUP_REPO_DIR in the backup env file (scripts/backup.sh init)}", target: /repo, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_PASSWORD_FILE:?set BACKUP_PASSWORD_FILE in the backup env file (scripts/backup.sh init)}", target: /run/secrets/restic_password, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_PASSWORD_FILE:-/unset/offsite.password}", target: /run/secrets/offsite_password, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_KEY_FILE:-/unset/offsite.key}", target: /run/secrets/offsite_key, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_KNOWN_HOSTS:-/unset/known_hosts}", target: /run/secrets/offsite_known_hosts, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./infrastructure/docker/offsite-passwd, target: /etc/passwd, read_only: true, bind: {create_host_path: false}}
+    command: ["version"]
+
+  # Disaster recovery on a new host: copies EVERY snapshot from the off-site repository into a fresh LOCAL repository directory
+  # (BACKUP_PULL_DIR, initialised by scripts/backup.sh offsite-pull with the off-site password). Same credentials as `offsite`,
+  # reversed direction, so the local repository is the only writable mount.
+  offsite-pull:
+    <<: *restic
+    profiles: ["offsite-pull"]
+    network_mode: bridge
+    environment:
+      RESTIC_REPOSITORY: /pull
+      RESTIC_PASSWORD_FILE: /run/secrets/offsite_password
+      RESTIC_FROM_REPOSITORY: ${BACKUP_OFFSITE_REPO:-unset}
+      RESTIC_FROM_PASSWORD_FILE: /run/secrets/offsite_password
+      RESTIC_CACHE_DIR: /tmp/restic-cache
+      HOME: /tmp
+    volumes:
+      - {type: bind, source: "${BACKUP_PULL_DIR:-/unset/pull}", target: /pull, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_PASSWORD_FILE:-/unset/offsite.password}", target: /run/secrets/offsite_password, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_KEY_FILE:-/unset/offsite.key}", target: /run/secrets/offsite_key, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${BACKUP_OFFSITE_KNOWN_HOSTS:-/unset/known_hosts}", target: /run/secrets/offsite_known_hosts, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ./infrastructure/docker/offsite-passwd, target: /etc/passwd, read_only: true, bind: {create_host_path: false}}
     command: ["version"]

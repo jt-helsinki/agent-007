@@ -65,7 +65,7 @@ A stale or long-running state that does **not** clear within a few minutes of th
 
 - Postgres data and photos live in Docker volumes inside Docker Desktop's VM, not in the repository. Free space inside the VM is Docker Desktop's setting (unverified how to size it).
 - The backup repository defaults to `~/marketplace-backups/restic` on the Mac's disk. `backup.sh init` probes that the container user can write it. **Putting it on an external or network disk is unverified** (bind mounts through Docker Desktop and mounts after reboot were never tested; hard links are required for `STORAGE_ROOT` only, but ownership mapping matters for the repository).
-- A backup on the same disk as the data does not survive that disk. Off-site is open decision #81.
+- A backup on the same disk as the data does not survive that disk. Configure the off-site copy (`docs/backup.md`, *Off-site copy*).
 
 ## Checklist after any unplanned restart
 

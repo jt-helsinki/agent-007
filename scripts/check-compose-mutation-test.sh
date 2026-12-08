@@ -55,6 +55,11 @@ mutate "Compose may create the repository dir" "must not let Compose create /rep
 mutate "Docker socket mounted"                 "expected exactly /repo, the password file and /data/storage" "    command: [\"version\"]\n\n  # Used ONLY" "      - /var/run/docker.sock:/var/run/docker.sock\n    command: [\"version\"]\n\n  # Used ONLY"
 mutate "backup started by default"             "must be only in profile"                  'profiles: ["backup"]' 'profiles: []'
 mutate "restore service in the backup profile" "must be only in profile"                  'profiles: ["restore"]' 'profiles: ["backup"]'
+mutate "offsite started by default"            "must be only in profile"                  'profiles: ["offsite"]' 'profiles: []'
+mutate "offsite local repository writable"     "READ-ONLY in the offsite service"         "target: /repo, read_only: true" "target: /repo"
+mutate "offsite sees the application volume"   "must not mount the application volume"    "target: /etc/passwd, read_only: true, bind: {create_host_path: false}}\n    command: [\"version\"]\n\n  # Disaster" "target: /etc/passwd, read_only: true, bind: {create_host_path: false}}\n      - {type: volume, source: app_storage, target: /data/storage}\n    command: [\"version\"]\n\n  # Disaster"
+mutate "offsite key writable"                  "must be read-only mounts"                 "target: /run/secrets/offsite_key, read_only: true" "target: /run/secrets/offsite_key"
+mutate "offsite password as an env variable"   "RESTIC_PASSWORD in its environment"       "RESTIC_PASSWORD_FILE: /run/secrets/offsite_password\n      RESTIC_FROM_REPOSITORY: /repo" "RESTIC_PASSWORD_FILE: /run/secrets/offsite_password\n      RESTIC_PASSWORD: x\n      RESTIC_FROM_REPOSITORY: /repo"
 
 echo
 if [[ $fails -eq 0 ]]; then echo "mutation: all $passes passed"; else echo "mutation: $fails failed, $passes passed"; exit 1; fi

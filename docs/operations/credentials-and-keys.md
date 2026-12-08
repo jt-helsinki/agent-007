@@ -21,7 +21,7 @@ Source: `docs/backup.md` (*Key custody*), `docs/credential-vault.md`, `infrastru
 2. Never copy them into the repository, a worktree or the Restic repository. The backup scripts never read `stack.env`.
 3. A restore to a clean host needs `MARKETPLACE_CREDENTIAL_KEYS` restored **by hand** before accounts work.
 
-**Open decision #81 (task H02):** off-site storage, a second disk or NAS, independent key custody and an external heartbeat are not decided or built. Today the repository sits on the same host as the data, so losing the host loses both. This is the gap against journey J6 (recover to a clean environment); `docs/backup.md` names it. Do not treat the current setup as a 3-2-1 backup.
+**Decision #81 (task H02):** the off-site copy (SFTP) and the credential custody bundle (`bash scripts/custody.sh export`) are built, and are opt-in. Until you configure the off-site copy the repository sits on the same host as the data, so losing the host loses both; until you export and store a custody bundle away from this host, journey J6 (recover to a clean environment) is not met. `docs/backup.md` has the procedure and what is unverified. Do not treat an unconfigured setup as a 3-2-1 backup.
 
 ## The vault key ring (`MARKETPLACE_CREDENTIAL_KEYS`)
 

@@ -37,7 +37,7 @@ note() { echo "FAIL $*"; fail=1; }
 dc "$T/dev.env" -f compose.yaml config --format json > "$T/base.json" 2>"$T/err" || { note "base does not render: $(head -3 "$T/err")"; }
 dc "$T/dev.env" -f compose.yaml -f compose.dev.yaml config --format json > "$T/dev.json" 2>"$T/err" || note "base+dev does not render"
 dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T/prod.json" 2>"$T/err" || note "base+prod does not render"
-dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
+dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore --profile offsite --profile offsite-pull config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
 
 # Required values: prod must refuse to render without each of them.
 for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL MARKETPLACE_CREDENTIAL_KEYS; do
@@ -46,7 +46,7 @@ for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETT
 done
 for key in BACKUP_PASSWORD_FILE BACKUP_REPO_DIR; do
   grep -v "^$key=" "$T/backup.env" > "$T/backup-missing.env"
-  if dc "$T/backup-missing.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore config -q >/dev/null 2>&1; then note "backup renders without $key"; fi
+  if dc "$T/backup-missing.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore --profile offsite --profile offsite-pull config -q >/dev/null 2>&1; then note "backup renders without $key"; fi
 done
 if dc "$T/dev.env" -f compose.yaml config -q >/dev/null 2>&1 && grep -v '^POSTGRES_PASSWORD=' "$T/dev.env" > "$T/nopw.env" \
    && dc "$T/nopw.env" -f compose.yaml config -q >/dev/null 2>&1; then note "base renders without POSTGRES_PASSWORD"; fi
@@ -156,9 +156,37 @@ chk(not bm.get("/repo", {}).get("read_only"), "backup: the repository must be wr
 chk(rm.get("/repo", {}).get("read_only") is True, "backup: the repository must be READ-ONLY in the restore service")
 chk(not rm.get("/data/storage", {}).get("read_only"), "backup: restic-restore writes the throwaway project's own app_storage (the scripts refuse the live project)")
 for s, v in backup["services"].items():
-    if s not in ("backup", "restic-restore"):
+    if s not in ("backup", "restic-restore", "offsite"):
         chk("/fake/restic.password" not in json.dumps(v), f"backup: the restic password file reached {s}")
 chk(set(backup.get("volumes", {})) == {"marketplace_pgdata", "app_storage"}, "backup: volume keys changed")
+
+# Off-site copy (task H02, decision #81): the only services with a network, hardened like the others, never the application volume,
+# the database, the Docker socket or an application secret; the local repository is read-only in `offsite`; keys are read-only files.
+for svc, prof in (("offsite", ["offsite"]), ("offsite-pull", ["offsite-pull"])):
+    v = backup["services"].get(svc)
+    chk(v is not None, f"offsite: service {svc} missing")
+    if v is None:
+        continue
+    chk(v.get("profiles") == prof, f"offsite: {svc} must be only in profile {prof} (never started by default)")
+    chk(re.fullmatch(r"restic/restic:\d+\.\d+\.\d+", v.get("image", "")), f"offsite: {svc} image must be pinned to an exact restic version")
+    chk(v.get("user") == "1000:1000", f"offsite: {svc} must run as 1000:1000")
+    chk(v.get("cap_drop") == ["ALL"] and not v.get("cap_add"), f"offsite: {svc} cap_drop must be ALL with no cap_add")
+    chk("no-new-privileges:true" in (v.get("security_opt") or []), f"offsite: {svc} no-new-privileges missing")
+    chk(v.get("read_only") is True, f"offsite: {svc} root filesystem must be read-only")
+    chk(v.get("network_mode") == "bridge", f"offsite: {svc} is the only kind of backup service with a network and must say bridge")
+    chk(not v.get("ports"), f"offsite: {svc} must not publish ports")
+    chk(v.get("mem_limit") and v.get("pids_limit"), f"offsite: {svc} limits missing")
+    om = {m["target"]: m for m in v.get("volumes", []) or []}
+    chk("/data/storage" not in om and not any(m.get("type") == "volume" for m in om.values()), f"offsite: {svc} must not mount the application volume")
+    chk(not any("docker.sock" in (m.get("source") or "") for m in om.values()), f"offsite: {svc} mounts the Docker socket")
+    chk(all(om.get(t, {}).get("read_only") is True for t in ("/run/secrets/offsite_password", "/run/secrets/offsite_key", "/run/secrets/offsite_known_hosts", "/etc/passwd")), f"offsite: {svc} credentials, known_hosts and passwd must be read-only mounts")
+    chk("RESTIC_PASSWORD" not in (v.get("environment") or {}), f"offsite: {svc} has RESTIC_PASSWORD in its environment")
+    txt = json.dumps(v.get("environment") or {})
+    chk(not any(x in txt for x in ("fake-pg-password", "fake-app-db-password", "fake-auth-secret")), f"offsite: {svc} must get no application secret")
+chk(backup["services"].get("offsite", {}).get("environment", {}).get("RESTIC_FROM_REPOSITORY") == "/repo", "offsite: the source must be the local /repo")
+om = {m["target"]: m for m in backup["services"].get("offsite", {}).get("volumes", []) or []}
+chk(om.get("/repo", {}).get("read_only") is True, "offsite: the local repository must be READ-ONLY in the offsite service")
+chk("/run/secrets/restic_password" not in {m["target"] for m in backup["services"].get("offsite-pull", {}).get("volumes", []) or []}, "offsite: offsite-pull must not see the local Restic password")
 
 # Prod uses POSTGRES_DB in every DATABASE_URL; the dev database name is not hard-coded there.
 for s in ("migrate", "web", "worker"):

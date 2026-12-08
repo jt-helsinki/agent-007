@@ -55,7 +55,7 @@ Fixtures only (owner decision on #15): no real adapter, no key, no network. See 
 
 ## Backup (task I06)
 
-Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository only (decision #80); off-site is open decision #81 (H02). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.
+Full detail, key custody and drill records: `docs/backup.md`. Local Restic repository (decision #80) plus an optional SFTP off-site copy (decision #81, H02: `backup.sh --offsite`, `offsite-init`, `offsite-pull`; custody bundle `scripts/custody.sh`; the `offsite` compose services are the only backup services with a network; never print the off-site URL, key, password or heartbeat URL). `scripts/backup.sh` dumps the database FIRST, then the `app_storage` volume (tmp/ excluded). The Restic password is a git-ignored FILE (`infrastructure/docker/backup.password`, mounted read-only), never in `stack.env` or an environment variable; never print it. Restores go only to a throwaway `mm-restore-*` project via `scripts/restore.sh`. `pnpm stack:upgrade` backs up, then migrates, then starts; rollback is a restore. Never `down -v` on the live project. Manual Docker check: `bash scripts/backup-smoke.sh`.
 
 ## Operations docs (task H06)
 
