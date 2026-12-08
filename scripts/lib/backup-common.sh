@@ -106,3 +106,65 @@ except OSError:
 SQL_COUNTS="select schemaname || '.' || tablename, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', schemaname, tablename), false, true, '')))[1]::text from pg_tables where schemaname in ('public','drizzle','graphile_worker') order by 1"
 SQL_MIGRATIONS="select count(*), coalesce(max(created_at), 0), coalesce((select hash from drizzle.__drizzle_migrations order by created_at desc, id desc limit 1), '') from drizzle.__drizzle_migrations"
 SQL_GRAPHILE="select (to_regnamespace('graphile_worker') is not null)::text, case when to_regnamespace('graphile_worker') is not null then (xpath('/row/c/text()', query_to_xml('select count(*) as c from graphile_worker.migrations', false, true, '')))[1]::text else '0' end"
+
+# ---- off-site copy (task H02, decision #81: Restic over SFTP to another host). Settings live in the git-ignored backup env file:
+#   BACKUP_OFFSITE_REPO            sftp:user@host:/abs/path  or  sftp://user@host:port//abs/path   (never printed)
+#   BACKUP_OFFSITE_PASSWORD_FILE   the OFF-SITE repository password (a different file from the local one)
+#   BACKUP_OFFSITE_KEY_FILE        SSH private key (restrict it on the remote: docs/backup.md)
+#   BACKUP_OFFSITE_KNOWN_HOSTS     known_hosts FILE with the remote host key (pinned, StrictHostKeyChecking=yes)
+#   BACKUP_HEARTBEAT_URL           optional: pinged by the HOST with curl after a successful run (the URL is a secret, never printed)
+OFFSITE_SFTP_ARGS='-F /dev/null -i /run/secrets/offsite_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/secrets/offsite_known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=15'
+
+# private_file NAME PATH: absolute, non-empty, not readable by group or others. The content is never read here.
+private_file() {
+  [[ -n "$2" && "$2" == /* ]] || die "$1 must be an absolute path in the backup env file"
+  [[ -s "$2" ]] || die "$1: the file does not exist or is empty"
+  [[ "$(file_mode "$2")" =~ ^[0-7]?[0-7]00$ ]] || die "$1: the file must not be readable by group or others (chmod 600)"
+}
+
+# preflight_offsite: everything refusable WITHOUT Docker or the network.
+preflight_offsite() {
+  local r; r="$(setting BACKUP_OFFSITE_REPO)"
+  [[ -n "$r" ]] || die "off-site backup is not configured: BACKUP_OFFSITE_REPO is not set (docs/backup.md, Off-site copy)"
+  [[ "$r" =~ ^sftp:[^[:space:]]+$ || "$r" =~ ^sftp://[^[:space:]]+$ ]] || die "BACKUP_OFFSITE_REPO must be an sftp: or sftp:// URL (decision #81)"
+  private_file BACKUP_OFFSITE_PASSWORD_FILE "$(setting BACKUP_OFFSITE_PASSWORD_FILE)"
+  private_file BACKUP_OFFSITE_KEY_FILE "$(setting BACKUP_OFFSITE_KEY_FILE)"
+  local kh; kh="$(setting BACKUP_OFFSITE_KNOWN_HOSTS)"
+  [[ -n "$kh" && "$kh" == /* && -s "$kh" ]] || die "BACKUP_OFFSITE_KNOWN_HOSTS must be an absolute path to a non-empty known_hosts file (the host key is pinned)"
+  [[ "$(password_file)" != "$(setting BACKUP_OFFSITE_PASSWORD_FILE)" ]] || die "the off-site password file must be a different file from the local one"
+  if cmp -s "$(password_file)" "$(setting BACKUP_OFFSITE_PASSWORD_FILE)"; then die "the off-site repository must have its own password, not a copy of the local one"; fi
+  command -v docker >/dev/null 2>&1 || die "docker CLI not found"
+}
+
+# offsite_scrub: stdin to stdout with the off-site repository URL, its user@host and its host replaced (ssh and restic print them in errors).
+# Plain parameter expansion, no sed, so no value is ever interpreted as a pattern.
+offsite_scrub() {
+  local r h host line; r="$(setting BACKUP_OFFSITE_REPO)"
+  h="${r#sftp://}"; h="${h#sftp:}"; h="${h%%/*}"; h="${h%%:*}"; host="${h#*@}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$r" ]] && line="${line//"$r"/<off-site repository>}"
+    [[ -n "$h" ]] && line="${line//"$h"/<off-site host>}"
+    [[ -n "$host" ]] && line="${line//"$host"/<off-site host>}"
+    printf '%s\n' "$line"
+  done
+}
+
+# offsite_run RESTIC_ARGS...: the `offsite` service (egress, read-only local repository, off-site credentials). stderr is scrubbed.
+offsite_run() { bk_compose --profile offsite run --rm --no-deps -T offsite -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2); }
+
+# offsite_try RESTIC_ARGS...: offsite_run with stdout dropped and only the last scrubbed lines shown on failure.
+offsite_try() {
+  local log; log="$(mktemp)"
+  if offsite_run "$@" > /dev/null 2> "$log"; then rm -f "$log"; return 0; fi
+  tail -4 "$log" >&2; rm -f "$log"; return 1
+}
+
+# heartbeat: ping BACKUP_HEARTBEAT_URL after a successful run. The URL goes to curl on stdin (not argv, so not in `ps`) and is never
+# printed. A failed ping only warns: the backup itself succeeded.
+heartbeat() {
+  local u; u="$(setting BACKUP_HEARTBEAT_URL)"
+  [[ -n "$u" ]] || return 0
+  [[ "$u" =~ ^https://[^[:space:]\\\"]+$ ]] || { echo "warning: BACKUP_HEARTBEAT_URL must be an https URL; no heartbeat sent" >&2; return 0; }
+  printf 'url = "%s"\n' "$u" | curl -fsS -m 15 -o /dev/null -K - >/dev/null 2>&1 || echo "warning: the heartbeat ping failed (the backup itself succeeded)" >&2
+}
+

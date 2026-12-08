@@ -1,0 +1,2 @@
+root:x:0:0:root:/root:/sbin/nologin
+node:x:1000:1000:node:/tmp:/sbin/nologin

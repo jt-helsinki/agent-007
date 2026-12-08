@@ -20,7 +20,7 @@ Same Compose files, same scripts, same ports and same procedures as [setup-and-f
 | Pids and capabilities | Application containers drop all capabilities, forbid privilege gain, have a read-only root and a tmpfs `/tmp`. Rootless Docker, user namespaces and SELinux or AppArmor profiles were not tested. |
 | Networks | `internal` has no host access (postgres, web, worker). `edge` is the outward route for the proxy and the worker (Telegram; marketplaces later). The stack has **no egress filtering**. `compose.dev.yaml` adds an extra `dev` network only to publish Postgres on `127.0.0.1:5433`; `compose.prod.yaml` does not. On a server do not use the dev override: the database port should not be published at all. (`pnpm stack:up` uses the dev override, so for a server you must write your own compose invocation; that is **not scripted or tested** here.) |
 | Published ports | Only the proxy, on `127.0.0.1:${PROXY_PORT:-8088}`. Nothing is reachable from other machines. |
-| Backups | Same scripts. The scheduler is cron or a systemd timer you write (nothing is shipped). Off-site is decision #81. |
+| Backups | Same scripts. The scheduler is cron or a systemd timer you write (nothing is shipped). Off-site: `docs/backup.md` (*Off-site copy*). |
 | Clock | The host should run NTP; ages (worker heartbeat, backups) use the database clock, but order and token times depend on correct time (unverified consequences). |
 
 ## Reverse proxy and TLS (not decided)
@@ -38,7 +38,7 @@ The proxy in the stack is Caddy with `auto_https off`, plain HTTP on container p
 
 The architecture says a cloud VPS uses the same image and configuration. That is a plan, not a result: no cloud deployment smoke exists (H01). In addition to the above:
 
-- A VM puts the data and the backup repository on the same provider unless you configure otherwise; off-site storage and key custody are decision #81.
+- A VM puts the data and the backup repository on the same provider unless you configure otherwise; configure the off-site copy and the custody bundle (`docs/backup.md`).
 - Do not place `stack.env` or `backup.password` in an image, a repository, user-data that is logged, or a metadata service you do not control.
 - Disk snapshots of the Postgres volume are not a substitute for `pnpm backup:run`; the backup is a `pg_dump` plus the storage volume taken in a fixed order (`docs/backup.md`).
 - Decide time zone, retention and a heartbeat service yourself; none is provided.

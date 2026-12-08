@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Backup baseline (task I06, decision #80: LOCAL Restic repository; off-site is open decision #81). Needs Docker and the running stack.
 #   bash scripts/backup.sh init    create backup.env and the Restic password FILE (generated, never printed) and the repository
-#   bash scripts/backup.sh [run] [--quiesce | --assume-quiesced] [--prune [--dry-run]] [--deep-check]
+#   bash scripts/backup.sh offsite-init            create the off-site SFTP repository (decision #81, task H02; docs/backup.md)
+#   bash scripts/backup.sh offsite-pull <new-dir>  new host: copy every off-site snapshot into a fresh local repository directory
+#   bash scripts/backup.sh [run] [--quiesce | --assume-quiesced] [--prune [--dry-run]] [--deep-check] [--offsite]
+#     --offsite           after the local check: restic copy to the off-site repository, verify the new snapshot is there, check it,
+#                         then ping BACKUP_HEARTBEAT_URL if set. A failure here fails the run (stage offsite); the local snapshot stays.
 #     --quiesce           stop web and worker for the duration (consistent row counts), start them again after
 #     --assume-quiesced   (scripts/upgrade.sh, which has already stopped them) record the run as quiesced
 #     --prune             after a successful check: restic forget --prune with the retention below
@@ -23,8 +27,9 @@ umask 077
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/backup-common.sh"
 cd "$BK_ROOT"
 
-cmd=run; quiesce=no; assumed=no; prune=no; dry=no; deep=no
-if [[ "${1:-}" == init || "${1:-}" == run ]]; then cmd="$1"; shift; fi
+cmd=run; quiesce=no; assumed=no; prune=no; dry=no; deep=no; offsite=no; PULL_DIR=
+if [[ "${1:-}" == init || "${1:-}" == run || "${1:-}" == offsite-init || "${1:-}" == offsite-pull ]]; then cmd="$1"; shift; fi
+if [[ "$cmd" == offsite-pull ]]; then PULL_DIR="${1:-}"; [[ -n "$PULL_DIR" ]] || die "usage: backup.sh offsite-pull <new-directory>"; shift; fi
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --quiesce) quiesce=yes ;;
@@ -32,7 +37,8 @@ while [[ $# -gt 0 ]]; do
     --prune) prune=yes ;;
     --dry-run) dry=yes ;;
     --deep-check) deep=yes ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --offsite) offsite=yes ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
   shift
@@ -86,8 +92,38 @@ if [[ "$cmd" == init ]]; then
   exit 0
 fi
 
+# ---------------------------------------------------------------- off-site: create the repository / pull it on a new host
+if [[ "$cmd" == offsite-init ]]; then
+  preflight_backup; preflight_offsite
+  [[ -f "$(repo_dir)/config" ]] || die "initialise the local repository first: bash scripts/backup.sh init"
+  # --copy-chunker-params: the same chunker as the local repository, so copies deduplicate.
+  offsite_try init --copy-chunker-params || die "could not create the off-site repository (wrong URL, key or host key, or it already exists)"
+  note "off-site repository created (its URL, key and password are not shown)"
+  exit 0
+fi
+if [[ "$cmd" == offsite-pull ]]; then
+  [[ "$PULL_DIR" == /* ]] || die "the target directory must be an absolute path"
+  [[ ! -e "$PULL_DIR" || -z "$(ls -A "$PULL_DIR" 2>/dev/null)" ]] || die "$PULL_DIR is not empty: pull into a NEW directory"
+  [[ -f "$BACKUP_ENV_FILE" ]] || die "backup env file not found: create it with the off-site settings (docs/backup.md, Recovery on a new host)"
+  command -v docker >/dev/null 2>&1 || die "docker CLI not found"
+  # The pull needs only the off-site settings, not a local repository or password.
+  r="$(setting BACKUP_OFFSITE_REPO)"; [[ "$r" =~ ^sftp:[^[:space:]]+$ || "$r" =~ ^sftp://[^[:space:]]+$ ]] || die "BACKUP_OFFSITE_REPO must be an sftp: or sftp:// URL"
+  [[ ! -L "$PULL_DIR" ]] || die "$PULL_DIR is a symbolic link; pull into a real new directory"
+  private_file BACKUP_OFFSITE_PASSWORD_FILE "$(setting BACKUP_OFFSITE_PASSWORD_FILE)"
+  private_file BACKUP_OFFSITE_KEY_FILE "$(setting BACKUP_OFFSITE_KEY_FILE)"
+  [[ -s "$(setting BACKUP_OFFSITE_KNOWN_HOSTS)" ]] || die "BACKUP_OFFSITE_KNOWN_HOSTS must be an existing known_hosts file"
+  mkdir -p "$PULL_DIR"
+  export BACKUP_PULL_DIR="$PULL_DIR"
+  pull() { bk_compose --profile offsite-pull run --rm --no-deps -T offsite-pull -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2); }
+  pull init --copy-chunker-params >/dev/null || die "could not initialise $PULL_DIR from the off-site repository"
+  pull copy --no-lock >/dev/null || die "the off-site copy failed (the new directory is left as it is)"
+  note "pulled every off-site snapshot into $PULL_DIR. Restore with: BACKUP_REPO_DIR=$PULL_DIR BACKUP_PASSWORD_FILE=<off-site password file> bash scripts/restore.sh latest --target mm-restore-<name>"
+  exit 0
+fi
+
 # ---------------------------------------------------------------- run: refusals first (nothing below runs without them)
 preflight_backup
+[[ "$offsite" == no ]] || preflight_offsite
 [[ "$quiesce" == no || "$assumed" == no ]] || die "use either --quiesce or --assume-quiesced"
 [[ "$dry" == no || "$prune" == yes ]] || die "--dry-run only applies to --prune"
 KEEP_H="${RESTIC_KEEP_HOURLY:-48}"; KEEP_D="${RESTIC_KEEP_DAILY:-30}"; KEEP_W="${RESTIC_KEEP_WEEKLY:-12}"; KEEP_M="${RESTIC_KEEP_MONTHLY:-12}"
@@ -104,7 +140,7 @@ finish() {
   local rc=$?
   # Only files this run created are removed (fixed names inside its own mktemp directory).
   rm -f "$WORK/marketplace.dump" "$WORK/manifest.json" "$WORK/toc.txt" "$WORK/counts.tsv" "$WORK/migrations.tsv" "$WORK/graphile.tsv" \
-        "$WORK/snapshots.json" "$WORK/restic-backup.log" "$WORK/storage.txt" "$WORK/storage.err"
+        "$WORK/snapshots.json" "$WORK/offsite-snapshots.json" "$WORK/restic-backup.log" "$WORK/storage.txt" "$WORK/storage.err"
   rmdir "$WORK" 2>/dev/null || true
   if [[ "$STOPPED" == yes ]]; then bk_compose start web worker >/dev/null 2>&1 || echo "warning: could not restart web and worker; run: docker compose start web worker" >&2; fi
   if [[ $rc -ne 0 ]]; then
@@ -185,6 +221,19 @@ note "snapshot ${SNAP:0:8} saved (run $RUN_ID): dump $(wc -c < "$WORK/marketplac
 STAGE=restic_check
 if [[ "$deep" == yes ]]; then restic_run check --read-data >/dev/null || die "restic check --read-data failed"; else restic_run check >/dev/null || die "restic check failed"; fi
 note "restic check: ok$([[ "$deep" == yes ]] && echo ' (all data read)')"
+# 4b. Off-site copy (decision #81). --no-lock everywhere: the local repository is mounted read-only (a lock write would retry for hours)
+#     and an append-only remote key cannot delete the lock files it creates. Retention is NOT applied off-site from here: the SSH key is meant to be append-only, so pruning
+#     the remote is a separate operator step with another key (docs/backup.md, Off-site copy).
+OFFSITE_DONE=no
+if [[ "$offsite" == yes ]]; then
+  STAGE=offsite
+  offsite_try copy --no-lock || die "restic copy to the off-site repository failed"
+  offsite_run snapshots --no-lock --json --tag "run:$RUN_ID" > "$WORK/offsite-snapshots.json" || die "could not list the off-site snapshots"
+  python3 -I "$BK_TOOL" pick --snapshots "$WORK/offsite-snapshots.json" --selector "$RUN_ID" >/dev/null || die "the new snapshot is not in the off-site repository after the copy"
+  offsite_try check --no-lock || die "restic check of the off-site repository failed"
+  OFFSITE_DONE=yes
+  note "off-site copy: snapshot present and repository check ok"
+fi
 PRUNED=no
 if [[ "$prune" == yes ]]; then
   STAGE=restic_forget
@@ -203,8 +252,9 @@ fi
 STAGE=state
 python3 -I "$BK_TOOL" state --file "$BACKUP_STATE_DIR/backups.jsonl" --run-id "$RUN_ID" --status ok \
   --finished-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --stage done --kv "snapshot_id=$SNAP" --kv "dump_sha256=$DUMP_SHA" \
-  --kv "manifest_sha256=$(sha256_of "$WORK/manifest.json")" --kv "check=$([[ "$deep" == yes ]] && echo deep || echo structure)" --kv "pruned=$PRUNED" \
+  --kv "manifest_sha256=$(sha256_of "$WORK/manifest.json")" --kv "check=$([[ "$deep" == yes ]] && echo deep || echo structure)" --kv "pruned=$PRUNED" --kv "offsite=$OFFSITE_DONE" \
   --kv "quiesced=$([[ "$quiesce$assumed" == *yes* ]] && echo true || echo false)"
 record_backup_status "$RUN_ID" ok done "$([[ "$deep" == yes ]] && echo deep || echo structure)" "$([[ "$quiesce$assumed" == *yes* ]] && echo true || echo false)"
 STAGE=done
 note "backup ok: run $RUN_ID"
+heartbeat

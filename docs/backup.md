@@ -1,8 +1,9 @@
 # Backup and restore (task I06)
 
-Decision #80 (accepted): I06 builds against a LOCAL Restic repository with a real restore drill. The off-site repository, a second
-disk or NAS, independent key custody, the retention budget and the external heartbeat are **decision #81, still OPEN**, owned by
-**H02**. Nothing here decides or implements them. Everything below is local-repository only.
+Decision #80 (accepted): I06 builds against a LOCAL Restic repository with a real restore drill. Decision #81 (accepted 2026-12-03): the
+off-site copy is an SFTP Restic repository on another host (task H02, section *Off-site copy*); a credential custody bundle covers the
+secrets (`scripts/custody.sh`). Neither has been run against the owner's real remote host or real stack.env: see *What is NOT done*.
+Without `--offsite` everything is local-repository only.
 
 Scripts: `scripts/backup.sh` (`pnpm backup:init`, `pnpm backup:run`), `scripts/restore.sh` (`pnpm backup:restore`),
 `scripts/upgrade.sh` (`pnpm stack:upgrade`), `scripts/backup-smoke.sh` (manual, Docker), offline tests `scripts/test-backup.sh`
@@ -62,7 +63,7 @@ plus an offline copy), and never in this git repository:
 | `infrastructure/docker/backup.env` | repository path settings | Recreate by hand; harmless without the password. |
 | `stack.env`: `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | `infrastructure/docker/stack.env` | The restore uses fresh random passwords, so a restore works without them. A rebuilt live stack needs new ones set. |
 | `stack.env`: `BETTER_AUTH_SECRET` | same | No data lost. Better Auth 1.7.28 reads the session cookie with `getSignedCookie(..., ctx.context.secret)` (`dist/api/routes/session.mjs`), so after a change existing cookies no longer verify and the owner signs in again (read in the source, not tested end to end). |
-| `stack.env`: `MARKETPLACE_CREDENTIAL_KEYS` (task M03, decision #114) | same | **NOT in the backup, on purpose** (a backup that held both the encrypted credentials and their key would protect nothing). Lose it and every stored marketplace credential is unreadable: the accounts must be reconnected (their remote listings are untouched). A restore to a clean host therefore needs this key restored by hand BEFORE the accounts work. Off-site custody of it is open decision #81 (H02). |
+| `stack.env`: `MARKETPLACE_CREDENTIAL_KEYS` (task M03, decision #114) | same | **NOT in the backup, on purpose** (a backup that held both the encrypted credentials and their key would protect nothing). Lose it and every stored marketplace credential is unreadable: the accounts must be reconnected (their remote listings are untouched). A restore to a clean host therefore needs this key restored by hand BEFORE the accounts work. It is in the custody bundle (`scripts/custody.sh`, below). |
 
 `stack.env` is NOT in the backup, on purpose: these scripts never read or copy it. Copy it into your custody store by hand after
 `pnpm stack:init` and after each rotation. Never copy it into the repository, a worktree or the Restic repository.
@@ -70,9 +71,15 @@ plus an offline copy), and never in this git repository:
 Whoever holds the Restic password and the repository can restore everything: password hashes, sessions, personal data. Treat the
 password as owner-level access.
 
-**Gap against J6 (Recovery):** J6 asks to restore the database, files AND credentials to a clean environment after host loss. Today
-the credentials are a manual custody step, not part of an automated recovery, and the repository sits on the same host as the data
-(host loss loses both). Owner: **H02** (with decision #81). No secret escrow is built here.
+**Credentials (J6) and the custody bundle.** `bash scripts/custody.sh export <new-file>` packs `stack.env` (so also
+`MARKETPLACE_CREDENTIAL_KEYS`), `backup.env`, the local and off-site Restic password files, the off-site SSH key and `known_hosts` into ONE
+encrypted file (AES-256-CBC, PBKDF2 600000 iterations, then an HMAC-SHA256 over the ciphertext that is checked BEFORE decrypting, plus a SHA-256 manifest inside; extraction accepts plain files with plain names only). It is not `age` or GPG: CBC with an HMAC was chosen to need nothing beyond openssl and python3, and was reviewed but not independently cryptanalysed. The passphrase is a FILE (`CUSTODY_PASSPHRASE_FILE`, mode
+600, never argv or the environment) and must differ from the Restic passwords (the first line is compared, whitespace ignored). While a command runs, plaintext copies sit in a mode-700 temp directory that a normal exit removes; a killed process can leave it behind. Keep the bundle away from this host and from the Restic
+repositories (a password-manager attachment, an offline drive) and keep the passphrase somewhere else again. `custody.sh verify <bundle>`
+decrypts in a temp directory, checks the manifest and says per file whether it still matches the live file (re-export after every rotation:
+`stack:init`, a new credential-key entry, a new SSH key). `custody.sh restore <bundle> <new-empty-dir>` puts the files back at mode 600 on a
+new host. Nothing but file names is printed. This is the credential half of recovery; transporting and storing the bundle is the owner's
+step (nothing here uploads it anywhere). Verified offline with fake values (`pnpm test:backup`), not with the real stack.env.
 
 ## The `marketplace_app` role
 
@@ -80,6 +87,49 @@ the credentials are a manual custody step, not part of an automated recovery, an
 (Graphile's row level security POLICIES name it, so `pg_restore` needs it even with `--no-privileges`), restores, then runs the
 existing `--ensure-app-role` step (the `migrate` image) that makes it the real least-privilege role: login, a password (random,
 generated for the throwaway project, never the live one) and every grant.
+
+## Off-site copy (task H02, decision #81)
+
+Decision #81: an encrypted Restic repository over **SFTP to another host the owner controls**, in addition to the local repository (#80).
+No host is committed to this repository; the settings are operator configuration in the git-ignored `infrastructure/docker/backup.env`
+(names only here, never values):
+
+| Variable | Meaning |
+|---|---|
+| `BACKUP_OFFSITE_REPO` | `sftp:user@host:/abs/path` or `sftp://user@host:port//abs/path` |
+| `BACKUP_OFFSITE_PASSWORD_FILE` | the off-site repository password, a FILE, **different** from the local one (refused when identical) |
+| `BACKUP_OFFSITE_KEY_FILE` | SSH private key, mode 600 |
+| `BACKUP_OFFSITE_KNOWN_HOSTS` | known_hosts file holding the remote host key (pinned: `StrictHostKeyChecking=yes`, `BatchMode`) |
+| `BACKUP_HEARTBEAT_URL` | optional https URL pinged by the host with curl after a successful run (a secret: sent to curl on stdin, never printed) |
+
+Set up: create the key pair and the remote account yourself; get the host key with `ssh-keyscan -t ed25519 <host>` and **verify its
+fingerprint out of band** before trusting the file; generate the off-site password (`openssl rand -hex 32 > file; chmod 600 file`); then
+`bash scripts/backup.sh offsite-init`. A run copies after the local check with `bash scripts/backup.sh --offsite` (add `--prune` for local
+retention). After the copy it requires the new snapshot to be present in the remote repository and runs `restic check` there; any failure
+fails the run at stage `offsite` (the local snapshot stays) and no heartbeat is sent. Without `--offsite` nothing off-site is touched.
+
+How it is built: the `offsite` compose service (profile `offsite`) is the only backup service with a network. It has no application
+volume, no database access and no Docker socket; the local repository is mounted **read-only**; keys and passwords are read-only files;
+all the usual hardening (uid 1000, `cap_drop: ALL`, read-only root, `no-new-privileges`) applies, plus a read-only passwd file
+(`infrastructure/docker/offsite-passwd`) because ssh refuses to run for a uid without a passwd entry. `check-compose.sh` encodes these as
+invariants and the mutation test has five more cases for them. Every off-site restic call uses `--no-lock`: the local repository is
+read-only (a lock write retried for hours in the first drill) and an append-only remote key cannot delete the lock files it creates.
+
+**What is and is not hidden.** The repository URL, user and host are scrubbed from every restic and ssh message the scripts show, and are never in a docker argument or state file. They ARE in the off-site container's environment (`RESTIC_REPOSITORY`, so `docker inspect` shows them) because restic has no file-based option for the URL; the same user can read `backup.env` anyway, so treat the URL as host-visible and the password, key and heartbeat URL as the secrets. The `offsite` container uses the default bridge network, so it can reach anything the host can (LAN, metadata addresses), not only the SFTP host; restricting that needs host firewall rules (Linux, H01) and is not built. It also holds the local Restic password and the SSH key while it runs.
+
+**What SFTP cannot give you.** There is no provider-side deletion protection (no object lock) and no real append-only mode. Mitigations,
+in order of strength: (1) the remote host snapshots the repository directory on its own schedule (ZFS/btrfs snapshots, or hard-linked
+rotating copies) with credentials the backup host does not have; (2) the SSH key is restricted on the remote (a dedicated account, no
+shell, `ForceCommand internal-sftp`, a `ChrootDirectory`, no forwarding); (3) the backup host never prunes the remote: `--prune` only
+applies to the LOCAL repository, and remote retention is a manual step with a separate admin key kept off the backup host. A compromised
+backup host holding the key can still delete or overwrite the remote repository unless (1) exists. Not verified here (no real remote).
+
+**Recovery on a new host.** (1) Install Docker and this repository's checkout. (2) Restore the custody bundle
+(`custody.sh restore`) and put `stack.env` at `infrastructure/docker/stack.env`. (3) Write a `backup.env` with the `BACKUP_OFFSITE_*` names
+and files from the bundle. (4) `bash scripts/backup.sh offsite-pull /new/empty/dir` initialises a new local repository from the off-site
+one and copies every snapshot. (5) `BACKUP_REPO_DIR=/new/empty/dir BACKUP_PASSWORD_FILE=<the off-site password file> bash scripts/restore.sh latest --target mm-restore-<name>`
+(the pulled repository uses the off-site password). Step 5 restores into a throwaway project; promoting it to the live stack on the new
+host is the existing rollback procedure below. The drill below covers steps 4 and 5 against a real SFTP server.
 
 ## Restore drill
 
@@ -152,7 +202,7 @@ replace `<repo>` and keep the Restic password file out of the crontab and enviro
 
 ```
 0 * * * *   cd <repo> && bash scripts/backup.sh run --quiesce
-30 2 * * *  cd <repo> && bash scripts/backup.sh run --quiesce --prune
+30 2 * * *  cd <repo> && bash scripts/backup.sh run --quiesce --prune --offsite
 0 4 * * 0   cd <repo> && bash scripts/backup.sh run --deep-check
 ```
 
@@ -163,15 +213,28 @@ stops web and worker for the duration, so pick times accordingly (unverified).
 
 | Gap | Owner |
 |---|---|
-| Off-site copy, second disk/NAS, independent key custody, external heartbeat (one host loses data and repository together) | H02, decision #81 |
-| Credentials as part of recovery (J6); a scripted live rollback and recovery mode (external writes off, overlap fetch, reconcile) | H02 (OPS02 for the recovery banner) |
+| Off-site: built and drilled against a LOCAL SFTP container only. Not run against the owner's real remote; remote-side protection (snapshots, restricted key, remote retention) is the owner's setup and unverified. | owner (H02 follow-up) |
+| Heartbeat: the ping is built and tested with a curl shim; no real monitoring endpoint was used | owner |
+| Custody bundle: built and tested with fake values; the owner must run it once on the real stack.env and store the bundle and its passphrase | owner |
+| A scripted live rollback and recovery mode (external writes off, overlap fetch, reconcile) | H02 follow-up (OPS02 for the recovery banner) |
 | Backup status for the app (R30, `/backups` page): only `temp/backup-state/backups.jsonl` exists | OPS02 Settings and backup UI (OPS01 for job/alert history) |
-| Scheduler (hourly/nightly/weekly/monthly) | OPS01 / H02 |
-| Linux and Intel hosts, uid 1000 ownership of the bind mounts | H01 |
-| `--deep-check` at scale, RPO/RTO measured on real data volume (the drills used a handful of rows and four small files) | H02 |
-| ~~Re-drill after I05 merges~~ done 2026-12-06 (see *Drills*) | H02 |
+| Scheduler (hourly/nightly/weekly/monthly): crontab lines are an example only | OPS01 / owner |
+| Linux and Intel hosts, uid 1000 ownership of the bind mounts, `host.docker.internal` in the smoke on Linux | H01 |
+| `--deep-check` at scale, RPO/RTO measured on real data volume (the drills used a handful of rows and four small files) | owner |
+| An offsite copy that hangs on a stalled network: ssh uses ServerAliveInterval but there is no overall timeout | H02 follow-up |
 
 ## Drills
+
+### Off-site drill (`SMOKE_OFFSITE=1 bash scripts/backup-smoke.sh`), 2026-12-08 (task H02)
+
+The smoke script also starts a local SFTP server container (`atmoz/sftp:alpine`, pulled because it was not present; test fixture only),
+creates an off-site repository on it with a generated key, host key and password, runs `backup.sh --offsite`, pulls the repository into a
+NEW directory with `offsite-pull`, and restores FROM THAT COPY with the off-site password. **All passed.** Evidence: the off-site copy was
+made, its snapshot found remotely and `restic check` ran there; the state line says `offsite: yes`; neither password appeared in any
+output or state file; `RESTORE VERIFIED` from the pulled repository with the same row counts, migration state, app-role and reconcile
+results as the local restore. Not covered: a real remote host, remote-side protection, network failure mid-copy, Linux.
+Found by the drill: `restic copy` locked the read-only local repository and retried for hours (fixed with `--no-lock`); ssh failed for
+uid 1000 (fixed with the read-only passwd file); the first SFTP volume was root-owned (smoke fixture).
 
 ### Smoke drill on the merged tree, 2026-12-06 (task H02)
 

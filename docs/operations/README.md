@@ -58,7 +58,7 @@ Replace `worker` with `web`, `migrate`, `postgres` or `proxy`. Logs rotate at 10
 
 - Real marketplace adapters (eBay, Etsy) are **not built**. Tasks E01 to E06 are blocked on open decisions #13 and #69, as stated by the task owner when this guide was written; check the tracker for the current state. Only the two mock providers (`mock`, `mock_ledger`) exist. See [adapter-authors.md](adapter-authors.md).
 - Production deployment is **not deployable**: `compose.prod.yaml` is a skeleton until decision #68 (host) and #69 (ingress and TLS) are made.
-- Off-site backup, a second copy of the keys and an external heartbeat are open decision #81 (task H02). Backups are a local Restic repository on the same host.
+- Off-site backup (SFTP, `backup.sh --offsite`), the custody bundle (`scripts/custody.sh`) and a heartbeat URL exist (task H02, decision #81) but are opt-in and were drilled only against a local SFTP container. Until you configure them, backups are a local Restic repository on the same host.
 - A scripted rollback of the live stack and a recovery mode are task H03; the banner reason `recovery_mode` exists but nothing sets it.
 - No scheduler runs backups. Run them by hand or from the host's cron or launchd (see [backup-and-restore.md](backup-and-restore.md)).
 

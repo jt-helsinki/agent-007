@@ -85,4 +85,4 @@ A snapshot holds everything in the database: password hashes, sessions, buyer pe
 
 ## Known gaps (owners)
 
-Off-site, key custody and heartbeat: H02 (#81). Scripted live recovery, recovery mode and credentials in recovery: H02 and H03. Scheduler: OPS and H02. Linux, Intel and uid 1000 ownership of bind mounts: H01. `--deep-check` and timings at real data size: H02.
+Off-site, key custody and heartbeat: built in H02 (#81), not yet run against your real remote (see `docs/backup.md`). Scripted live recovery, recovery mode and credentials in recovery: H02 and H03. Scheduler: OPS and H02. Linux, Intel and uid 1000 ownership of bind mounts: H01. `--deep-check` and timings at real data size: H02.

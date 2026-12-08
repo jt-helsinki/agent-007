@@ -8,7 +8,7 @@ Env layers: `infrastructure/docker/stack.env` (git-ignored, from `stack.env.exam
 
 ## Backup (task I06)
 
-Details, key custody, drills and the gaps with their owners: `docs/backup.md`. Decision #80: a LOCAL Restic repository; off-site, second disk and key custody are decision #81 (OPEN, owner H02): do not decide them.
+Details, key custody, drills and the gaps with their owners: `docs/backup.md`. Decision #80: a LOCAL Restic repository; off-site is decision #81 (accepted: SFTP to another host, task H02: `backup.sh --offsite`, `offsite-init`, `offsite-pull`; credentials: `scripts/custody.sh`). Never print the off-site password, key, repository URL or heartbeat URL; off-site Docker calls use `--no-lock`.
 
 - `bash scripts/backup.sh init` once: `infrastructure/docker/backup.env` (two paths) and the password FILE `infrastructure/docker/backup.password` (both git-ignored, 0600, separate from `stack.env`). The password is mounted read-only and read via `RESTIC_PASSWORD_FILE`, never an environment variable. Keep a copy of it, and of `stack.env`, OFF this host; losing it loses every backup.
 - `pnpm backup:run`: pg_dump FIRST (owner, custom format, incl. `drizzle` and `graphile_worker`), a secret-free manifest, ONE snapshot of dump + manifest + `app_storage` (`tmp/` excluded), `restic check`. One run at a time (flock). `--prune [--dry-run]` only on request.
