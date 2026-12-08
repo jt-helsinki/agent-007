@@ -21,7 +21,7 @@ Not wired (decision #131): `packages/etsy` (`@marketplace/etsy`) is not imported
 - The refresh token rotates: every refresh stores the returned one under a NEW credential reference. [D] AUTH
 - Price is a decimal in major units on create and a number in the inventory offering; the adapter converts exactly (no float arithmetic). [D] SPEC
 - Revision: `e1-` plus 24 hex of a hash of state, title, description, quantity, price, taxonomy, shipping, return, readiness, eligibility fields, sorted tags and materials and `updated_timestamp`. Etsy gives no ETag. An inventory PUT does not move `updated_timestamp` [fake: assumed], so quantity and price are in the hash. [adapter]
-- Every write reads first and treats an already-visible effect as a replay. Outcomes are also kept per provider object in memory (`IdempotencyStore`, `pendingCreates`), which does not survive a restart. After a restart, if the last PATCH of a create was applied but its answer was lost, the marker is gone and the retry answers `duplicate` with the listing's id (the core must treat that id as the result). [adapter]
+- Every write reads first and treats an already-visible effect as a replay. Outcomes are also kept per provider object in memory (`IdempotencyStore`, `pendingCreates`), which does not survive a restart. After a restart, if the last PATCH of a create was applied but its answer was lost, the marker is gone and the retry answers `duplicate` with the listing's id (the core does not adopt it: decision #143, see below). [adapter]
 
 ## Credentials and scopes as enforced [adapter]
 
@@ -48,7 +48,7 @@ The fake (`@marketplace/etsy/fake`, `createFakeEtsy`) is deterministic: injected
 
 ## Known limits and open points (review, 2026-12-06)
 
-- **Restart and `duplicate`.** The outcome store lives in memory. If the last PATCH of a create applied and its answer was lost, a restart loses the marker and the retry answers `duplicate` with the listing's id, which cannot be told from a foreign listing with the same SKU. The core must decide what to do with that id; the listing core (M05/S03) does not yet. Tests: `create recovery after a restart` in `etsy.test.ts`. No tracker decision exists for this yet.
+- **Restart and `duplicate`.** The outcome store lives in memory. If the last PATCH of a create applied and its answer was lost, a restart loses the marker and the retry answers `duplicate` with the listing's id, which cannot be told from a foreign listing with the same SKU. Decision #143: the listing core never adopts or retries it. `settleCommand` fails the create with `duplicate` and flags the listing as drifted and unlinked, so the S04 reconciliation offers the remote listing to the owner as an orphan to adopt (with its duplicate-exposure warning). The id is not stored on the listing. Tests: `create recovery after a restart` in `etsy.test.ts`; `duplicate create` in `apps/worker/test/listing-commands.test.ts`.
 - A draft with the same SKU and no marker is adopted as ours, even if an earlier create attempt under a different idempotency key left it. Accepted for now; the reasoning is not recorded in a decision.
 - Tested only on the fake: scan limit (`scan_limit`), multi-page recovery scans, image limits and the surplus-image delete, `rate limit` forms other than a numeric `retry-after`, and `eligibility_invalid` on update. Listed so nobody reads them as covered.
 - The package has no Stryker baseline (`pnpm mutate:*` has no Etsy target) and is not in `scripts/license-inventory.py` (production workspaces only); the wiring task adds it to the licence inventory.

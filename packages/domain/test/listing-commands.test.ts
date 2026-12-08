@@ -133,9 +133,10 @@ describe('settleCommand', () => {
     expect(settleCommand('publish', err('unavailable', { retryable: true }), true)).toMatchObject({ intentStatus: 'failed', code: 'unavailable', next: 'none' })
   })
   it('everything else is a definitive failure that reverts the desired state', () => {
-    for (const code of ['validation_rejected', 'auth_expired', 'conflict', 'duplicate', 'unsupported_capability', 'internal']) {
+    for (const code of ['validation_rejected', 'auth_expired', 'conflict', 'unsupported_capability', 'internal']) {
       expect(settleCommand('publish', err(code), false)).toMatchObject({ intentStatus: 'failed', code, listing: { operationState: 'failed', desired: 'revert', lastError: code } })
     }
+    expect(settleCommand('publish', err('duplicate'), false)).toMatchObject({ intentStatus: 'failed', code: 'duplicate', next: 'none', listing: { desired: 'revert', drift: true } }) // #143: never adopted, flagged for the reconciliation
     expect(settleCommand('publish', err('not_found'), false).listing).toMatchObject({ observedState: 'unknown', drift: true })
     expect(settleCommand('publish', { kind: 'refused', code: 'no_stock_available' }, false)).toMatchObject({ intentStatus: 'failed', code: 'no_stock_available', next: 'none' })
   })
