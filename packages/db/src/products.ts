@@ -37,6 +37,11 @@ export class ProductError extends Error {
 type PgError = { code?: string; constraint?: string }
 // Stryker disable next-line LogicalOperator: the driver error carries the SQLSTATE either directly or in `cause`; the fallback `{}` is never read
 export const pgErrorOf = (error: unknown): PgError => ((error as { cause?: PgError }).cause ?? (error as PgError)) ?? {}
+/** A row that others still reference was deleted: Postgres 17 reports SQLSTATE 23503, Postgres 18 reports 23001 (restrict_violation) for ON DELETE RESTRICT (task H11). */
+export const isRestrictViolation = (error: unknown): boolean => {
+  const code = pgErrorOf(error).code
+  return code === '23503' || code === '23001'
+}
 
 // ---------------------------------------------------------------------------------------------------------------- listing
 

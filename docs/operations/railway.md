@@ -14,6 +14,8 @@
 
 ## What was checked
 
+- **Postgres versions (task H11).** The stack, the tests and the backup tooling use Postgres 17.12. Railway's Postgres template creates version **18**, and the config file cannot pin it. The full test step passes on 17.12 and on 18.7 (Debian). Postgres 18 reports a deleted row that others still reference (`ON DELETE RESTRICT`) as SQLSTATE `23001` instead of `23503`, and lists NOT NULL constraints in `pg_constraint`; both are handled. **Not handled:** the backup tooling's `pg_dump` is version 17 and cannot dump an 18 server, so `scripts/backup.sh` will not work against the Railway database (task H02 follow-up).
+
 - `railway config plan` against the project (read only, **nothing applied**) reports `5 to add, 1 to change, 0 to destroy`: the database, the bucket and the three services. The existing staged `agent-007` service is not in the plan and is not touched.
 - `bash scripts/storage-s3-smoke.sh` runs the storage adapter against a local S3-compatible server (`adobe/s3mock`): conditional create, multipart upload, range read, checksum, list and delete passed, and that server enforces `If-None-Match: *`. This says nothing about a Railway bucket.
 - The full `scripts/check.sh` passes on the branch that added these (see the pull request).

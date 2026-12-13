@@ -149,7 +149,7 @@ describe('products and stock', () => {
   it('archives a product instead of deleting it, and refuses to delete one that has history', async () => {
     const g = await newGraph(db)
     await db.update(s.products).set({ archivedAt: new Date() }).where(eq(s.products.id, g.product.id))
-    await expectDbError(db.delete(s.products).where(eq(s.products.id, g.product.id)), { code: PG.fk })
+    await expectDbError(db.delete(s.products).where(eq(s.products.id, g.product.id)), { code: PG.deleteRestricted })
   })
 })
 
@@ -157,37 +157,37 @@ describe('no cascading delete from products or orders to history (ON DELETE REST
   it('refuses to delete a product referenced by an order line, a movement, a listing, an image or an AI generation', async () => {
     const g = await newGraph(db)
     const attempt = () => db.delete(s.products).where(eq(s.products.id, g.product.id))
-    await expectDbError(attempt, { code: PG.fk }) // listing + order line
+    await expectDbError(attempt, { code: PG.deleteRestricted }) // listing + order line
     await db.delete(s.orderLines)
     await db.delete(s.listings)
     await newMovement(db, g.workspace.id, g.product.id)
-    await expectDbError(attempt, { code: PG.fk }) // ledger
+    await expectDbError(attempt, { code: PG.deleteRestricted }) // ledger
     await pool.query('truncate inventory_movements')
     await db.insert(s.productImages).values({
       workspaceId: g.workspace.id, productId: g.product.id, storageKey: 'k1', sha256: 'a'.repeat(64), mime: 'image/jpeg', bytes: 10,
     })
-    await expectDbError(attempt, { code: PG.fk }) // image
+    await expectDbError(attempt, { code: PG.deleteRestricted }) // image
     await db.delete(s.productImages)
     await db.insert(s.aiGenerations).values({
       workspaceId: g.workspace.id, productId: g.product.id, inputHash: 'h', provider: 'p', model: 'm', promptVersion: '1', schemaVersion: 1,
     })
-    await expectDbError(attempt, { code: PG.fk }) // AI generation
+    await expectDbError(attempt, { code: PG.deleteRestricted }) // AI generation
   })
   it('refuses to delete an order with lines, a line with a conflict, an order with financial entries, or an account with orders', async () => {
     const g = await newGraph(db)
-    await expectDbError(db.delete(s.customerOrders).where(eq(s.customerOrders.id, g.order.id)), { code: PG.fk }) // has lines
+    await expectDbError(db.delete(s.customerOrders).where(eq(s.customerOrders.id, g.order.id)), { code: PG.deleteRestricted }) // has lines
     await db.insert(s.orderConflicts).values({
       workspaceId: g.workspace.id, orderId: g.order.id, orderLineId: g.line.id, requestedQuantity: 2, allocatedQuantity: 1, unfulfilledQuantity: 1,
     })
-    await expectDbError(db.delete(s.orderLines).where(eq(s.orderLines.id, g.line.id)), { code: PG.fk }) // has a conflict
+    await expectDbError(db.delete(s.orderLines).where(eq(s.orderLines.id, g.line.id)), { code: PG.deleteRestricted }) // has a conflict
     const bare = await newOrder(db, g.workspace.id, g.account.id)
     await db.insert(s.financialEntries).values({
       workspaceId: g.workspace.id, accountId: g.account.id, orderId: bare.id, entryType: 'revenue', currency: 'EUR', amountMinor: 100n,
       effectiveAt: new Date(), source: 'test',
     })
-    await expectDbError(db.delete(s.customerOrders).where(eq(s.customerOrders.id, bare.id)), { code: PG.fk }) // has a financial entry
-    await expectDbError(db.delete(s.marketplaceAccounts).where(eq(s.marketplaceAccounts.id, g.account.id)), { code: PG.fk })
-    await expectDbError(db.delete(s.workspaces).where(eq(s.workspaces.id, g.workspace.id)), { code: PG.fk })
+    await expectDbError(db.delete(s.customerOrders).where(eq(s.customerOrders.id, bare.id)), { code: PG.deleteRestricted }) // has a financial entry
+    await expectDbError(db.delete(s.marketplaceAccounts).where(eq(s.marketplaceAccounts.id, g.account.id)), { code: PG.deleteRestricted })
+    await expectDbError(db.delete(s.workspaces).where(eq(s.workspaces.id, g.workspace.id)), { code: PG.deleteRestricted })
   })
   it('uses no CASCADE foreign key on any business table', async () => {
     const { rows } = await pool.query(`

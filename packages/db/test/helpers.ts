@@ -32,12 +32,14 @@ export const PG = {
   unique: '23505',
   check: '23514',
   restrict: '23001',
+  /** Deleting a row that other rows reference with ON DELETE RESTRICT: Postgres 17 reports 23503, Postgres 18 reports 23001 (restrict_violation). */
+  deleteRestricted: ['23503', '23001'],
   badEnum: '22P02',
   overflow: '22003',
   tooLong: '22001',
 } as const
 
-type Expected = { code: string; constraint?: string | string[]; message?: RegExp }
+type Expected = { code: string | readonly string[]; constraint?: string | string[]; message?: RegExp }
 
 /**
  * Asserts that the DATABASE refused the statement (not TypeScript, not application code): the pg error carries the expected
@@ -52,7 +54,8 @@ export async function expectDbError(run: PromiseLike<unknown> | (() => PromiseLi
   }
   expect(caught, 'the database accepted a statement it must refuse').toBeDefined()
   const pg = ((caught as { cause?: unknown }).cause ?? caught) as { code?: string; constraint?: string; message?: string }
-  expect(pg.code, `unexpected error: ${pg.message}`).toBe(expected.code)
+  if (typeof expected.code === 'string') expect(pg.code, `unexpected error: ${pg.message}`).toBe(expected.code)
+  else expect(expected.code, `unexpected error: ${pg.message}`).toContain(pg.code)
   if (typeof expected.constraint === 'string') expect(pg.constraint, `unexpected error: ${pg.message}`).toBe(expected.constraint)
   else if (expected.constraint) expect(expected.constraint, `unexpected error: ${pg.message}`).toContain(pg.constraint)
   if (expected.message) expect(pg.message).toMatch(expected.message)

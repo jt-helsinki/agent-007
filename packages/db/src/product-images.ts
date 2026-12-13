@@ -9,7 +9,7 @@ import type { DbOrTx } from './client.ts'
 import { inTransaction } from './tx.ts'
 import { recordAudit, type AuditSource } from './audit.ts'
 import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
-import { pgErrorOf, ProductError } from './products.ts'
+import { isRestrictViolation, ProductError } from './products.ts'
 import { listings, productImages, products, telegramFiles } from './schema/index.ts'
 import { FILE_ERROR_IMAGE_DELETED } from './telegram-file-errors.ts'
 
@@ -171,7 +171,7 @@ export async function deleteProductImage(db: DbOrTx, input: Actor & { productId:
     try {
       await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.id, removed.id), eq(productImages.workspaceId, input.workspaceId))))
     } catch (error) {
-      if (pgErrorOf(error).code === '23503') throw new ProductError('image_in_use')
+      if (isRestrictViolation(error)) throw new ProductError('image_in_use')
       throw error
     }
     // Stryker restore BlockStatement,ConditionalExpression,EqualityOperator,StringLiteral
@@ -253,7 +253,7 @@ export async function deleteProduct(db: DbOrTx, input: Actor & { productId: stri
       try {
         await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.productId, input.productId), eq(productImages.workspaceId, input.workspaceId))))
       } catch (error) {
-        if (pgErrorOf(error).code === '23503') throw new ProductError('image_in_use')
+        if (isRestrictViolation(error)) throw new ProductError('image_in_use')
         throw error
       }
     }
