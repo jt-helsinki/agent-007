@@ -67,7 +67,7 @@ jobs:
           node-version-file: .node-version
       - name: Install the Railway CLI (exact version)
         run: npm install -g --ignore-scripts @railway/cli@5.77.0
-      - name: Deploy migrate, then web, then worker
+      - name: Deploy the worker (its pre-deploy command migrates), then web
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: bash scripts/railway-deploy.sh

@@ -9,7 +9,7 @@ ok() { echo "ok   $1"; pass=$((pass+1)); }
 bad() { echo "FAIL $1"; fail=$((fail+1)); }
 
 # The shim. Per service the poll answers come from SHIM_STATUS_<service> (comma list, the last one repeats), the upload from SHIM_UP_<service>
-# (ok, fail, noid), the migration log from SHIM_MARKER_AFTER (poll count after which the marker appears; unset = never).
+# (ok, fail, noid). The CLI has no `logs` call in the shim: the script must not need one.
 cat > "$T/railway" <<'SHIM'
 #!/usr/bin/env bash
 state="$SHIM_DIR"
@@ -32,9 +32,6 @@ case "$1" in
     # another, NEWER deployment of the same service is always listed and always SUCCESS: it must never be mistaken for ours
     other="{\"id\":\"dep-newer-$svc\",\"status\":\"SUCCESS\"}"
     if [[ "$s" == NOTLISTED ]]; then echo "[$other]"; else echo "[$other,{\"id\":\"dep-$svc\",\"status\":\"$s\"}]"; fi ;;
-  logs)
-    n="$(bump "logs-$svc")"
-    if [[ -n "${SHIM_MARKER_AFTER:-}" ]] && (( n > SHIM_MARKER_AFTER )); then echo "migrations applied"; echo "app role ready"; else echo "migrations applied"; fi ;;
   *) echo "unexpected: $*" >&2; exit 9 ;;
 esac
 SHIM
@@ -51,26 +48,25 @@ run() { # name, expected rc, then env assignments as args
 uploaded() { grep -c "^up " <<< "$calls" || true; }
 order() { grep "^up " <<< "$calls" | sed 's/.*svc=//' | tr '\n' ' '; }
 
-run "happy path: migrate, web, worker, in order, each waited for" 0 SHIM_STATUS_migrate=BUILDING,DEPLOYING,SUCCESS SHIM_STATUS_web=BUILDING,SUCCESS SHIM_STATUS_worker=SUCCESS SHIM_MARKER_AFTER=1 RAILWAY_DEPLOY_TIMEOUT_S=30
-[[ "$(order)" == "migrate web worker " ]] && ok "services are uploaded in the order migrate web worker" || bad "order was: $(order)"
-[[ "$out" == *"migrate: migrations finished"* && "$out" == *"all services deployed"* ]] && ok "the output says the migrations finished and everything deployed" || bad "missing the success lines"
+run "happy path: worker then web, in order, each waited for" 0 SHIM_STATUS_worker=BUILDING,DEPLOYING,SUCCESS SHIM_STATUS_web=BUILDING,SUCCESS RAILWAY_DEPLOY_TIMEOUT_S=30
+[[ "$(order)" == "worker web " ]] && ok "services are uploaded in the order worker web" || bad "order was: $(order)"
+[[ "$out" == *"all services deployed"* ]] && ok "the output says everything deployed" || bad "missing the success line"
+! grep -q "^logs" <<< "$calls" && ok "no log scraping is needed any more" || bad "the script called logs"
 
 run "a deployment that is not listed yet is waited for" 0 RAILWAY_DEPLOY_SERVICES=web SHIM_STATUS_web=NOTLISTED,QUEUED,SUCCESS RAILWAY_DEPLOY_TIMEOUT_S=30
 run "a newer deployment's SUCCESS is not ours: ours failed" 1 RAILWAY_DEPLOY_SERVICES=web SHIM_STATUS_web=BUILDING,FAILED
 
-run "migrate SUCCESS without the completion line fails, and web is never uploaded" 1 SHIM_STATUS_migrate=SUCCESS
-[[ "$(uploaded)" == 1 ]] && ok "only migrate was uploaded" || bad "uploads: $(uploaded)"
-[[ "$out" == *"did not report completion"* ]] && ok "the failure names the migration" || bad "no migration message"
-
-run "a failed web deployment stops the run: worker is never uploaded" 1 SHIM_STATUS_migrate=SUCCESS SHIM_MARKER_AFTER=0 SHIM_STATUS_web=BUILDING,FAILED RAILWAY_DEPLOY_TIMEOUT_S=30
-[[ "$(order)" == "migrate web " ]] && ok "worker was not uploaded" || bad "order was: $(order)"
+run "a failed worker deployment (its pre-deploy migration failed) stops the run: web is never uploaded" 1 SHIM_STATUS_worker=BUILDING,FAILED RAILWAY_DEPLOY_TIMEOUT_S=30
+[[ "$(order)" == "worker " ]] && ok "web was not uploaded after a failed migration" || bad "order was: $(order)"
+run "a failed web deployment is a failure after the worker deployed" 1 SHIM_STATUS_worker=SUCCESS SHIM_STATUS_web=BUILDING,FAILED RAILWAY_DEPLOY_TIMEOUT_S=30
+[[ "$(order)" == "worker web " ]] && ok "worker was deployed first" || bad "order was: $(order)"
 for st in CRASHED SKIPPED REMOVED SLEEPING; do run "status $st is a failure" 1 RAILWAY_DEPLOY_SERVICES=web SHIM_STATUS_web="$st"; done
 run "NEEDS_APPROVAL is reported, not polled forever" 1 RAILWAY_DEPLOY_SERVICES=web SHIM_STATUS_web=NEEDS_APPROVAL RAILWAY_DEPLOY_TIMEOUT_S=30
 [[ "$out" == *"waiting for approval"* ]] && ok "the approval wait is named" || bad "no approval message"
 run "still building at the timeout is a failure" 1 RAILWAY_DEPLOY_SERVICES=web SHIM_STATUS_web=BUILDING
 [[ "$out" == *"no verdict after 3s"* ]] && ok "the timeout is named" || bad "no timeout message"
 
-run "a failed upload stops at once and the provider text is not echoed" 1 SHIM_UP_migrate=fail
+run "a failed upload stops at once and the provider text is not echoed" 1 SHIM_UP_worker=fail
 [[ "$(uploaded)" == 1 ]] && ok "nothing after the failed upload" || bad "uploads: $(uploaded)"
 run "an upload answer without a deployment id fails" 1 RAILWAY_DEPLOY_SERVICES=web SHIM_UP_web=noid
 

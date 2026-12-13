@@ -306,13 +306,18 @@ else
   echo "note: caddy validate skipped (pinned image not present locally)"
 fi
 
-# Task H08: Railway cannot choose a Docker build target, so worker.Dockerfile and migrate.Dockerfile repeat the `build` stage of web.Dockerfile. They must not drift.
+# Task H08: Railway cannot choose a Docker build target, so worker.Dockerfile repeats the `build` stage of web.Dockerfile. They must not drift.
 stage_of() { awk '/^FROM .* AS build$/{f=1} f&&/^# /{exit} f{print}' "$1"; }
 base="$(stage_of infrastructure/docker/web.Dockerfile)"
 [[ -n "$base" ]] || note "web.Dockerfile has no build stage"
-for f in worker migrate; do
+for f in worker; do
   [[ -f "infrastructure/docker/$f.Dockerfile" ]] || { note "infrastructure/docker/$f.Dockerfile is missing"; continue; }
   [[ "$(stage_of "infrastructure/docker/$f.Dockerfile")" == "$base" ]] || note "$f.Dockerfile: the build stage differs from web.Dockerfile"
+done
+
+# Task H10: the worker image carries the migration runner (dist/migrate.js, built by apps/worker) and the SQL it reads (../drizzle): Railway runs it as the worker's pre-deploy command.
+for f in web worker; do
+  grep -qE '^COPY --from=worker-build /repo/packages/db/drizzle /app/drizzle$' "infrastructure/docker/$f.Dockerfile" || note "$f.Dockerfile: the worker stage must copy packages/db/drizzle to /app/drizzle"
 done
 
 if [[ $fail -eq 0 ]]; then echo "check:stack: all invariants hold"; else echo "check:stack FAILED"; exit 1; fi

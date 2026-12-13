@@ -11,7 +11,7 @@ trap cleanup EXIT
 C="$T/repo"
 mkdir -p "$C/scripts" "$C/infrastructure/docker" "$C/infrastructure/proxy" "$C/apps/worker"
 for f in compose.yaml compose.dev.yaml compose.prod.yaml compose.backup.yaml package.json scripts/check-compose.sh \
-         infrastructure/docker/web.Dockerfile infrastructure/docker/worker.Dockerfile infrastructure/docker/migrate.Dockerfile infrastructure/proxy/Caddyfile; do
+         infrastructure/docker/web.Dockerfile infrastructure/docker/worker.Dockerfile infrastructure/proxy/Caddyfile; do
   cp "$ROOT/$f" "$C/$f"
 done
 cp -R "$ROOT/apps/worker/src" "$C/apps/worker/src"

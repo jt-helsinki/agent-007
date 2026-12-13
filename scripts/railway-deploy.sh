@@ -2,15 +2,14 @@
 # Deploys the services to Railway in order and waits for each deployment to REPORT SUCCESS (task H09, decision #147). Run by the GitHub Actions
 # workflow .github/workflows/deploy.yml after the full check passed; can also be run by hand with a project token.
 #   RAILWAY_TOKEN=<project token> bash scripts/railway-deploy.sh
-# Order: migrate first (and its migrations must have FINISHED), then web, then worker. Any failure stops the run: nothing later is deployed.
+# Order: worker first, then web. The worker's PRE-DEPLOY command runs the database migrations (task H10, decision #152): if a migration fails the worker
+# deployment fails and nothing later is deployed, so web never goes live against a half-migrated database. Any failure stops the run.
 # "Uploaded" or "queued" is not success: each deployment's own status is polled until SUCCESS (or a failing or unknown state, or the timeout).
 # Environment (names only; the token is never printed):
 #   RAILWAY_TOKEN              required. A Railway PROJECT token (a GitHub secret in CI).
 #   RAILWAY_ENVIRONMENT        default production.
-#   RAILWAY_DEPLOY_SERVICES    default "migrate web worker" (deployed in this order).
+#   RAILWAY_DEPLOY_SERVICES    default "worker web" (deployed in this order).
 #   RAILWAY_DEPLOY_TIMEOUT_S   per service, default 1200.   RAILWAY_POLL_S   default 10.
-#   MIGRATE_DONE_MARKER        default "app role ready": the last line the migration runner prints; the migrate service counts as done only when its
-#                              deployment logs contain it (a deployment can report SUCCESS before the migrations finished).
 #   RAILWAY_BIN                the CLI to call (tests give a shim).
 # Exit: 0 all deployed, 1 a deployment failed or timed out, 2 bad setup.
 set -uo pipefail
@@ -18,10 +17,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 RW="${RAILWAY_BIN:-railway}"
 ENVIRONMENT="${RAILWAY_ENVIRONMENT:-production}"
-SERVICES="${RAILWAY_DEPLOY_SERVICES:-migrate web worker}"
+SERVICES="${RAILWAY_DEPLOY_SERVICES:-worker web}"
 TIMEOUT="${RAILWAY_DEPLOY_TIMEOUT_S:-1200}"
 POLL="${RAILWAY_POLL_S:-10}"
-MARKER="${MIGRATE_DONE_MARKER:-app role ready}"
 
 [[ -n "${RAILWAY_TOKEN:-}" ]] || { echo "RAILWAY_TOKEN is not set" >&2; exit 2; }
 [[ "$TIMEOUT" =~ ^[0-9]+$ && "$POLL" =~ ^[0-9]+$ && "$POLL" -gt 0 ]] || { echo "RAILWAY_DEPLOY_TIMEOUT_S and RAILWAY_POLL_S must be whole numbers (poll above 0)" >&2; exit 2; }
@@ -85,15 +83,6 @@ deploy_one() {
     sleep "$POLL"; waited=$((waited + POLL))
   done
   echo "deploy: $svc: deployment $id reported SUCCESS"
-  if [[ "$svc" == "migrate" ]]; then
-    # SUCCESS can be reported when the container starts, before the migrations ran: wait for the runner's last line.
-    while :; do
-      if "$RW" logs "$id" --service "$svc" --environment "$ENVIRONMENT" --deployment --lines 200 2>/dev/null | grep -qF -- "$MARKER"; then break; fi
-      if (( waited >= TIMEOUT )); then echo "deploy: migrate: the migration did not report completion within ${TIMEOUT}s" >&2; return 1; fi
-      sleep "$POLL"; waited=$((waited + POLL))
-    done
-    echo "deploy: migrate: migrations finished"
-  fi
   return 0
 }
 
