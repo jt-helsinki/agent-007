@@ -221,6 +221,10 @@ export function settleCommand(command: ListingCommand, outcome: CommandOutcome, 
       // A delist is the remedy for an oversell: a rate-limited or unavailable provider never ends it (the worker backs off, `delistBackoffMs`); other commands give up on the last attempt.
       if (lastAttempt && command !== 'delist') return failed(outcome.code)
       return { intentStatus: 'pending', code: outcome.code, next: 'retry_later', listing: { operationState: null, desired: 'keep', observedState: null, drift: null, lastError: null } }
+    case 'duplicate':
+      // Decision #143: a create answered `duplicate` (e.g. after a restart lost the adapter's marker) may be OUR listing or a foreign one with the same SKU: never adopt or retry it.
+      // The listing is flagged as drifted so the S04 reconciliation offers it to the owner as an orphan to adopt (with its duplicate-exposure warning).
+      return failed('duplicate', { drift: true })
     default:
       return failed(outcome.code)
   }

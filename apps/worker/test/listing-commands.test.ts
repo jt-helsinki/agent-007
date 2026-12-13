@@ -325,6 +325,23 @@ describe('outcome unknown (timeout_after_write): reconcile before any retry', { 
   })
 })
 
+describe('duplicate create (task E04b, decision #143)', { skip: skipDb }, () => {
+  test('a create answered duplicate is not adopted or retried: the intent fails, the listing is flagged as drifted and stays unlinked for the reconciliation', async () => {
+    const s = await seed()
+    const sku = (await h.owner.query('select sku from products where id = $1', [s.productId])).rows[0].sku as string
+    mock.remote.seedListing({ sku }) // a remote listing with our SKU that this listing does not know (e.g. a restart lost the adapter's marker)
+    const { results } = await request('publish', [s.listingId])
+    await run('publish', results[0]!.intentId!)
+    const i = await intentOf(results[0]!.intentId!)
+    const l = await listingOf(s.listingId)
+    assert.deepEqual([i.status, i.last_error], ['failed', 'duplicate'])
+    assert.equal(l.drift, true)
+    assert.equal(l.external_listing_id, null) // never adopted here
+    assert.equal(remoteCount(), 1) // no second create
+    assert.equal(await productStatus(s.productId) === 'LISTED', false)
+  })
+})
+
 describe('stale revision', { skip: skipDb }, () => {
   test('a changed remote listing is never overwritten: the update fails stale_revision, the drift is flagged, the remote is re-read, and publish/update stay refused', async () => {
     const { s } = await published()
