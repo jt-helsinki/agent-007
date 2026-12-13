@@ -38,6 +38,8 @@ FROM node:26.13.1-slim AS worker
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=worker-build /out /app
+# The migration runner (dist/migrate.js, task H10) reads the drizzle SQL migrations from ../drizzle: the Railway worker's pre-deploy command runs it.
+COPY --from=worker-build /repo/packages/db/drizzle /app/drizzle
 # Same ownership trick as the web target: the shared app_storage volume inherits node ownership on first use.
 RUN mkdir -p /data/storage && chown node:node /data/storage
 USER node

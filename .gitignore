@@ -88,3 +88,4 @@ infrastructure/docker/backup.password
 # Mutation testing (task C10): StrykerJS reports, incremental files and sandboxes
 .stryker/
 .stryker-tmp-*/
+.tmp-migrate-bundle-*/
