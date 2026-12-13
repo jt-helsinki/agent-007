@@ -135,7 +135,7 @@ describe('every constraint, index and trigger is covered', () => {
         return new RegExp('^' + pattern!.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$')
       })
     const { rows } = await pool.query(`
-      select conname as name from pg_constraint where connamespace = 'public'::regnamespace
+      select conname as name from pg_constraint where connamespace = 'public'::regnamespace and contype <> 'n' -- Postgres 18 lists every NOT NULL as its own constraint row (table_column_not_null); those are covered by the not-null tests
       union select indexname from pg_indexes where schemaname = 'public'
       union select t.tgname from pg_trigger t join pg_class c on c.oid = t.tgrelid where not t.tgisinternal and c.relnamespace = 'public'::regnamespace`)
     const uncovered = rows.map((r) => String(r.name)).filter((n) => !sources.includes(n) && !allow.some((re) => re.test(n))).sort()
