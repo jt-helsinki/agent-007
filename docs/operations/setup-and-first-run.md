@@ -10,7 +10,7 @@ Two ways to run the system. The **Docker stack** is the one to operate; **develo
 | pnpm 12.23.0 | `packageManager`. Every `pnpm stack:*` script is run through it. | `package.json` |
 | Docker with Compose | Verified only with Docker Desktop on arm64 macOS and Compose v5.7.1. Needs `depends_on` conditions and `up --wait`. Older Compose, amd64, Linux and Colima are **unverified** (H01). | README |
 | `openssl`, `git`, `python3`, `bash` | `scripts/stack-init.sh` needs `openssl` and `git` (it refuses to write `stack.env` unless git ignores it); backup scripts use `python3`. | `scripts/stack-init.sh`, `scripts/upgrade.sh` |
-| Disk | Postgres data and `app_storage` are Docker volumes; originals are never deleted automatically (`docs/storage.md`). Sizing: **unverified** (no measured figure exists). | |
+| Disk | Postgres data and `app_storage` are Docker volumes; originals are deleted only with a deleted product or as 24-hour-old unreferenced files by a daily task (`docs/storage.md`). Sizing: **unverified** (no measured figure exists). | |
 
 No Docker image is pulled or built by reading these pages, but `pnpm stack:up` builds the three application images and pulls `postgres:17.12` and `caddy:2.11.9-alpine` on first use, so the first start needs network access.
 
