@@ -12,6 +12,7 @@ const MESSAGES: Record<string, string> = {
   stock_rejected: 'The initial stock was refused. Enter a whole number from 0 to 1,000,000.',
   image_set_mismatch: 'The photos and videos changed elsewhere. The list was reloaded; try again.',
   image_in_use: 'This photo or video is in use and cannot be removed.',
+  product_listed: 'This product has a live or pending listing. End the listing first, then delete the product.',
   video_not_primary: 'A video cannot be the primary media: the primary one is the cover shown in lists. Choose a photo.',
   too_many_images: `A product can have at most ${MAX_IMAGES} photos and videos.`,
   image_empty: 'The file is empty.',

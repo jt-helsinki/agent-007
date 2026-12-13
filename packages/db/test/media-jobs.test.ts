@@ -9,6 +9,7 @@ const samples: Partial<Record<TaskName, unknown>> = {
   'media.derive_image': { workspaceId: ws, imageId: randomUUID() },
   'storage.sweep_tmp': {},
   'storage.report_orphans': { olderThanMs: 7 * 24 * 3_600_000 },
+  'storage.delete_orphans': { olderThanMs: 7 * 24 * 3_600_000 },
 }
 
 describe('media and storage task payloads', () => {

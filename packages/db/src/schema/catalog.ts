@@ -49,6 +49,8 @@ export const products = pgTable(
     reviewStatus: text('review_status').notNull().default('draft'),
     /** Products with history are archived, never deleted. */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** Task H08 (decision #145): a DELETED product is hidden everywhere and its images, videos and files are purged; the row and its ledger and sales history stay (the stock ledger is immutable). Deleting also sets `archived_at`, so every existing "closed product" rule applies. */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     version: version(),

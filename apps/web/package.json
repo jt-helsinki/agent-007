@@ -12,6 +12,7 @@
     "test:smoke": "vite build && vitest run -c vitest.smoke.config.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1179.0",
     "@better-auth/drizzle-adapter": "1.7.28",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",

@@ -9,7 +9,7 @@ import { getDb, imageVariantsSchema } from '@marketplace/db'
 import { FilesystemStorage, type Storage } from '@marketplace/storage'
 import { deriveForWeb, MAX_QUEUED_DERIVATIONS, WEB_IMAGE_LIMITS, withDeriveLock } from '../src/server/image-derive'
 import {
-  deleteImageCore, listImagesCore, reorderImagesCore, serveImageCore, setPrimaryImageCore, uploadProductImageCore, type ImageDeps,
+  deleteImageCore, deleteProductCore, listImagesCore, reorderImagesCore, serveImageCore, setPrimaryImageCore, uploadProductImageCore, type ImageDeps,
 } from '../src/server/images.core'
 import { createProductCore, type Ctx } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
@@ -218,7 +218,9 @@ describe('serving (serveImageCore)', () => {
     }
     await db.execute(sql`update product_images set variants = jsonb_set(variants, '{0,mime}', '"image/svg+xml"')`)
     expect((await serveImageCore(deps, ctx, image.id, 'thumb-320')).status).toBe(404) // the stored variant no longer matches the schema: never trusted
-    expect((await serveImageCore(deps, ctx, image.id, 'original')).status).toBe(200)
+    const stillServed = await serveImageCore(deps, ctx, image.id, 'original')
+    expect(stillServed.status).toBe(200)
+    if (stillServed.status === 200) stillServed.stream.destroy() // an unclosed stream leaves its FileHandle to the garbage collector, which Node reports as an error
   })
 
   it('never serves a derivative key outside the image\'s own prefix, and a vanished file is a plain 404', async () => {
@@ -272,5 +274,40 @@ describe('a failed cleanup of a half-written upload is logged, never silent (tas
     } finally {
       logged.mockRestore()
     }
+  })
+})
+
+describe('deleting a product purges its files (task H08, decision #145)', () => {
+  it('removes every original and derivative from storage after the row change, hides the product, and leaves another product\'s files alone', async () => {
+    const a = await uploadProductImageCore(deps, ctx, productId, fixture('photo.jpg'))
+    const b = await uploadProductImageCore(deps, ctx, productId, fixture('photo.png'))
+    const keep = (await createProductCore(db, ctx, createProductInput.parse({ originalTitle: 'Keep', currency: 'EUR' }))).product.id
+    await uploadProductImageCore(deps, ctx, keep, fixture('photo.webp'))
+    const before = (await storage.list()).length
+    expect(before).toBe(9) // 3 images x (original + thumb-320 + web-1600)
+    const r = await deleteProductCore({ db, storage }, ctx, { productId })
+    expect(r).toEqual({ deleted: true, filesRemoved: 6, filesFailed: 0 })
+    expect((await storage.list()).every((e) => e.key.includes(`/${keep}/`))).toBe(true)
+    expect((await storage.list()).length).toBe(3)
+    expect((await rows()).map((x) => x.id).includes(a.image.id)).toBe(false)
+    expect((await rows()).map((x) => x.id).includes(b.image.id)).toBe(false)
+    await expect(deleteProductCore({ db, storage }, ctx, { productId })).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('a file that cannot be removed, or no storage at all, is counted and left for the orphan cleanup; the product is still deleted', async () => {
+    await uploadProductImageCore(deps, ctx, productId, fixture('photo.jpg'))
+    const broken = { ...storage, delete: async () => { throw new Error('disk gone') } } as unknown as Storage
+    expect(await deleteProductCore({ db, storage: broken }, ctx, { productId })).toEqual({ deleted: true, filesRemoved: 0, filesFailed: 3 })
+    const second = (await createProductCore(db, ctx, createProductInput.parse({ originalTitle: 'Two', currency: 'EUR' }))).product.id
+    await uploadProductImageCore(deps, ctx, second, fixture('photo.png'))
+    expect(await deleteProductCore({ db, storage: null }, ctx, { productId: second })).toEqual({ deleted: true, filesRemoved: 0, filesFailed: 3 })
+    expect((await storage.list()).length).toBe(6) // left behind for the scheduled orphan cleanup
+  })
+
+  it('refuses another workspace\'s product and deletes nothing', async () => {
+    await uploadProductImageCore(deps, ctx, productId, fixture('photo.jpg'))
+    const other: Ctx = { userId: ctx.userId, workspace: await secondWorkspace() }
+    await expect(deleteProductCore({ db, storage }, other, { productId })).rejects.toMatchObject({ code: 'not_found' })
+    expect((await storage.list()).length).toBe(3)
   })
 })

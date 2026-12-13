@@ -40,6 +40,7 @@ Graphile Worker on PostgreSQL (decision #5, A05), one process of its own (A01). 
 | `orders.poll_account` (S01) | `{ workspaceId, accountId }` | 3 (`normal`, queue `orders:<accountId>`, jobKey `orders-poll:<id>`) | Polls one account's orders through `orders.list`, ingests them, moves the cursor after each stored page. *Order ingestion* below. |
 | `orders.schedule` (S01) | `{}` | 3 (`low`, self-rescheduling, default every 2 min, jobKey `orders-schedule`) | Queues one poll per enabled, connected, orders-capable account that is not waiting for a reconnect. Seeded at start. |
 | `storage.report_orphans` (C03) | `{ olderThanMs >= 1 h }` | 2 | Report only (counts and bytes in the log); never deletes; not scheduled. |
+| `storage.delete_orphans` (H08) | `{ olderThanMs >= 1 h }` (seeded with 24 h) | 2 (`low`, self-rescheduling daily, jobKey `delete-orphans`) | Deletes originals and derivatives no row refers to and older than `olderThanMs`; refuses a run deleting more than half of a store of more than 20 candidates; counts only in the log. |
 
 `system.sleep` and `system.fail_n_times` are test aids (see above).
 

@@ -6,6 +6,7 @@
 // AI (task C04, WORKER ONLY, no key): AI_PROVIDER (a registry key; only `fixture` exists; anything else = AI off), AI_MONTHLY_BUDGET_MICROS, AI_BUDGET_CURRENCY.
 // Accounts (task M03, decision #114, WORKER AND WEB): MARKETPLACE_CREDENTIAL_KEYS, the credential key ring (secret; validated here, never echoed).
 import { parseCredentialKeys } from '@marketplace/domain'
+import { readS3Config, storageDriverIsS3, type S3Config } from '@marketplace/storage/s3'
 
 export type TelegramSettings = {
   /** The bot token. Secret: never log it, never put it in an error, a URL that is printed, a payload or a client bundle. */
@@ -40,6 +41,8 @@ export type WorkerSettings = {
   lockWaitMs: number
   /** STORAGE_ROOT (absolute path; `/data/storage` in Docker). Optional: without it the media tasks fail their attempts and retry. */
   storageRoot: string | undefined
+  /** STORAGE_DRIVER=s3 (decision #145): the S3_* settings. SECRET (key id and secret): never log, never put in an error. Undefined means the filesystem adapter. */
+  s3: S3Config | undefined
   /** Undefined when TELEGRAM_BOT_TOKEN is not set: no poller, unconfigured sender and file client (the behaviour before C01). */
   telegram: TelegramSettings | undefined
   ai: AiSettings
@@ -147,6 +150,7 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettin
     poolMax: intIn(env, 'WORKER_POOL_MAX', concurrency + 4, concurrency + 3, 10),
     lockWaitMs: intIn(env, 'WORKER_LOCK_WAIT_MS', 45_000, 0, 300_000),
     storageRoot: env.STORAGE_ROOT || undefined,
+    s3: storageDriverIsS3(env) ? readS3Config(env) : undefined,
     telegram: readTelegramSettings(env),
     ai: readAiSettings(env),
     credentialKeys: readCredentialKeys(env),

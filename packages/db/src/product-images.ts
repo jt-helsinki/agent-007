@@ -3,14 +3,14 @@
 // (`classifyEdit(['images'])`), so every function here bumps `products.version` once and records one audit event, all in the
 // caller-visible transaction. Removing an image deletes the ROW only; originals and derivatives stay on disk (never deleted
 // automatically; the explicit orphan cleanup of docs/storage.md handles them later). Locks: the product row first, always.
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { classifyEdit, type MediaKind } from '@marketplace/domain'
 import type { DbOrTx } from './client.ts'
 import { inTransaction } from './tx.ts'
 import { recordAudit, type AuditSource } from './audit.ts'
 import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
 import { pgErrorOf, ProductError } from './products.ts'
-import { productImages, products, telegramFiles } from './schema/index.ts'
+import { listings, productImages, products, telegramFiles } from './schema/index.ts'
 import { FILE_ERROR_IMAGE_DELETED } from './telegram-file-errors.ts'
 
 export type ProductImageRow = typeof productImages.$inferSelect
@@ -212,4 +212,60 @@ export async function setImageDerivatives(
     .where(and(eq(productImages.id, input.imageId), eq(productImages.workspaceId, input.workspaceId), eq(productImages.mediaKind, 'image'), input.onlyIfNotUploaded ? sql`${productImages.uploadState} <> 'uploaded'` : undefined))
     .returning()
   return row ?? null
+}
+
+/**
+ * Task H08 (decision #145): DELETES a product. The row stays as a hidden record (`deleted_at`; the stock ledger is immutable and sales history points
+ * at it) and its media is purged: every image and video ROW goes, and the storage keys of the originals and derivatives are RETURNED so the caller
+ * deletes the files after the commit (a failed file delete leaves an orphan the orphan cleanup removes). Deleting also sets `archived_at`, so every
+ * rule that refuses closed products (late Telegram photos, listing commands, lists) applies without further changes. Refused with `product_listed`
+ * while any listing is live, wanted live or mid-operation (end the listing first); an already deleted product is `not_found`. An ARCHIVED product is not
+ * touched by anything here: archiving never deletes media. One audit event; no title or key in it.
+ */
+export async function deleteProduct(db: DbOrTx, input: Actor & { productId: string }): Promise<{ storageKeys: string[]; imageCount: number; bytes: number }> {
+  return inTransaction(db, async (tx) => {
+    const [product] = await tx
+      .select({ id: products.id, archivedAt: products.archivedAt, deletedAt: products.deletedAt })
+      .from(products)
+      .where(and(eq(products.id, input.productId), eq(products.workspaceId, input.workspaceId)))
+      .for('update')
+    if (!product || product.deletedAt !== null) throw new ProductError('not_found')
+    const live = await tx.execute<{ n: number }>(
+      sql`select count(*)::int as n from ${listings} where ${listings.productId} = ${input.productId} and ${listings.workspaceId} = ${input.workspaceId}
+          and (${listings.desiredState} = 'active' or ${listings.observedState} = 'active' or ${listings.operationState} <> 'idle')`,
+    )
+    if ((live.rows[0]?.n ?? 0) > 0) throw new ProductError('product_listed')
+    const images = await listProductImages(tx, input.workspaceId, input.productId)
+    const storageKeys: string[] = []
+    let bytes = 0
+    for (const image of images) {
+      storageKeys.push(image.storageKey)
+      bytes += image.bytes
+      // Stryker disable next-line ConditionalExpression: the column is a validated array; for any other value the loop would find no keys anyway
+      if (Array.isArray(image.variants)) for (const v of image.variants as Array<{ key?: unknown }>) if (typeof v.key === 'string') storageKeys.push(v.key)
+    }
+    if (images.length > 0) {
+      // A Telegram file row points at its image (RESTRICT): detach it and mark it failed so a duplicate or late download job cannot bring the photo back.
+      await tx
+        .update(telegramFiles)
+        .set({ productImageId: null, downloadState: 'failed', lastError: FILE_ERROR_IMAGE_DELETED, version: sql`${telegramFiles.version} + 1` })
+        .where(and(eq(telegramFiles.workspaceId, input.workspaceId), sql`${telegramFiles.productImageId} in (select ${productImages.id} from ${productImages} where ${productImages.productId} = ${input.productId})`))
+      try {
+        await tx.transaction((sp) => sp.delete(productImages).where(and(eq(productImages.productId, input.productId), eq(productImages.workspaceId, input.workspaceId))))
+      } catch (error) {
+        if (pgErrorOf(error).code === '23503') throw new ProductError('image_in_use')
+        throw error
+      }
+    }
+    await tx
+      .update(products)
+      .set({ deletedAt: sql`now()` as never, archivedAt: product.archivedAt ?? (sql`now()` as never), version: sql`${products.version} + 1`, updatedAt: sql`now()` as never })
+      .where(and(eq(products.id, input.productId), eq(products.workspaceId, input.workspaceId)))
+    await recordAudit(tx, {
+      workspaceId: input.workspaceId, actor: { type: 'user', userId: input.actorUserId }, source: input.source, correlationId: input.correlationId, action: 'product.delete',
+      targetType: 'product', targetId: input.productId,
+      change: { imageCount: images.length, videoCount: images.filter((i) => i.mediaKind === 'video').length, bytes, wasArchived: product.archivedAt !== null },
+    })
+    return { storageKeys, imageCount: images.length, bytes }
+  })
 }

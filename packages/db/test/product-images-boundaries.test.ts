@@ -2,9 +2,9 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
-  addProductImage, createProduct, deleteProductImage, getProductImage, listProductImages, reorderProductImages, schema as s, setImageDerivatives, setPrimaryImage,
+  addProductImage, createProduct, deleteProduct, deleteProductImage, getProduct, getProductImage, listProductImages, listProducts, reorderProductImages, schema as s, setImageDerivatives, setPrimaryImage,
 } from '../src/index.ts'
-import { allowSeveralWorkspaces, newUser, newWorkspace, openDb, resetTables, restoreSingleWorkspace } from './helpers.ts'
+import { allowSeveralWorkspaces, newAccount, newListing, newUser, newWorkspace, openDb, resetTables, restoreSingleWorkspace } from './helpers.ts'
 
 const { db, pool, close } = openDb()
 beforeAll(() => allowSeveralWorkspaces(pool))
@@ -223,3 +223,73 @@ describe('setImageDerivatives and getProductImage', () => {
   })
 })
 
+
+describe('deleteProduct (task H08, decision #145)', () => {
+  it('hides the product, removes every image and video row, returns every storage key, and audits one event without titles or keys', async () => {
+    const { base, product } = await setup()
+    const a = await add(base, product.id)
+    const v = await add(base, product.id, { mediaKind: 'video', mime: 'video/mp4' })
+    const r = await deleteProduct(db, { ...base, productId: product.id, correlationId: 'c-9' })
+    expect(r.imageCount).toBe(2)
+    expect(r.bytes).toBe(200)
+    expect(r.storageKeys).toEqual(expect.arrayContaining([a.image.storageKey, v.image.storageKey]))
+    expect(await listProductImages(db, base.workspaceId, product.id)).toEqual([])
+    expect(await getProduct(db, base.workspaceId, product.id)).toBeNull()
+    for (const archived of ['exclude', 'include', 'only'] as const) expect((await listProducts(db, base.workspaceId, { archived })).total).toBe(0)
+    const row = (await pool.query('select deleted_at, archived_at from products where id = $1', [product.id])).rows[0]
+    expect([row.deleted_at !== null, row.archived_at !== null]).toEqual([true, true])
+    const [event] = await audit(product.id, 'product.delete')
+    expect(event.change).toEqual({ imageCount: 2, videoCount: 1, bytes: 200, wasArchived: false })
+    expect(JSON.stringify(event)).not.toMatch(/originals|Lamp/)
+  })
+
+  it('returns the derivative keys too', async () => {
+    const { base, product } = await setup()
+    const { image } = await add(base, product.id)
+    const derivative = `derivatives/${base.workspaceId}/${product.id}/${image.id}/thumb-320.webp`
+    await pool.query(`update product_images set variants = $2::jsonb where id = $1`, [image.id, JSON.stringify([{ name: 'thumb-320', key: derivative }])])
+    expect((await deleteProduct(db, { ...base, productId: product.id })).storageKeys).toEqual([image.storageKey, derivative])
+  })
+
+  it('a second delete, an unknown product and another workspace\'s product are not_found, and the other product is untouched', async () => {
+    const { base, product } = await setup()
+    await deleteProduct(db, { ...base, productId: product.id })
+    await expect(deleteProduct(db, { ...base, productId: product.id })).rejects.toThrow(expect.objectContaining({ code: 'not_found' }))
+    await expect(deleteProduct(db, { ...base, productId: randomUUID() })).rejects.toThrow(expect.objectContaining({ code: 'not_found' }))
+    const other = await newWorkspace(db)
+    const p2 = await createProduct(db, { workspaceId: other.id, actorUserId: base.actorUserId, originalTitle: 'Other', currency: 'EUR' })
+    await expect(deleteProduct(db, { ...base, productId: p2.id })).rejects.toThrow(expect.objectContaining({ code: 'not_found' }))
+    expect(await getProduct(db, other.id, p2.id)).not.toBeNull()
+  })
+
+  it('archiving alone never touches media; deleting an archived product keeps its archive time and records that it was archived', async () => {
+    const { base, product } = await setup()
+    await add(base, product.id)
+    await pool.query(`update products set archived_at = '2026-01-01T00:00:00Z' where id = $1`, [product.id])
+    expect(await listProductImages(db, base.workspaceId, product.id)).toHaveLength(1)
+    await deleteProduct(db, { ...base, productId: product.id })
+    const row = (await pool.query('select archived_at from products where id = $1', [product.id])).rows[0]
+    expect(new Date(row.archived_at).toISOString()).toBe('2026-01-01T00:00:00.000Z')
+    expect((await audit(product.id, 'product.delete'))[0]!.change).toMatchObject({ wasArchived: true })
+  })
+
+  it('refuses a product with a live, wanted-live or mid-operation listing (product_listed) and changes nothing; an ended listing does not block', async () => {
+    const { base, product } = await setup()
+    await add(base, product.id)
+    const account = await newAccount(db, base.workspaceId)
+    const listing = await newListing(db, base.workspaceId, product.id, account.id, { desiredState: 'active', observedState: 'active' })
+    await expect(deleteProduct(db, { ...base, productId: product.id })).rejects.toThrow(expect.objectContaining({ code: 'product_listed' }))
+    expect(await listProductImages(db, base.workspaceId, product.id)).toHaveLength(1)
+    expect(await getProduct(db, base.workspaceId, product.id)).not.toBeNull()
+    await pool.query(`update listings set desired_state = 'inactive', observed_state = 'inactive' where id = $1`, [listing.id])
+    await expect(deleteProduct(db, { ...base, productId: product.id })).resolves.toMatchObject({ imageCount: 1 })
+  })
+
+  it('keeps the stock ledger intact (it is immutable) and the SKU stays taken', async () => {
+    const { base, product } = await setup()
+    const before = (await pool.query('select count(*)::int n from inventory_movements where product_id = $1', [product.id])).rows[0].n
+    await deleteProduct(db, { ...base, productId: product.id })
+    expect((await pool.query('select count(*)::int n from inventory_movements where product_id = $1', [product.id])).rows[0].n).toBe(before)
+    await expect(createProduct(db, { ...base, originalTitle: 'Again', currency: 'EUR', sku: product.sku } as never)).rejects.toBeTruthy()
+  })
+})

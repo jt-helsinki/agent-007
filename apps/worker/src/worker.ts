@@ -6,7 +6,8 @@ import { Client, Pool } from 'pg'
 import { CredentialVault, Keyring, dbFromPool, describeError, enabledTaskNames, reconcileJobLedger, releaseOrphanedLocks, writeWorkerHeartbeat, type Db } from '@marketplace/db'
 import type { WorkerSettings } from './config.ts'
 import { makeGraphileLogger } from './logger.ts'
-import { FilesystemStorage } from '@marketplace/storage'
+import { FilesystemStorage, type Storage } from '@marketplace/storage'
+import { createS3Storage } from '@marketplace/storage/s3'
 import { threadDeriver } from './media/derive-pool.ts'
 import type { WorkerServices } from './media/services.ts'
 import { AI_CALL_TIMEOUT_MS } from './ai/generate.ts'
@@ -25,7 +26,7 @@ import { ensureListingMaintenanceScheduled } from './tasks/listing-maintenance.t
 import { ensureOrdersScheduled } from './tasks/orders.ts'
 import { ensureReconcileScheduled } from './tasks/reconcile.ts'
 import { ensureExportSweepScheduled, ensureReportSchedulesScheduled } from './tasks/exports.ts'
-import { ensureSweepScheduled } from './tasks/storage-sweep.ts'
+import { ensureOrphanCleanupScheduled, ensureSweepScheduled } from './tasks/storage-sweep.ts'
 import { buildTaskList } from './wrap.ts'
 
 /**
@@ -85,7 +86,10 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   // Graphile checks that every checked-out client has an error listener too.
   pool.on('connect', (client) => client.on('error', (error) => log(`worker: database client error: ${describe(error)}`)))
   const db = dbFromPool(pool)
-  const fsStorage = settings.storageRoot ? new FilesystemStorage(settings.storageRoot) : null
+  const fsStorage = settings.s3 ? null : settings.storageRoot ? new FilesystemStorage(settings.storageRoot) : null
+  // STORAGE_DRIVER=s3 (decision #145): the bucket credentials join `secrets` so even a library message that quotes them is masked.
+  if (settings.s3) secrets.push(settings.s3.accessKeyId, settings.s3.secretAccessKey)
+  const storage: Storage | null = settings.s3 ? createS3Storage(settings.s3) : fsStorage
   // Telegram (task C01): only when a bot token is configured (config.ts). The token lives in `api` and nowhere else; `secrets` (used to scrub every
   // logged or stored error) includes it so even a library message that quotes it is masked.
   const telegram = settings.telegram
@@ -103,7 +107,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   const services: WorkerServices = {
     accounts: accountServices,
     marketplace: createAccountAdapterResolver({ db, ...accountServices }),
-    storage: fsStorage,
+    storage,
     sweepTmp: fsStorage ? (maxAgeMs) => fsStorage.sweepTmp(maxAgeMs) : null,
     telegramFiles: api ? createTelegramFileClient(api, { timeouts: options.telegramTuning?.files, onUnauthorized: alertUnauthorized }) : unconfiguredTelegramFileClient,
     derive: threadDeriver,
@@ -186,6 +190,7 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
     let sweepSeeded = !services.sweepTmp
     let exportSweepSeeded = !services.storage // task RPT03: the expired-export sweep needs storage
     let reportSchedulesSeeded = !services.storage // task RPT04: scheduled reports produce exports, which need storage
+    let orphanCleanupSeeded = !services.storage // task H08: the daily orphan cleanup needs storage
     // Only when a credential key is configured (without one no account can exist): a worker without it has nothing to maintain, and a standing job would
     // keep every test that waits for an empty queue from ever seeing one.
     let maintenanceSeeded = !settings.credentialKeys
@@ -198,6 +203,12 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
         ensureExportSweepScheduled(db).then(
           (ok) => void (exportSweepSeeded = ok),
           (error) => log(`worker: could not schedule the export sweep: ${describe(error)}`),
+        )
+      }
+      if (!orphanCleanupSeeded) {
+        ensureOrphanCleanupScheduled(db).then(
+          (ok) => void (orphanCleanupSeeded = ok),
+          (error) => log(`worker: could not schedule the orphan cleanup: ${describe(error)}`),
         )
       }
       if (!reportSchedulesSeeded) {

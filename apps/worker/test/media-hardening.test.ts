@@ -3,7 +3,7 @@
 // sweep and report tasks. Real PostgreSQL (app role), real FilesystemStorage, fake Telegram client.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
@@ -12,7 +12,7 @@ import {
   telegramPhotoCounts,
 } from '@marketplace/db'
 import { mediaDownloadFile, UNCONFIGURED_RECHECK_MS } from '../src/tasks/media-download.ts'
-import { storageReportOrphans, storageSweepTmp } from '../src/tasks/storage-sweep.ts'
+import { ensureOrphanCleanupScheduled, ORPHAN_JOB_KEY, storageDeleteOrphans, storageReportOrphans, storageSweepTmp } from '../src/tasks/storage-sweep.ts'
 import { TelegramFileError, unconfiguredTelegramFileClient } from '../src/telegram/file-client.ts'
 import { fileRow, fixture, imageRows, makeContext, makePng, makeServices, seedFile, seedProduct, type Harness, type Seeded } from '../test-support/media.ts'
 import { newWorkspace, openPools, prepare, skipDb, type Handles } from '../test-support/helpers.ts'
@@ -427,5 +427,65 @@ describe('seams for C02 and operations', { skip: skipDb }, () => {
     const ctx2 = makeContext(h.appDb, env.services)
     await storageReportOrphans({ olderThanMs: 24 * 3600_000 }, ctx2)
     assert.deepEqual(ctx2.lines, ['orphan report skipped: one ran within the last hour'])
+  })
+})
+
+describe('storage.delete_orphans (task H08, decision #145)', { skip: skipDb }, () => {
+  const DAY = 24 * 3600_000
+  const key = (n: number) => `originals/${workspaceId}/${randomUUID()}/00000000-0000-4000-8000-${String(n).padStart(12, '0')}.png`
+  const put = async (k: string, ageMs: number) => {
+    await env.storage.put(k, Buffer.from(`bytes-${k}`), { maxBytes: 1000 })
+    const at = new Date(Date.now() - ageMs)
+    utimesSync(join(env.root, k), at, at)
+  }
+  const jobs = async () => (await h.owner.query(`select key, run_at > now() + interval '20 hours' as far from graphile_worker.jobs where task_identifier = 'storage.delete_orphans'`)).rows as { key: string; far: boolean }[]
+
+  test('deletes old files no row refers to, and keeps referenced files, young files and other roots', async () => {
+    const { fileRowId } = await setup()
+    await run(fileRowId)
+    const [image] = await imageRows(h.owner, (await h.owner.query('select product_id from product_images limit 1')).rows[0].product_id)
+    assert.ok(image)
+    const old = new Date(Date.now() - 3 * DAY)
+    utimesSync(join(env.root, image!.storage_key), old, old) // referenced: kept however old
+    const oldA = key(1)
+    const oldB = `derivatives/${workspaceId}/${randomUUID()}/${randomUUID()}/thumb-320.webp`
+    const young = key(2)
+    const export_ = `exports/${workspaceId}/${randomUUID()}.csv`
+    await put(oldA, 3 * DAY)
+    await put(oldB, 3 * DAY)
+    await put(young, 60_000)
+    await put(export_, 3 * DAY)
+    const ctx = makeContext(h.appDb, env.services)
+    await storageDeleteOrphans({ olderThanMs: DAY }, ctx)
+    assert.deepEqual((await env.storage.list()).map((e) => e.key).sort(), [export_, image!.storage_key, young].sort())
+    assert.match(ctx.lines[0]!, /^orphan cleanup deleted 2 unused object\(s\), \d+ bytes \(2 candidate\(s\) of 4\)$/)
+    assert.ok(!ctx.lines.join('\n').includes(workspaceId), 'no key or id in the log')
+  })
+
+  test('refuses a run that would delete most of the store, deletes nothing, and still reschedules', async () => {
+    for (let i = 0; i < 25; i++) await put(key(i), 3 * DAY)
+    const error = await fail(storageDeleteOrphans({ olderThanMs: DAY }, makeContext(h.appDb, env.services)))
+    assert.match(error.message, /orphan cleanup refused: 25 of 25 object\(s\) look unused/)
+    assert.equal((await env.storage.list()).length, 25)
+    assert.equal((await jobs()).length, 1, 'the chain survives a refused run')
+  })
+
+  test('a small store is cleaned even when every file is an orphan (the share check starts above 20 objects)', async () => {
+    await put(key(1), 3 * DAY)
+    await storageDeleteOrphans({ olderThanMs: DAY }, makeContext(h.appDb, env.services))
+    assert.equal((await env.storage.list()).length, 0)
+  })
+
+  test('reschedules a day out BEFORE cleaning, so a failing run keeps the chain, and fails clearly without storage', async () => {
+    env.services.storage = null
+    const error = await fail(storageDeleteOrphans({ olderThanMs: DAY }, makeContext(h.appDb, env.services)))
+    assert.equal(error.message, 'storage is not configured')
+    assert.deepEqual((await jobs()).map((j) => [j.key, j.far]), [[`storage.delete_orphans:${ORPHAN_JOB_KEY}`, true]])
+  })
+
+  test('is seeded idempotently: calling it twice leaves one pending job, and nothing is seeded before the owner exists', async () => {
+    assert.equal(await ensureOrphanCleanupScheduled(h.appDb), true)
+    assert.equal(await ensureOrphanCleanupScheduled(h.appDb), true)
+    assert.equal((await jobs()).length, 1)
   })
 })

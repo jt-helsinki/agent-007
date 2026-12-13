@@ -155,6 +155,13 @@
       "when": 1796233864590,
       "tag": "0021_h05_listings_drift_index",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797186797847,
+      "tag": "0022_h08_product_soft_delete",
+      "breakpoints": true
     }
   ]
 }

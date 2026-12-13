@@ -20,9 +20,18 @@ test('defaults', () => {
   const s = readSettings(base)
   assert.deepEqual({ ...s, telegram: undefined, ai: undefined }, {
     databaseUrl: base.DATABASE_URL, heartbeatFile: '/tmp/worker-heartbeat', heartbeatIntervalMs: 30_000, concurrency: 2, pollIntervalMs: 2000, shutdownTimeoutMs: 20_000,
-    poolMax: 6, lockWaitMs: 45_000, storageRoot: undefined, telegram: undefined, ai: undefined, credentialKeys: undefined,
+    poolMax: 6, lockWaitMs: 45_000, storageRoot: undefined, s3: undefined, telegram: undefined, ai: undefined, credentialKeys: undefined,
   })
   assert.equal(readSettings({ ...base, STORAGE_ROOT: '' }).storageRoot, undefined)
+  // task H08: STORAGE_DRIVER=s3 reads the S3_* settings; a missing one is named, a value is never echoed
+  const s3 = { STORAGE_DRIVER: 's3', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'AKID-SECRET-1', S3_SECRET_ACCESS_KEY: 'SHHH-SECRET-2' }
+  assert.equal(readSettings({ ...base, STORAGE_DRIVER: 'filesystem' }).s3, undefined)
+  assert.deepEqual(readSettings({ ...base, ...s3 }).s3, { bucket: 'b', region: 'us-east-1', accessKeyId: 'AKID-SECRET-1', secretAccessKey: 'SHHH-SECRET-2', forcePathStyle: false })
+  assert.throws(() => readSettings({ ...base, ...s3, S3_BUCKET: '' }), /S3_BUCKET/)
+  assert.throws(() => readSettings({ ...base, STORAGE_DRIVER: 'gcs' }), /STORAGE_DRIVER/)
+  for (const bad of [{ S3_ENDPOINT: 'ftp://x' }, { S3_FORCE_PATH_STYLE: 'yes' }]) {
+    try { readSettings({ ...base, ...s3, ...bad }); assert.fail('expected a refusal') } catch (e) { assert.ok(!/SECRET/.test(String((e as Error).message))) }
+  }
   assert.equal(readSettings({ ...base, STORAGE_ROOT: '/data' }).storageRoot, '/data')
   assert.equal(readSettings({ ...base, HEARTBEAT_FILE: '/x' }).heartbeatFile, '/x')
   assert.equal(readSettings({ ...base, HEARTBEAT_FILE: '' }).heartbeatFile, '')

@@ -90,6 +90,8 @@ export const TASKS = {
   'storage.sweep_tmp': task({ schema: z.object({}).strict(), maxAttempts: 3, priority: 'low' }),
   /** REPORT-ONLY listing of stored objects no database row refers to; `olderThanMs` (at least one hour) is required. Never deletes. */
   'storage.report_orphans': task({ schema: z.object({ olderThanMs: z.number().int().min(3_600_000).max(31_536_000_000) }).strict(), maxAttempts: 2, priority: 'low' }),
+  /** Task H08 (decision #145): DELETES stored objects no database row refers to and that are older than `olderThanMs` (at least 1 h); daily, self-rescheduling. Refuses a run that would delete an implausible share. */
+  'storage.delete_orphans': task({ schema: z.object({ olderThanMs: z.number().int().min(3_600_000).max(31_536_000_000) }).strict(), maxAttempts: 2, priority: 'low' }),
   // --- C06 notifications ---
   /** Sends one stored notification (ids only: the text is rendered at send time). Idempotent through the row's sent state. */
   'notifications.send': task({ schema: z.object({ workspaceId: z.uuid(), notificationId: z.uuid() }).strict(), maxAttempts: 6, priority: 'normal' }),

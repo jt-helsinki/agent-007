@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import {
-  addProductImage, deleteProductImage, getProduct, getProductImage, listProductImages, MAX_IMAGES_PER_PRODUCT, parseImageVariants, ProductError,
+  addProductImage, deleteProduct, deleteProductImage, getProduct, getProductImage, listProductImages, MAX_IMAGES_PER_PRODUCT, parseImageVariants, ProductError,
   reorderProductImages, setPrimaryImage, type Db, type ImageVariant,
 } from '@marketplace/db'
 import {
@@ -298,4 +298,32 @@ export async function setPrimaryImageCore(db: Db, ctx: Ctx, input: { productId: 
 export async function deleteImageCore(db: Db, ctx: Ctx, input: { productId: string; imageId: string }, correlationId: string = randomUUID()): Promise<ImageListDto> {
   const r = await deleteProductImage(db, { ...actor(ctx, correlationId), productId: input.productId, imageId: input.imageId })
   return { images: r.images.map(toImageDto), productVersion: r.productVersion }
+}
+
+export type DeleteProductResult = { deleted: true; filesRemoved: number; filesFailed: number }
+
+/**
+ * Task H08 (decision #145): deletes a product (soft delete, `deleteProduct` in @marketplace/db) and THEN its files: the row change commits first, so a
+ * failure here never leaves a product that points at missing files. A file that cannot be removed (or no storage at all) leaves an orphan for the
+ * scheduled orphan cleanup; it is counted, never reported with a key. Archiving does not call this.
+ */
+export async function deleteProductCore(
+  deps: { db: Db; storage: Storage | null },
+  ctx: Ctx,
+  input: { productId: string },
+  correlationId: string = randomUUID(),
+): Promise<DeleteProductResult> {
+  const r = await deleteProduct(deps.db, { ...actor(ctx, correlationId), productId: input.productId })
+  let filesRemoved = 0
+  let filesFailed = 0
+  for (const key of new Set(r.storageKeys)) {
+    if (!deps.storage) { filesFailed++; continue }
+    try {
+      if (await deps.storage.delete(key)) filesRemoved++
+    } catch (error) {
+      filesFailed++
+      toPublicError('productFileCleanup', error)
+    }
+  }
+  return { deleted: true, filesRemoved, filesFailed }
 }

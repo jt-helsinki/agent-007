@@ -1,6 +1,6 @@
 import { mediaDeriveImage } from './media-derive.ts'
 import { mediaDownloadFile } from './media-download.ts'
-import { storageReportOrphans, storageSweepTmp } from './storage-sweep.ts'
+import { storageDeleteOrphans, storageReportOrphans, storageSweepTmp } from './storage-sweep.ts'
 import { failNTimes } from './fail-n-times.ts'
 import { ping } from './ping.ts'
 import { sleep } from './sleep.ts'
@@ -63,6 +63,7 @@ export function buildHandlers(sender: NotificationSender): TaskHandlers {
     'media.derive_image': mediaDeriveImage,
     'storage.sweep_tmp': storageSweepTmp,
     'storage.report_orphans': storageReportOrphans,
+    'storage.delete_orphans': storageDeleteOrphans,
   }
 }
 
