@@ -7,7 +7,8 @@ import { bucket, defineRailway, postgres, preserve, project, service } from "rai
 
 export default defineRailway(() => {
   const db = postgres("postgres");
-  const files = bucket("files", { region: "sjc" }); // matches the project's us-west2 region
+  // A bucket's region cannot change after creation, so this is a new bucket (the first one, `files`, was created in sjc and was empty).
+  const files = bucket("media", { region: "ams" }); // Amsterdam: next to the database and services (europe-west4)
 
   // Internet-facing: the only service that gets a domain. No worker secrets (Telegram, AI) here.
   const web = service("web", {
