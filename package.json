@@ -39,6 +39,7 @@
     "stack:prod-preflight": "bash scripts/prod-preflight.sh",
     "check:stack": "bash scripts/check-compose.sh",
     "test:stack-init": "bash scripts/test-stack-init.sh",
+    "test:railway-deploy": "bash scripts/test-railway-deploy.sh",
     "test:backup": "bash scripts/test-backup.sh",
     "test:drop-test-db": "bash scripts/test-drop-test-db.sh",
     "test:prod-preflight": "bash scripts/test-prod-preflight.sh",
