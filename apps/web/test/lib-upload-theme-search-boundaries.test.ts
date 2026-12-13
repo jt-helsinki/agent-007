@@ -25,7 +25,7 @@ afterEach(() => {
 describe('server error mapping', () => {
   it('keeps the status of every expected code', () => {
     expect(PRODUCT_ERROR_STATUS).toEqual({
-      not_found: 404, sku_taken: 409, currency_required: 422, currency_mismatch: 422, stock_rejected: 422, too_many_images: 409, image_set_mismatch: 409, image_in_use: 409, video_not_primary: 422,
+      not_found: 404, sku_taken: 409, currency_required: 422, currency_mismatch: 422, stock_rejected: 422, too_many_images: 409, image_set_mismatch: 409, image_in_use: 409, video_not_primary: 422, product_listed: 409,
     })
     expect(SUGGESTION_ERROR_STATUS).toEqual({ suggestion_unavailable: 409, field_not_suggested: 422 })
     const product = toClientError('x', new ProductError('sku_taken'))

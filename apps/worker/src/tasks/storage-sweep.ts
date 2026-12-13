@@ -4,7 +4,7 @@
 // (`deleteOrphans` in @marketplace/storage) made by a person.
 import { sql } from 'drizzle-orm'
 import { enqueueJob, knownImageKeys, workspaces, type Db } from '@marketplace/db'
-import { findOrphans } from '@marketplace/storage'
+import { deleteOrphans, findOrphans } from '@marketplace/storage'
 import type { TaskHandler } from './types.ts'
 
 export const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000
@@ -66,3 +66,49 @@ export const storageReportOrphans: TaskHandler<'storage.report_orphans'> = async
   context.log(`orphan report: ${orphans.length} object(s) older than ${Math.round(olderThanMs / 3_600_000)} h, ${bytes} bytes, not referenced by any image row (report only, nothing deleted)`)
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Orphan cleanup (task H08, decision #145). A file with no database row is what a failed or interrupted upload, a product deleted while its file
+// delete failed, or a replaced original leaves behind. This daily chain deletes them once they are old enough that no upload can still be writing them
+// (an upload writes its file BEFORE its row). Files are never deleted by this task unless NO row refers to them (originals, derivatives; exports have
+// their own sweep), and a run that would delete an implausible share is refused: a bug in the known-keys query must not empty the store.
+
+export const ORPHAN_CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000
+export const ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000
+export const ORPHAN_JOB_KEY = 'delete-orphans'
+/** A run deleting more than this share of the listed objects (and more than the floor) is refused. */
+export const ORPHAN_MAX_SHARE = 0.5
+export const ORPHAN_SHARE_FLOOR = 20
+
+export async function ensureOrphanCleanupScheduled(db: Db, now: Date = new Date()): Promise<boolean> {
+  const workspaceId = await theWorkspaceId(db)
+  if (!workspaceId) return false
+  await db.transaction((tx) =>
+    enqueueJob(tx, { workspaceId, task: 'storage.delete_orphans', payload: { olderThanMs: ORPHAN_MIN_AGE_MS }, jobKey: ORPHAN_JOB_KEY, keyMode: 'preserve_run_at', runAt: new Date(now.getTime() + 10 * 60_000) }),
+  )
+  return true
+}
+
+export const storageDeleteOrphans: TaskHandler<'storage.delete_orphans'> = async ({ olderThanMs }, context) => {
+  const { db, services } = context
+  // Reschedule FIRST, like the sweep: the chain survives a failing or refused run.
+  const workspaceId = await theWorkspaceId(db)
+  if (workspaceId) {
+    await db.transaction((tx) =>
+      enqueueJob(tx, { workspaceId, task: 'storage.delete_orphans', payload: { olderThanMs }, jobKey: ORPHAN_JOB_KEY, keyMode: 'replace', runAt: new Date(Date.now() + ORPHAN_CLEANUP_INTERVAL_MS) }),
+    )
+  }
+  if (!services.storage) throw new Error('storage is not configured')
+  // Known keys FIRST, then the listing: an object stored after the keys were read is young, and young objects are never deleted.
+  const known = await knownImageKeys(db)
+  const listed = (await services.storage.list()).filter((entry) => entry.key.startsWith('originals/') || entry.key.startsWith('derivatives/'))
+  const cutoff = Date.now() - olderThanMs
+  const orphans = findOrphans(listed, known).filter((entry) => entry.mtimeMs <= cutoff)
+  if (orphans.length > ORPHAN_SHARE_FLOOR && orphans.length > listed.length * ORPHAN_MAX_SHARE) {
+    throw new Error(`orphan cleanup refused: ${orphans.length} of ${listed.length} object(s) look unused, which is more than ${Math.round(ORPHAN_MAX_SHARE * 100)}% (nothing deleted)`)
+  }
+  const deleted = await deleteOrphans(services.storage, orphans, known, { olderThanMs })
+  const bytes = orphans.filter((o) => deleted.includes(o.key)).reduce((sum, o) => sum + o.bytes, 0)
+  // Counts only: keys carry workspace and product ids.
+  context.log(`orphan cleanup deleted ${deleted.length} unused object(s), ${bytes} bytes (${orphans.length} candidate(s) of ${listed.length})`)
+}

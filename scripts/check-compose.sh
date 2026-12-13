@@ -306,4 +306,13 @@ else
   echo "note: caddy validate skipped (pinned image not present locally)"
 fi
 
+# Task H08: Railway cannot choose a Docker build target, so worker.Dockerfile and migrate.Dockerfile repeat the `build` stage of web.Dockerfile. They must not drift.
+stage_of() { awk '/^FROM .* AS build$/{f=1} f&&/^# /{exit} f{print}' "$1"; }
+base="$(stage_of infrastructure/docker/web.Dockerfile)"
+[[ -n "$base" ]] || note "web.Dockerfile has no build stage"
+for f in worker migrate; do
+  [[ -f "infrastructure/docker/$f.Dockerfile" ]] || { note "infrastructure/docker/$f.Dockerfile is missing"; continue; }
+  [[ "$(stage_of "infrastructure/docker/$f.Dockerfile")" == "$base" ]] || note "$f.Dockerfile: the build stage differs from web.Dockerfile"
+done
+
 if [[ $fail -eq 0 ]]; then echo "check:stack: all invariants hold"; else echo "check:stack FAILED"; exit 1; fi

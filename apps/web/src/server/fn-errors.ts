@@ -13,6 +13,7 @@ export const PRODUCT_ERROR_STATUS: Record<ProductErrorCode, number> = {
   image_set_mismatch: 409,
   image_in_use: 409,
   video_not_primary: 422,
+  product_listed: 409,
 }
 
 /** HTTP status of each expected AI suggestion error (task C05). */

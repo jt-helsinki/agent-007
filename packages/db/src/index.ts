@@ -16,7 +16,7 @@ export {
 } from './products.ts'
 export type { ProductRow, ProductListItem, ProductSort, ListProductsQuery, CreateProductInput, ProductPatch, PatchField, UpdateProductInput, UpdateProductResult, ProductErrorCode } from './products.ts'
 export {
-  listProductImages, getProductImage, addProductImage, setImageDerivatives, setPrimaryImage, reorderProductImages, deleteProductImage, MAX_IMAGES_PER_PRODUCT,
+  listProductImages, getProductImage, addProductImage, setImageDerivatives, setPrimaryImage, reorderProductImages, deleteProductImage, deleteProduct, MAX_IMAGES_PER_PRODUCT,
 } from './product-images.ts'
 export type { ProductImageRow, AddImageInput } from './product-images.ts'
 export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './image-variants.ts'

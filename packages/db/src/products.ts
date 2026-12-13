@@ -23,7 +23,7 @@ export type ProductRow = typeof products.$inferSelect
 
 export type ProductErrorCode =
   | 'not_found' | 'sku_taken' | 'currency_required' | 'currency_mismatch' | 'stock_rejected'
-  | 'too_many_images' | 'image_set_mismatch' | 'image_in_use' | 'video_not_primary'
+  | 'too_many_images' | 'image_set_mismatch' | 'image_in_use' | 'video_not_primary' | 'product_listed'
 
 export class ProductError extends Error {
   readonly code: ProductErrorCode
@@ -81,7 +81,7 @@ export function orderBy(sort: ProductSort, direction: 'asc' | 'desc'): SQL[] {
 
 /** The WHERE clause of a product search (workspace, archive state, status, category, condition, review status, search words). Shared with the listing matrix (task M04). */
 export function productConditions(workspaceId: string, query: ListProductsQuery): SQL | undefined {
-  const conditions: (SQL | undefined)[] = [eq(products.workspaceId, workspaceId)]
+  const conditions: (SQL | undefined)[] = [eq(products.workspaceId, workspaceId), isNull(products.deletedAt)]
   const archived = query.archived ?? 'exclude'
   if (archived === 'exclude') conditions.push(isNull(products.archivedAt))
   else if (archived === 'only') conditions.push(isNotNull(products.archivedAt))
@@ -136,14 +136,14 @@ export async function listProducts(db: DbOrTx, workspaceId: string, query: ListP
 /** Distinct non-empty categories and conditions of the workspace's products (filter choices). */
 export async function listProductFacets(db: DbOrTx, workspaceId: string) {
   const categories = await db.selectDistinct({ v: products.category }).from(products)
-    .where(and(eq(products.workspaceId, workspaceId), isNotNull(products.category))).orderBy(asc(products.category))
+    .where(and(eq(products.workspaceId, workspaceId), isNull(products.deletedAt), isNotNull(products.category))).orderBy(asc(products.category))
   const conditionRows = await db.selectDistinct({ v: products.condition }).from(products)
-    .where(and(eq(products.workspaceId, workspaceId), isNotNull(products.condition))).orderBy(asc(products.condition))
+    .where(and(eq(products.workspaceId, workspaceId), isNull(products.deletedAt), isNotNull(products.condition))).orderBy(asc(products.condition))
   return { categories: categories.map((r) => r.v!), conditions: conditionRows.map((r) => r.v!) }
 }
 
 export async function getProduct(db: DbOrTx, workspaceId: string, id: string): Promise<ProductRow | null> {
-  const [row] = await db.select().from(products).where(and(eq(products.id, id), eq(products.workspaceId, workspaceId)))
+  const [row] = await db.select().from(products).where(and(eq(products.id, id), eq(products.workspaceId, workspaceId), isNull(products.deletedAt)))
   return row ?? null
 }
 

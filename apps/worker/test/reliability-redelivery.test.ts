@@ -42,6 +42,7 @@ function payloadFor(task: TaskName, accountId: string): Record<string, unknown> 
     case 'media.download_file': return { workspaceId: ws, fileRowId: randomUUID() }
     case 'media.derive_image': return { workspaceId: ws, imageId: randomUUID() }
     case 'storage.report_orphans': return { olderThanMs: 3_600_000 }
+    case 'storage.delete_orphans': return { olderThanMs: 3_600_000 }
     case 'notifications.send': return { workspaceId: ws, notificationId: randomUUID() }
     case 'ai.generate_suggestions': return { workspaceId: ws, productId: randomUUID() }
     case 'listing.publish': case 'listing.update': case 'listing.delist': case 'listing.sync_quantity': return { workspaceId: ws, intentId: randomUUID() }

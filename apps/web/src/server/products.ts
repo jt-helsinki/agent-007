@@ -4,6 +4,7 @@ import { mapErrors } from './fn-errors'
 import { requireAuth } from './auth-middleware'
 import * as I from './images.core'
 import * as P from './products.core'
+import { getStorage } from './storage'
 import { requireWorkspace } from './workspace-middleware'
 import {
   auditListInput, createProductInput, imageRefInput, listProductsInput, productIdInput, productImagesInput, reorderImagesInput, updateProductInput,
@@ -95,4 +96,15 @@ export const deleteProductImage = createServerFn({ method: 'POST' })
   .validator(imageRefInput)
   .handler(({ data, context }) =>
     mapErrors('deleteProductImage', async () => I.deleteImageCore(getDb(), ctxOf(context), data)),
+  )
+
+/**
+ * Task H08: deletes a product and purges its images and videos (rows and files). The product row stays hidden for history; a product with a live or
+ * pending listing is refused (`product_listed`). Archiving a product never deletes media.
+ */
+export const deleteProduct = createServerFn({ method: 'POST' })
+  .middleware([requireAuth, requireWorkspace])
+  .validator(productIdInput)
+  .handler(({ data, context }) =>
+    mapErrors('deleteProduct', async () => I.deleteProductCore({ db: getDb(), storage: await getStorage().catch(() => null) }, ctxOf(context), { productId: data.id })),
   )

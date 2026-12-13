@@ -11,6 +11,7 @@
     "perf": "node --test --test-concurrency=1 perf/queue-sync.perf.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1179.0",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@jsquash/webp": "1.5.0",
