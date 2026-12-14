@@ -2,7 +2,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { getDb, schema } from '@marketplace/db'
 import { Route } from '../src/routes/api.oauth.callback'
-import { accountDeps } from '../src/server/accounts'
+import { accountDeps } from '../src/server/account-deps'
 import { beginAccountAuthCore } from '../src/server/accounts.core'
 import { isTopLevelNavigation } from '../src/server/route-auth'
 import { getSessionUser } from '../src/server/session-user'
