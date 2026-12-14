@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { appUrl } from '../config'
-import { accountDeps } from '../server/accounts'
+import { accountDeps } from '../server/account-deps'
 import { completeOAuthCallbackCore } from '../server/accounts.core'
 import { toPublicError } from '../server/public-errors'
 import { isTopLevelNavigation, jsonError, routeContext } from '../server/route-auth'

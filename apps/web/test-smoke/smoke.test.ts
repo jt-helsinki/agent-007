@@ -229,8 +229,9 @@ describe('production build (Node server from .output), signed out', () => {
       'STORAGE_ROOT',
       'FilesystemStorage',
       'mozjpeg',
-      // 'storage_key' is NOT listed: the drizzle table definitions (column names only, no values) already reach the `accounts` chunk on main (verified before H13), so the
-      // needle would fail for a reason unrelated to a leak. Values are guarded by the server-function tests.
+      // The drizzle table definitions (and with them the pg driver, which needs Node's Buffer) must not reach the browser: the `accounts` chunk once did and
+      // crashed /settings, /reports and /sales with `Buffer is not defined` (task H14).
+      'storage_key',
     ]
     for (const file of files) {
       const text = readFileSync(file, 'utf8')

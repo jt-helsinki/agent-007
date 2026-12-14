@@ -1,27 +1,15 @@
 import { createServerFn } from '@tanstack/react-start'
-import { CredentialVault, Keyring, getDb, type WorkspaceInfo } from '@marketplace/db'
-import { createProviderCatalog, type ProviderCatalog } from '@marketplace/integrations/providers'
-import { appUrl, credentialKeysRaw } from '../config'
+import type { WorkspaceInfo } from '@marketplace/db'
 import { requireAuth } from './auth-middleware'
 import { mapErrors } from './fn-errors'
 import * as A from './accounts.core'
+import { accountDeps } from './account-deps'
 import { accountIdInput, beginAccountAuthInput, disconnectAccountInput, setAccountEnabledInput } from './account-schemas'
 import { requireWorkspace } from './workspace-middleware'
 
 // Marketplace account management (task M03). Contract: docs/ui-data-contract.md (*Marketplace accounts*). EVERY function lists requireAuth AND
 // requireWorkspace (test/server-fn-guard.test.ts fails otherwise); the workspace is `context.workspace`, never input. Web calls a provider only for
 // the OAuth start and callback (the mock providers in this build); health checks are queued for the worker. Nothing returns a secret or a credential reference.
-
-let catalog: ProviderCatalog | undefined
-/** The provider catalog of this process (built once; trusted code, never from the browser). */
-const providerCatalog = (): ProviderCatalog => (catalog ??= createProviderCatalog())
-
-/** Builds the dependencies from the environment on every call (cheap; the key ring is re-read so a corrected key needs no restart of the vault object). */
-export function accountDeps(): A.AccountDeps {
-  const db = getDb()
-  const keyring = Keyring.fromEnv(credentialKeysRaw())
-  return { db, keyring, vault: new CredentialVault(db, keyring), catalog: providerCatalog(), redirectUri: () => `${appUrl()}/api/oauth/callback` }
-}
 
 const ctxOf = (context: { user: { id: string; sessionId: string }; workspace: WorkspaceInfo }) => ({ userId: context.user.id, sessionId: context.user.sessionId, workspace: context.workspace })
 
