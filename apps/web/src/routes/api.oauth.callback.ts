@@ -27,7 +27,7 @@ async function get(request: Request): Promise<Response> {
   }
   if (!isTopLevelNavigation(request.headers)) return jsonError(400, 'invalid_request')
   const auth = await routeContext(request, { mutating: false })
-  if ('response' in auth) return auth.response.status === 401 ? Response.redirect(new URL('/login', origin).toString(), 302) : auth.response
+  if ('response' in auth) return auth.response.status === 401 ? Response.redirect(new URL('/sign-in', origin).toString(), 302) : auth.response
   try {
     const url = new URL(request.url)
     const result = await completeOAuthCallbackCore(accountDeps(), auth.ctx, { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error') })

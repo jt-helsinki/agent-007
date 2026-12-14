@@ -8,7 +8,9 @@ const root = join(__dirname, '../../..')
 const web = join(__dirname, '../src')
 const walk = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.name === 'node_modules' || e.name === 'dist' ? [] : e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)])) : [])
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
-const sources = (dir: string) => walk(dir).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('routeTree.gen.ts')).map((f) => ({ path: relative(root, f), text: stripComments(readFileSync(f, 'utf8')) }))
+/** A file's path as `apps/web/src/...`, whether the tests run in the repository or in Stryker's sandbox (`<repo>/.stryker-tmp-web/sandbox-x/`, where `root` is not the repository). */
+const repoPath = (f: string) => (f.startsWith(web) ? `apps/web/src/${relative(web, f)}` : relative(root, f))
+const sources = (dir: string) => walk(dir).filter((f) => /\.(ts|tsx)$/.test(f) && !f.endsWith('routeTree.gen.ts')).map((f) => ({ path: repoPath(f), text: stripComments(readFileSync(f, 'utf8')) }))
 
 const routes = sources(join(web, 'routes')).filter((f) => /\bserver\s*:/.test(f.text))
 

@@ -31,11 +31,10 @@ describe('owner bootstrap', () => {
     expect(await users()).toHaveLength(1)
   })
 
-  it('refuses a second owner at the database even when two setups race', async () => {
-    const attempt = (email: string) => bootstrapAuth.api.signUpEmail({ body: { ...owner, email } }).then(() => 'ok', () => 'fail')
-    const results = await Promise.all([attempt('a@example.com'), attempt('b@example.com'), attempt('c@example.com')])
-    expect(results.filter((r) => r === 'ok')).toHaveLength(1)
-    expect(await users()).toHaveLength(1)
+  it('is CLOSED since Clerk (decision #158): the first-run setup answers "an owner exists" for good, because the database no longer limits the users', async () => {
+    const { ownerExists } = await import('../src/server/auth.fns')
+    expect(await ownerExists()).toBe(true)
+    expect(await users()).toHaveLength(0) // not even on an empty database
   })
 
   it('refuses public sign-up on the exposed instance and over HTTP', async () => {
@@ -231,10 +230,10 @@ describe('HTTP surface', () => {
 })
 
 describe('database', () => {
-  it('has the user_single_owner unique index from migration 0002', async () => {
-    const result = await getDb().execute(sql`select indexdef from pg_indexes where schemaname = 'public' and indexname = 'user_single_owner'`)
-    expect(result.rows).toHaveLength(1)
-    expect(String(result.rows[0]!.indexdef)).toMatch(/UNIQUE/i)
+  it('no longer has the one-user index (migration 0023 dropped it for Clerk), and keeps e-mail and Clerk id unique', async () => {
+    const result = await getDb().execute(sql`select indexname from pg_indexes where schemaname = 'public' and tablename = 'user' order by indexname`)
+    expect(result.rows.map((r) => r.indexname)).not.toContain('user_single_owner')
+    expect(result.rows.map((r) => r.indexname)).toEqual(expect.arrayContaining(['user_email_unique', 'user_clerk_user_id_unique']))
   })
 })
 

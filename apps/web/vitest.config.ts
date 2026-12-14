@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     include: ['test/**/*.test.{ts,tsx}'],
     globalSetup: ['test/global-setup.ts'],
+    setupFiles: ['test/clerk-session-setup.ts'],
     env: testEnv(mode),
     testTimeout: 15000,
     fileParallelism: false, // test files share one database and truncate the auth tables

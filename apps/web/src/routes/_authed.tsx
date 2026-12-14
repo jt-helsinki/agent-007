@@ -9,7 +9,8 @@ import { useHealth } from '@/hooks/use-operations'
 import { DirtyRegistryProvider, useDirtyRegistry } from '@/hooks/dirty-registry'
 import { clearProductsSearch } from '@/lib/list-memory'
 import { publicMessage } from '@/lib/messages'
-import { getSession, getSetupState } from '../server/auth.fns'
+import { useClerk } from '@clerk/tanstack-react-start'
+import { getSession } from '../server/auth.fns'
 import { getHealth } from '../server/operations'
 import { getWorkspaceInfo } from '../server/products'
 
@@ -17,9 +18,8 @@ import { getWorkspaceInfo } from '../server/products'
 export const Route = createFileRoute('/_authed')({
   ssr: false,
   beforeLoad: async () => {
-    if ((await getSetupState()).needsSetup) throw redirect({ to: '/setup' })
     const session = await getSession()
-    if (!session) throw redirect({ to: '/login' })
+    if (!session) throw redirect({ href: '/sign-in' })
     return { user: session.user }
   },
   loader: async () => ({ workspace: await getWorkspaceInfo() }),
@@ -43,19 +43,19 @@ function AuthedLayout() {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
+  const clerk = useClerk()
 
-  // Order matters: unsaved work is checked BEFORE anything is disposed, and the session is ended on the server BEFORE the client data is
+  // Order matters: unsaved work is checked BEFORE anything is disposed, and the Clerk session is ended BEFORE the client data is
   // dropped. If the server refuses, the owner stays signed in on the same page with the work intact.
   async function performSignOut() {
     setBusy(true)
     setError(undefined)
     try {
-      const response = await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-      if (!response.ok) throw new Error('sign_out_failed')
+      await clerk.signOut() // ends the Clerk session; if it fails the person stays signed in on this page with the work intact
       registry.discard() // no second prompt (beforeunload) for work the owner chose to drop
       clearProductsSearch()
       await session.dispose()
-      window.location.assign('/login')
+      window.location.assign('/sign-in')
     } catch {
       setError('Could not sign out. You are still signed in. Check the connection and try again.')
       setConfirming(false)

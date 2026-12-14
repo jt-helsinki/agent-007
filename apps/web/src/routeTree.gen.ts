@@ -19,6 +19,8 @@ import { Route as AuthedReportsRouteImport } from './routes/_authed/reports'
 import { Route as AuthedSalesRouteImport } from './routes/_authed/sales'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
 import { Route as ApiHealthRouteImport } from './routes/api.health'
+import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
+import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 import { Route as AuthedProductsIndexRouteImport } from './routes/_authed/products/index'
 import { Route as AuthedProductsIdRouteImport } from './routes/_authed/products/$id'
 import { Route as AuthedProductsNewRouteImport } from './routes/_authed/products/new'
@@ -77,6 +79,16 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignInSplatRoute = SignInSplatRouteImport.update({
+  id: '/sign-in/$',
+  path: '/sign-in/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignUpSplatRoute = SignUpSplatRouteImport.update({
+  id: '/sign-up/$',
+  path: '/sign-up/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthedProductsIndexRoute = AuthedProductsIndexRouteImport.update({
   id: '/products/',
   path: '/products/',
@@ -129,6 +141,8 @@ export interface FileRoutesByFullPath {
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/$': typeof SignInSplatRoute
+  '/sign-up/$': typeof SignUpSplatRoute
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -147,6 +161,8 @@ export interface FileRoutesByTo {
   '/sales': typeof AuthedSalesRoute
   '/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/$': typeof SignInSplatRoute
+  '/sign-up/$': typeof SignUpSplatRoute
   '/': typeof AuthedIndexRoute
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
@@ -168,6 +184,8 @@ export interface FileRoutesById {
   '/_authed/sales': typeof AuthedSalesRoute
   '/_authed/settings': typeof AuthedSettingsRoute
   '/api/health': typeof ApiHealthRoute
+  '/sign-in/$': typeof SignInSplatRoute
+  '/sign-up/$': typeof SignUpSplatRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/products/$id': typeof AuthedProductsIdRoute
   '/_authed/products/new': typeof AuthedProductsNewRoute
@@ -190,6 +208,8 @@ export interface FileRouteTypes {
     | '/sales'
     | '/settings'
     | '/api/health'
+    | '/sign-in/$'
+    | '/sign-up/$'
     | '/products/$id'
     | '/products/new'
     | '/api/auth/$'
@@ -208,6 +228,8 @@ export interface FileRouteTypes {
     | '/sales'
     | '/settings'
     | '/api/health'
+    | '/sign-in/$'
+    | '/sign-up/$'
     | '/'
     | '/products/$id'
     | '/products/new'
@@ -228,6 +250,8 @@ export interface FileRouteTypes {
     | '/_authed/sales'
     | '/_authed/settings'
     | '/api/health'
+    | '/sign-in/$'
+    | '/sign-up/$'
     | '/_authed/'
     | '/_authed/products/$id'
     | '/_authed/products/new'
@@ -244,6 +268,8 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  SignInSplatRoute: typeof SignInSplatRoute
+  SignUpSplatRoute: typeof SignUpSplatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiExportsIdRoute: typeof ApiExportsIdRoute
   ApiOauthCallbackRoute: typeof ApiOauthCallbackRoute
@@ -321,6 +347,20 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in/$': {
+      id: '/sign-in/$'
+      path: '/sign-in/$'
+      fullPath: '/sign-in/$'
+      preLoaderRoute: typeof SignInSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-up/$': {
+      id: '/sign-up/$'
+      path: '/sign-up/$'
+      fullPath: '/sign-up/$'
+      preLoaderRoute: typeof SignUpSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/products/': {
@@ -414,6 +454,8 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
+  SignInSplatRoute: SignInSplatRoute,
+  SignUpSplatRoute: SignUpSplatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiExportsIdRoute: ApiExportsIdRoute,
   ApiOauthCallbackRoute: ApiOauthCallbackRoute,
@@ -425,10 +467,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
+import type { startInstance } from './start.ts'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

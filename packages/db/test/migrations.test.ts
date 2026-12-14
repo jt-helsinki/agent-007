@@ -64,8 +64,11 @@ describe('migrations', () => {
       expect(await tables(pool)).toEqual(EXPECTED_TABLES)
       const applied = await pool.query('select count(*)::int as n from drizzle.__drizzle_migrations')
       expect(applied.rows[0].n).toBe(journal.entries.length)
+      // Task H12 (decision #158): migration 0023 removed the one-user index; the Clerk id is unique.
       const idx = await pool.query(`select 1 from pg_indexes where indexname = 'user_single_owner'`)
-      expect(idx.rowCount).toBe(1)
+      expect(idx.rowCount).toBe(0)
+      const clerk = await pool.query(`select 1 from pg_constraint where conname = 'user_clerk_user_id_unique' and contype = 'u'`)
+      expect(clerk.rowCount).toBe(1)
       const trg = await pool.query(`select tgname from pg_trigger where not tgisinternal and tgname not like '%\\_set\\_updated\\_at' order by tgname`)
       expect(trg.rows.map((r) => r.tgname)).toEqual([
         'audit_logs_immutable', 'financial_entries_immutable', 'inventory_movements_immutable', 'job_retry_events_no_update', 'listing_revisions_guard',

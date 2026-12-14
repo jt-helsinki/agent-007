@@ -162,6 +162,13 @@
       "when": 1797186797847,
       "tag": "0022_h08_product_soft_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797199311603,
+      "tag": "0023_h12_clerk_users",
+      "breakpoints": true
     }
   ]
 }

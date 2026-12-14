@@ -53,17 +53,14 @@ describe('ensureWorkspaceForOwner', () => {
   it('refuses to give a second user the owner role of a workspace that already has one', async () => {
     const owner = await newUser(db)
     const info = await ensureWorkspaceForOwner(db, owner.id)
-    // user_single_owner allows one user row, so the second user is made in a way the index permits for this check only.
-    await pool.query('drop index if exists user_single_owner')
+    const other = await newUser(db)
     try {
-      const other = await newUser(db)
       await expect(ensureWorkspaceForOwner(db, other.id)).rejects.toThrow('workspace already has a different owner')
       expect((await pool.query('select user_id from memberships')).rows).toEqual([{ user_id: owner.id }])
       expect(await findWorkspaceForUser(db, owner.id)).toEqual(info)
       expect(await findWorkspaceForUser(db, other.id)).toBeNull()
     } finally {
       await resetTables(pool)
-      await pool.query('create unique index if not exists user_single_owner on "user" ((true))')
     }
   })
 })

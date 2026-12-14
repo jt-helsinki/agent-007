@@ -1,9 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders, setResponseStatus } from '@tanstack/react-start/server'
-import { count } from 'drizzle-orm'
 import { z } from 'zod'
 import { createAuth } from '../auth'
-import { getDb, schema } from '@marketplace/db'
+import { getDb } from '@marketplace/db'
 import { MAX_PASSWORD_LENGTH, passwordProblem } from '../password-policy'
 import { mapErrors } from './fn-errors'
 import { PublicError } from './public-errors'
@@ -13,9 +12,12 @@ import { ensureWorkspaceAfterSetup } from './workspace'
 // PUBLIC server functions (listed in the allowlist of test/server-fn-guard.test.ts). Keep this list minimal.
 // Any unexpected error becomes HTTP 500 'internal_error' with no detail (toPublicError logs a redacted line).
 
-async function ownerExists(): Promise<boolean> {
-  const [row] = await getDb().select({ n: count() }).from(schema.user)
-  return (row?.n ?? 0) > 0
+/**
+ * Since Clerk (task H12, decision #158) nobody signs up through Better Auth: the first-run window is CLOSED for good, so `/setup` answers 404 and `getSetupState`
+ * says no setup is needed. (The database no longer limits the number of users, so this is also what keeps `setupOwner` from creating one.) Task H13 deletes this flow.
+ */
+export async function ownerExists(): Promise<boolean> {
+  return true
 }
 
 /** Public: tells /setup and the route guards whether the first-run window is still open. */

@@ -15,7 +15,7 @@ export function getRouter() {
     onUnauthenticated: () => {
       clearProductsSearch()
       void session.dispose()
-      if (typeof window !== 'undefined') window.location.assign('/login')
+      if (typeof window !== 'undefined') window.location.assign('/sign-in')
     },
   })
   return createRouter({ routeTree, scrollRestoration: true, context: { session, api } satisfies RouterContext })

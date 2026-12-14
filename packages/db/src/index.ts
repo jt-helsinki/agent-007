@@ -7,6 +7,7 @@ export { applyInventoryMovement, applyInventoryMovements, inventoryLedgerSum, tr
 export type { ApplyMovementInput, InventoryResult, MovementCommand, MovementRow, ProductStock } from './inventory.ts'
 export * from './jobs/index.ts'
 export { ensureWorkspaceForOwner, findWorkspaceForUser } from './workspace.ts'
+export { mirrorClerkUser, normaliseEmail, ClerkMirrorError, type ClerkIdentity, type MirroredUser, type ClerkMirrorErrorCode } from './clerk-users.ts'
 export type { WorkspaceInfo } from './workspace.ts'
 export { recordAudit, listAudit, redactChange, isSecretKey, REDACTED, AUDIT_MAX_PAGE_SIZE } from './audit.ts'
 export type { AuditEntry, AuditInput, AuditActor, AuditSource } from './audit.ts'
