@@ -1,6 +1,6 @@
 // Input schemas of the account management server functions (task M03). Imported by the server-function file, and so by the browser bundle: only zod
 // and the PURE domain package may be imported here. No schema carries a workspace id, a credential reference, a token or a redirect URI (the redirect
-// URI is built on the server from BETTER_AUTH_URL).
+// URI is built on the server from APP_URL).
 import { ACCOUNT_ENVIRONMENTS, ACCOUNT_LABEL_MAX } from '@marketplace/domain'
 import { z } from 'zod'
 

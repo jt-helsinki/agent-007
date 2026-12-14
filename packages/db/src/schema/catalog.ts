@@ -6,7 +6,7 @@ import { productStatus } from './enums.ts'
 import { workspaceId } from './workspace.ts'
 import { AI_STATUSES, MEMBERSHIP_ROLES, MEDIA_KINDS, REVIEW_STATUSES, UPLOAD_STATES, VIDEO_MIMES } from '@marketplace/domain'
 
-/** Owner role and unique membership; operator/viewer are future roles. Better Auth owns the user table. */
+/** Owner role and unique membership; `operator` is every person after the first (task H12); viewer is a future role. `user` is the Clerk mirror. */
 export const memberships = pgTable(
   'memberships',
   {

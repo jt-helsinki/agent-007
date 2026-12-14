@@ -14,10 +14,10 @@ const walk = (dir: string): string[] =>
   )
 const importsOf = (text: string): string[] =>
   [...text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"]+)['"]/g)].map((m) => m[1] as string)
-// (packages/db/src/schema/auth.ts is Better Auth's table definitions in plain drizzle, not the library: allowed.)
-const FORBIDDEN = /better-auth|@better-auth|apps\/web|\.\.\/web\/|^@marketplace\/web|^@marketplace\/db\/testing$|packages\/db\/src\/testing/
+// (packages/db/src/schema/auth.ts is the Clerk mirror's table definition in plain drizzle, not an auth library: allowed.)
+const FORBIDDEN = /better-auth|@better-auth|@clerk\/|apps\/web|\.\.\/web\/|^@marketplace\/web|^@marketplace\/db\/testing$|packages\/db\/src\/testing/
 
-test('nothing the worker runs imports better-auth, apps/web or the auth module (worker source, vite config, db and domain sources)', () => {
+test('nothing the worker runs imports an auth library, apps/web or the auth module (worker source, vite config, db and domain sources)', () => {
   const dirs = [join(root, 'apps/worker/src'), join(root, 'packages/db/src'), join(root, 'packages/domain/src')]
   const files = [...dirs.flatMap(walk), join(root, 'apps/worker/vite.config.ts')].filter((f) => /\.(ts|tsx|mts|js|mjs)$/.test(f))
   assert.ok(files.length > 30, 'the guard scans something')
@@ -33,15 +33,15 @@ test('nothing the worker runs imports better-auth, apps/web or the auth module (
 test('the worker package does not depend on an auth library or on the web app', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'apps/worker/package.json'), 'utf8')) as Record<string, Record<string, string>>
   const names = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies })
-  assert.deepEqual(names.filter((n) => /auth|@marketplace\/web/.test(n)), [])
+  assert.deepEqual(names.filter((n) => /auth|clerk|@marketplace\/web/.test(n)), [])
   for (const version of Object.values({ ...pkg.dependencies, ...pkg.devDependencies })) {
     assert.doesNotMatch(version, /^[\^~]/, 'exact pins only (decision #71)')
   }
 })
 
-test('the worker needs no BETTER_AUTH_* variable and reads none', () => {
+test('the worker needs no Clerk or app-auth variable and reads none', () => {
   const sources = walk(join(root, 'apps/worker/src')).map((f) => readFileSync(f, 'utf8')).join('\n')
-  assert.doesNotMatch(sources, /BETTER_AUTH/)
+  assert.doesNotMatch(sources, /BETTER_AUTH|CLERK_SECRET_KEY|VITE_CLERK/)
   const settings = readSettings({ DATABASE_URL: 'postgres://u:p@127.0.0.1:1/x' })
   assert.equal(settings.databaseUrl, 'postgres://u:p@127.0.0.1:1/x')
 })

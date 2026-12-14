@@ -10,7 +10,7 @@ Subcommands:
 """
 import argparse, json, os, re, sys
 
-SECRET_ENV = ("RESTIC_PASSWORD", "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "BETTER_AUTH_SECRET", "BETTER_AUTH_SECRETS", "PGPASSWORD")
+SECRET_ENV = ("RESTIC_PASSWORD", "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "CLERK_SECRET_KEY", "PGPASSWORD")
 MANIFEST_KEYS = ("schema_version", "run_id", "created_at", "git", "app_version", "database", "quiesced", "dump", "migrations",
                  "graphile_worker", "row_counts", "storage", "tools")
 

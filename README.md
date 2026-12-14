@@ -8,7 +8,7 @@ Needs Node 26 LTS (the verified line), pnpm 12 and Docker.
 
 ```bash
 pnpm install
-cp apps/web/.env.example apps/web/.env   # then set BETTER_AUTH_SECRET (empty in the example; below)
+cp apps/web/.env.example apps/web/.env   # then set the Clerk keys and APP_URL (below)
 cp infrastructure/docker/stack.env.example infrastructure/docker/stack.env   # development defaults, for Docker Compose
 pnpm db:up                               # PostgreSQL 17 in Docker on localhost:5433
 pnpm db:migrate                          # applies packages/db/drizzle with the OWNER url from apps/web/.env
@@ -17,9 +17,9 @@ pnpm test                                # integration tests against the Docker 
 pnpm smoke                               # production build, run as a real Node server
 ```
 
-### First run: create the owner
+### First run: sign in with Clerk
 
-`apps/web/.env` needs `BETTER_AUTH_SECRET` (at least 32 characters, for example `openssl rand -base64 48`; keep it out of git and never reuse it for anything else) and `BETTER_AUTH_URL` (the public origin, `http://localhost:3000` locally). The app refuses to start auth without them. After `pnpm db:migrate` and `pnpm dev`, open `/setup` once and create the owner (email, name, password of 15 to 128 characters, not a very common one). `/setup` then disappears (it redirects to `/login`) and there is no public sign-up. **First-run window (decision #75): whoever reaches `/setup` first becomes the owner, so do not expose the app to a network before you have completed setup.** `HOST=127.0.0.1` (in `.env.example`) keeps first runs on loopback until the owner exists; change it only afterwards, behind the reverse proxy. If the owner is lost, recovery is an operator action on the database, not a web page.
+Sign-in is Clerk (decision #158). `apps/web/.env` needs `CLERK_SECRET_KEY` (a secret from the Clerk dashboard; never print or commit it), `VITE_CLERK_PUBLISHABLE_KEY` (public, but Vite reads it at build time) and `APP_URL` (the public origin, `http://localhost:3000` locally; the only origin a state-changing request may come from). Without the keys every request to web fails. Clerk's own pages are `/sign-in` and `/sign-up`; close sign-ups in the Clerk dashboard and invite people instead. There is no first-run window: the app can be reached by anyone, but every data route needs a Clerk session and Clerk lets in only the people you invite. On their first sign-in a person is mirrored into the local `user` table (the first becomes the workspace owner, everyone after an operator; only a verified primary e-mail is accepted). The app stores no password, session or IP; Clerk holds those.
 
 ### Database: schema, migrations, owner vs app role
 
@@ -37,15 +37,15 @@ The schema lives in `packages/db` (`@marketplace/db`; the tables and invariants 
 Runs web, worker, PostgreSQL, a one-shot migration and Caddy in containers. Only Caddy is published (`127.0.0.1:8088`, plain HTTP, Caddy runs as a non-root user on container port 8080); the database is on a private network.
 
 ```bash
-pnpm stack:up      # creates stack.env and a random BETTER_AUTH_SECRET if missing (pnpm stack:init), builds, migrates, starts and waits until healthy; open http://127.0.0.1:8088 (that exact origin: BETTER_AUTH_URL)
+pnpm stack:up      # creates stack.env if missing (pnpm stack:init; add the Clerk keys to it), builds, migrates, starts and waits until healthy; open http://127.0.0.1:8088 (that exact origin: APP_URL)
 pnpm stack:down    # stop (volumes are kept); scripts/stack-down.sh refuses -v, --volumes and --rmi unless CONFIRM_DELETE_DATA=yes
 pnpm db:up         # Postgres only (runs stack:init first); pnpm db:down stops only Postgres
 ```
 
 - Files: `compose.yaml` (base) + `compose.dev.yaml` (publishes Postgres on `127.0.0.1:5433`). `compose.prod.yaml` is a skeleton that is NOT DEPLOYABLE until decisions #68 (host) and #69 (ingress/TLS); check an env file with `pnpm stack:prod-preflight <env file>`. `compose.backup.yaml` (task I06) is off by default: `pnpm backup:init`, `pnpm backup:run`, `scripts/restore.sh` (throwaway project only), `pnpm stack:upgrade`, `bash scripts/backup-smoke.sh` (manual); a local Restic repository (decision #80), see `docs/backup.md` (keep the Restic password file off this host). Off-site is open decision #81. Every compose command passes `--env-file infrastructure/docker/stack.env`, so Compose never reads the repo-root `.env`.
-- Ports: override with `PROXY_PORT` and `POSTGRES_PORT` for parallel runs; `BETTER_AUTH_URL` must then be `http://127.0.0.1:<PROXY_PORT>`. Caddy answers 421 for any other Host (`localhost` included).
+- Ports: override with `PROXY_PORT` and `POSTGRES_PORT` for parallel runs; `APP_URL` must then be `http://127.0.0.1:<PROXY_PORT>`. Caddy answers 421 for any other Host (`localhost` included).
 - Passwords: `POSTGRES_PASSWORD` (the owner) is applied only when the data volume is first created; changing it later does not change the database. `APP_DB_PASSWORD` (the app role) is applied by `migrate` on every run, so changing it in `stack.env` and re-running `pnpm stack:up` rotates it. Use URL-safe characters only (`A-Za-z0-9._~-`) for both: they are embedded in `DATABASE_URL`. An older `stack.env` without `APP_DB_PASSWORD` gets one on the next `pnpm stack:up` / `pnpm db:up`.
-- First-run window (decision #75): whoever reaches `/setup` first becomes the owner. The stack is bound to 127.0.0.1; complete setup before exposing anything.
+- Sign-in: Clerk keys (`CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`) go in `stack.env`; compose passes the publishable key to the web image build as a build argument. `pnpm smoke` covers the signed-out surface only (fake keys).
 - If `migrate` fails (the stack then does not start): `docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml logs migrate`.
 - Checks: `pnpm check:stack` (offline invariants, part of `bash scripts/check.sh`), `pnpm test:stack-init`; `bash scripts/stack-smoke.sh` is a manual end-to-end run in a throwaway project (needs Docker).
 - Verified on Docker Desktop for arm64 macOS only. amd64, Linux and Colima are unverified until H01, and no multi-arch build exists. Needs Docker Compose with `depends_on` conditions and `up --wait`; verified only with v5.7.1, older versions are untested.

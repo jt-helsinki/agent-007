@@ -43,7 +43,7 @@ export class ProductConflictError extends Error {
 export const UNAUTHENTICATED_MESSAGE = 'unauthenticated'
 const isUnauthenticated = (error: unknown) => error instanceof Error && error.message === UNAUTHENTICATED_MESSAGE
 
-/** A QueryClient whose queries AND mutations report a 401 to `onUnauthenticated` (once), so a 7-day session that expired under an open tab sends the user to /login. */
+/** A QueryClient whose queries AND mutations report a 401 to `onUnauthenticated` (once), so a 7-day session that expired under an open tab sends the user to /sign-in. */
 export function createAppQueryClient(onUnauthenticated: () => void): QueryClient {
   let fired = false
   const report = (error: unknown) => {

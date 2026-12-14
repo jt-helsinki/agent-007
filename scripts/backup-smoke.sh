@@ -23,8 +23,7 @@ umask 077
 cat > "$T/src.env" <<E
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
 APP_DB_PASSWORD=$(openssl rand -hex 24)
-BETTER_AUTH_SECRET=$(openssl rand -hex 32)
-BETTER_AUTH_URL=http://127.0.0.1:9
+APP_URL=http://127.0.0.1:9
 POSTGRES_DB=marketplace_dev
 E
 openssl rand -hex 32 > "$T/restic.password"; chmod 600 "$T/restic.password"

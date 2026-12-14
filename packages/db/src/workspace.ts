@@ -22,8 +22,8 @@ export async function findWorkspaceForUser(db: DbOrTx, userId: string): Promise<
 
 /**
  * Idempotent: returns the user's workspace, creating the single workspace and the owner membership when neither exists
- * (decision #11: one workspace; the unique `user_single_owner` index means the only user that can exist is the owner). Called by
- * `setupOwner` right after the owner is created and lazily by `requireWorkspace` for owners created before this existed. A
+ * (decision #11: one workspace). `mirrorClerkUser` does this at a person's first sign-in; this function is the repair path, called lazily by
+ * `requireWorkspace` for a user that has no membership. A
  * transaction-level advisory lock serialises concurrent first calls; the database's unique indexes (`workspaces_single`,
  * `memberships_one_owner_per_workspace`) remain the last line of defence. Refuses to give a second user the owner role.
  */

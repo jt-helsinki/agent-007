@@ -29,7 +29,7 @@ Until a real adapter exists there is no real marketplace credential procedure, n
 
 None of this exists yet. It is the list the operator should expect, derived from the contract and the vault design:
 
-- A developer account and application at the provider, with the redirect URI `<BETTER_AUTH_URL>/api/oauth/callback` registered, and therefore a public https origin (decision #69).
+- A developer account and application at the provider, with the redirect URI `<APP_URL>/api/oauth/callback` registered, and therefore a public https origin (decision #69).
 - Provider client credentials. How they would be stored (environment variable or vault) is part of the adapter task and is **not decided here**; do not invent a variable name. Keep them out of client-exposed variables and out of the repository.
 - A registered account per environment (sandbox, then live), connected through Settings > Marketplace accounts ([credentials-and-keys.md](credentials-and-keys.md)), turned on as a separate step.
 - Provider rate limits and outages appear as the banner reason "A marketplace is slowing down sync" and as Automation attention items; sale-driven withdrawals run as critical jobs ([troubleshooting.md](troubleshooting.md)).

@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 
 // Server functions that may run without a session. Adding a name here is a security decision: review it.
 // getSession only reports the caller's own session (null when none) and is used by the route guards.
-const PUBLIC_SERVER_FUNCTIONS = new Set(['getSetupState', 'getSession', 'setupOwner'])
+const PUBLIC_SERVER_FUNCTIONS = new Set(['getSession'])
 // Files under src/routes that may declare `server:` handlers (raw HTTP routes bypass requireAuth). Review before adding.
-const SERVER_ROUTES = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts', 'routes/api.images.$id.$variant.ts', 'routes/api.products.$productId.images.ts', 'routes/api.oauth.callback.ts', 'routes/api.exports.$id.ts'])
-// Server routes that carry no data of their own: the Better Auth endpoints (their own checks) and the health probe. Every OTHER server route must call routeContext.
-const SERVER_ROUTES_WITHOUT_ROUTE_CONTEXT = new Set(['routes/api/auth/$.ts', 'routes/api.health.ts'])
+const SERVER_ROUTES = new Set(['routes/api.health.ts', 'routes/api.images.$id.$variant.ts', 'routes/api.products.$productId.images.ts', 'routes/api.oauth.callback.ts', 'routes/api.exports.$id.ts'])
+// Server routes that carry no data of their own: the health probe. Every OTHER server route must call routeContext.
+const SERVER_ROUTES_WITHOUT_ROUTE_CONTEXT = new Set(['routes/api.health.ts'])
 
 const src = join(__dirname, '../src')
 const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]))
@@ -42,7 +42,7 @@ describe('server function authorization guard', () => {
 
   it('scans the source tree', () => {
     expect(files.length).toBeGreaterThan(10)
-    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'setupOwner', 'getListingMatrix', 'listListings', 'getListingChannel', 'updateListingOverrides', 'approveListingRevisions', 'previewListingCommands', 'requestListingCommands', 'beginAccountAuth', 'listMarketplaceAccounts', 'setMarketplaceAccountEnabled', 'disconnectMarketplaceAccount', 'checkAccountHealth', 'getReport', 'requestReportExport', 'listReportExports', 'getReportExport', 'listSavedReports', 'createSavedReport', 'updateSavedReport', 'deleteSavedReport', 'runSavedReport', 'listSavedReportRuns']))
+    expect(functions.map((f) => f.name)).toEqual(expect.arrayContaining(['listProducts', 'getProduct', 'createProduct', 'updateProduct', 'listProductAudit', 'reorderProductImages', 'getListingMatrix', 'listListings', 'getListingChannel', 'updateListingOverrides', 'approveListingRevisions', 'previewListingCommands', 'requestListingCommands', 'beginAccountAuth', 'listMarketplaceAccounts', 'setMarketplaceAccountEnabled', 'disconnectMarketplaceAccount', 'checkAccountHealth', 'getReport', 'requestReportExport', 'listReportExports', 'getReportExport', 'listSavedReports', 'createSavedReport', 'updateSavedReport', 'deleteSavedReport', 'runSavedReport', 'listSavedReportRuns']))
   })
 
   it('does not alias createServerFn on import', () => {
@@ -84,17 +84,8 @@ describe('server function authorization guard', () => {
     expect(withHandlers.sort()).toEqual([...SERVER_ROUTES].sort())
   })
 
-  it('the sign-up-enabled Better Auth instance is built only in src/auth.ts and the setup server function', () => {
-    const allowed = new Set(['auth.ts', 'server/auth.fns.ts'])
-    const offenders = files.filter(({ path, text }) => !allowed.has(path) && (/\bbootstrapAuth\b/.test(text) || /allowSignUp\s*:\s*true/.test(text)))
-    expect(offenders.map((f) => f.path)).toEqual([])
-    const auth = files.find((f) => f.path === 'auth.ts')!.text
-    expect(auth).not.toMatch(/export const \w+\s*=\s*createAuth\(\s*\{\s*allowSignUp\s*:\s*true/)
-    expect(files.find((f) => f.path === 'server/auth.fns.ts')!.text).toMatch(/createAuth\(\{ allowSignUp: true \}\)/)
-  })
-
-  it('has no src/start.ts (Start adds its server-function CSRF middleware only when no start file overrides it)', () => {
+  it('src/start.ts keeps the CSRF middleware (Start adds its server-function CSRF middleware only when no start file overrides it)', () => {
     const start = files.find((f) => /^start\.tsx?$/.test(f.path))
-    if (start) expect(start.text, 'src/start.ts must register createCsrfMiddleware').toMatch(/createCsrfMiddleware/)
+    expect(start?.text, 'src/start.ts must register createCsrfMiddleware').toMatch(/createCsrfMiddleware/)
   })
 })

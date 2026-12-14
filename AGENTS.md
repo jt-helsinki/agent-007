@@ -14,7 +14,7 @@ Verified on one machine only (arm64 macOS, Node 26 LTS, pnpm 12, Docker Desktop)
 
 ## Target stack (from `docs/architecture.md`)
 
-TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Better Auth, Telegram bot, jSquash (WebAssembly image codecs; Sharp is excluded, LGPL binaries, decision #85), Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
+TypeScript modular monolith with separate web and worker processes. React, TanStack Start, TanStack DB (Query collections), Untitled UI React, Tailwind. PostgreSQL, Drizzle, Graphile Worker. Zod validation, Clerk (sign-in), Telegram bot, jSquash (WebAssembly image codecs; Sharp is excluded, LGPL binaries, decision #85), Vitest, Playwright. pnpm workspace. Docker Compose, Caddy, Restic.
 
 Excluded: FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app, AI agents.
 

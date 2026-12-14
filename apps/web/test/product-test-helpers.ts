@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm'
 import { truncateAllPublicTables } from '@marketplace/db/testing'
 import { ensureWorkspaceForOwner, getDb, schema, type WorkspaceInfo } from '@marketplace/db'
 import type { Ctx } from '../src/server/products.core'
-import { bootstrapAuth, owner } from './auth-test-helpers'
+import { owner, signUpOwner } from './auth-test-helpers'
 import { openTestDb } from './test-db'
 
 /** Empties every public table (users, sessions, workspaces, products, audit...). */
@@ -17,9 +17,9 @@ export async function resetAll() {
   }
 }
 
-/** The owner (one user: `user_single_owner`) with their workspace, exactly as `setupOwner` + `requireWorkspace` produce it. */
+/** The owner with their workspace, exactly as a first Clerk sign-in (`mirrorClerkUser`) + `requireWorkspace` produce it. */
 export async function seedOwner(): Promise<Ctx & { user: { id: string; email: string } }> {
-  const created = await bootstrapAuth.api.signUpEmail({ body: owner })
+  const created = await signUpOwner()
   const workspace = await ensureWorkspaceForOwner(getDb(), created.user.id)
   return { userId: created.user.id, workspace, user: { id: created.user.id, email: owner.email } }
 }

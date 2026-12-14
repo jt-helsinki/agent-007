@@ -11,16 +11,18 @@ command -v docker >/dev/null 2>&1 || { echo "docker CLI not found" >&2; exit 1; 
 cat > "$T/dev.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
 APP_DB_PASSWORD=fake-app-db-password-0123456789ab
-BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
-BETTER_AUTH_URL=http://127.0.0.1:8088
+APP_URL=http://127.0.0.1:8088
+CLERK_SECRET_KEY=sk_test_fakeForChecks0123456789abcdef
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_fakeForChecks0123456789abcdef
 MARKETPLACE_CREDENTIAL_KEYS=k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK=
 E
 cat > "$T/prod.env" <<'E'
 POSTGRES_PASSWORD=fake-pg-password
 APP_DB_PASSWORD=fake-app-db-password-0123456789ab
 POSTGRES_DB=fake_prod_db
-BETTER_AUTH_SECRET=fake-auth-secret-for-checks-0123456789abcdef
-BETTER_AUTH_URL=https://example.test
+APP_URL=https://example.test
+CLERK_SECRET_KEY=sk_test_fakeForChecks0123456789abcdef
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_fakeForChecks0123456789abcdef
 MARKETPLACE_CREDENTIAL_KEYS=k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK=
 E
 cat > "$T/backup.env" <<'E'
@@ -40,7 +42,7 @@ dc "$T/prod.env" -f compose.yaml -f compose.prod.yaml config --format json > "$T
 dc "$T/backup.env" -f compose.yaml -f compose.backup.yaml --profile backup --profile restore --profile offsite --profile offsite-pull config --format json > "$T/backup.json" 2>"$T/err" || note "base+backup does not render"
 
 # Required values: prod must refuse to render without each of them.
-for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB BETTER_AUTH_SECRET BETTER_AUTH_URL MARKETPLACE_CREDENTIAL_KEYS; do
+for key in POSTGRES_PASSWORD APP_DB_PASSWORD POSTGRES_DB APP_URL CLERK_SECRET_KEY VITE_CLERK_PUBLISHABLE_KEY MARKETPLACE_CREDENTIAL_KEYS; do
   grep -v "^$key=" "$T/prod.env" > "$T/prod-missing.env"
   if dc "$T/prod-missing.env" -f compose.yaml -f compose.prod.yaml config -q >/dev/null 2>&1; then note "prod renders without $key"; fi
 done
@@ -87,12 +89,12 @@ chk(not dev["networks"]["dev"].get("internal"), "dev: the dev network must not b
 chk("edge" not in dev["services"]["postgres"]["networks"], "dev: postgres on edge")
 chk(dev["networks"]["internal"].get("internal") is True, "dev: internal network is not internal")
 
-# The auth secret reaches web only.
-secret = "fake-auth-secret-for-checks-0123456789abcdef"
+# The Clerk secret key (task H12/H13, decision #158) reaches web only.
+secret = "sk_test_fakeForChecks0123456789abcdef"
 for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     for s, v in cfg["services"].items():
         has = secret in json.dumps(v)
-        chk(has == (s == "web"), f"{name}: BETTER_AUTH_SECRET {'present in' if has else 'missing from'} {s}")
+        chk(has == (s == "web"), f"{name}: CLERK_SECRET_KEY {'present in' if has else 'missing from'} {s}")
 # The credential encryption key (task M03, decision #114) reaches web (OAuth callback) and worker (refresh, adapter calls) ONLY: never the database, the
 # migrator, the proxy or the backup services (the key is deliberately NOT in the backup, docs/backup.md). Present in both as a pass-through variable.
 ckey = "k1:FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK="
@@ -229,11 +231,11 @@ for pkg in ("apps/web/package.json", "apps/worker/package.json", "packages/db/pa
 worker_stage = docker.split("AS worker\n", 1)[1].split("\nFROM ", 1)[0] if "AS worker\n" in docker else ""
 chk('CMD ["node", "dist/index.js"]' in worker_stage, "Dockerfile: the worker target must run the bundle (node dist/index.js)")
 chk("src/index.ts" not in worker_stage, "Dockerfile: the worker target must not run raw TypeScript (src/index.ts)")
-chk("better-auth" not in worker_stage and "apps/web" not in worker_stage, "Dockerfile: the worker target must not contain web or auth code")
+chk("clerk" not in worker_stage.lower() and "apps/web" not in worker_stage, "Dockerfile: the worker target must not contain web or auth code")
 chk("pnpm --filter @marketplace/worker build" in docker, "Dockerfile: the worker bundle must be built (pnpm --filter @marketplace/worker build)")
 for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     w = cfg["services"]["worker"]
-    chk(not any(k.startswith("BETTER_AUTH") or k == "TRUSTED_PROXY_CIDRS" for k in w["environment"]), f"{name}: worker must not get auth variables")
+    chk(not any(k.startswith("CLERK") or k.startswith("VITE_CLERK") or k == "TRUSTED_PROXY_CIDRS" for k in w["environment"]), f"{name}: worker must not get auth variables")
     chk("APP_URL" in w["environment"], f"{name}: the worker needs APP_URL (review link in notifications)")
     # Telegram ingress (task C01): worker only, value pass-through (an empty token by default), the worker has egress, the database does not.
     for var in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USER_IDS", "TELEGRAM_MODE", "TELEGRAM_API_BASE"):
@@ -261,7 +263,7 @@ import os
 for dirpath, _dirs, files in os.walk(f"{root}/apps/worker/src"):
     for f in files:
         text = open(os.path.join(dirpath, f)).read()
-        chk("better-auth" not in text and "apps/web" not in text and "BETTER_AUTH" not in text, f"apps/worker/src/{f}: must not reference better-auth, apps/web or BETTER_AUTH")
+        chk("clerk" not in text.lower() and "apps/web" not in text, f"apps/worker/src/{f}: must not reference Clerk or apps/web")
 # Storage (task I03): web and worker share the one app_storage volume at /data/storage; nothing else mounts it. The root
 # filesystem stays read-only, so the volume is the only writable place besides /tmp.
 worker_stage = docker.split("AS worker\n", 1)[1].split("\nFROM ", 1)[0] if "AS worker\n" in docker else ""

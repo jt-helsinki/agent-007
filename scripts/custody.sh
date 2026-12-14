@@ -6,7 +6,7 @@
 #   CUSTODY_PASSPHRASE_FILE=/abs/path bash scripts/custody.sh verify <bundle>    names, integrity, and whether it matches the live files
 #   CUSTODY_PASSPHRASE_FILE=/abs/path bash scripts/custody.sh restore <bundle> <new-empty-dir>   new host: files back, mode 600
 # Format: ciphertext followed by a 32-byte HMAC-SHA256 (encrypt-then-MAC, key derived separately from the passphrase) that is checked BEFORE
-# anything is decrypted or extracted. Bundled when present: stack.env (POSTGRES_PASSWORD, APP_DB_PASSWORD, BETTER_AUTH_SECRET, MARKETPLACE_CREDENTIAL_KEYS), backup.env,
+# anything is decrypted or extracted. Bundled when present: stack.env (POSTGRES_PASSWORD, APP_DB_PASSWORD, CLERK_SECRET_KEY, MARKETPLACE_CREDENTIAL_KEYS), backup.env,
 # the local and off-site Restic password files, the off-site SSH key and known_hosts. AES-256-CBC with PBKDF2 (600000 iterations) under an
 # HMAC, plus a SHA-256 manifest inside, so a wrong passphrase, a damaged or a tampered file is refused. The passphrase is a FILE (never argv or the environment)
 # and must differ from the Restic passwords. Nothing is printed except file NAMES; no secret value is ever shown.

@@ -27,8 +27,6 @@ export const AXE_TESTS: Record<string, string[]> = {
   '/_authed/reports': ['reports-screen.test.tsx'],
   '/_authed/automation': ['automation-screen.test.tsx'],
   '/_authed/settings': ['settings-view.test.tsx'],
-  '/login': ['auth-pages-axe.test.tsx'],
-  '/setup': ['auth-pages-axe.test.tsx'],
 }
 
 /** Route id -> why it renders no screen of its own. */
@@ -37,7 +35,6 @@ export const EXEMPT: Record<string, string> = {
   '/sign-in/$': "Clerk's prebuilt <SignIn /> component (task H12, decision #158): Clerk renders and owns that UI; the route only centres it, so there is no app markup to test",
   '/sign-up/$': "Clerk's prebuilt <SignUp /> component (task H12): same; sign-ups are also closed in the Clerk dashboard",
   '/api/health': 'raw API route (JSON, no DOM)',
-  '/api/auth/$': 'raw API route (Better Auth handler, no DOM)',
   '/api/exports/$id': 'raw API route (CSV download, no DOM)',
   '/api/oauth/callback': 'raw API route (redirects to /settings with a message code, no DOM)',
   '/api/images/$id/$variant': 'raw API route (streams an image, no DOM)',

@@ -137,7 +137,7 @@ describe('import smoke test of the BUNDLED worker (what the container runs)', { 
     const bundleFiles = [join(distDir, 'index.js'), join(distDir, 'derive-thread.js'), ...(existsSync(join(distDir, 'assets')) ? readdirSync(join(distDir, 'assets')).map((f) => join(distDir, 'assets', f)) : [])]
     assert.ok(existsSync(join(distDir, 'derive-thread.js')), 'the derivation thread is built next to the entry')
     const bundle = bundleFiles.map((f) => readFileSync(f, 'utf8')).join('\n')
-    assert.doesNotMatch(bundle, /better-auth|better_auth|@better-auth|BETTER_AUTH/i, 'the bundle contains no auth library or variable')
+    assert.doesNotMatch(bundle, /better-auth|better_auth|@better-auth|BETTER_AUTH|@clerk\/|CLERK_SECRET_KEY|VITE_CLERK/i, 'the bundle contains no auth library or variable')
     // Workspace packages must be bundled in: no static, side-effect or dynamic import of @marketplace/* survives.
     assert.doesNotMatch(bundle, /(?:from|import)\s*\(?\s*["']@marketplace\//, 'no @marketplace/ import left at run time')
     // Every bare specifier still imported at run time must be a declared dependency of the worker (deploy --prod installs only those).
@@ -151,7 +151,7 @@ describe('import smoke test of the BUNDLED worker (what the container runs)', { 
     const derived = await createThreadDeriver({ threadUrl: pathToFileURL(join(distDir, 'derive-thread.js')) })(readFileSync(join(workerDir, '../../packages/storage/test/fixtures/photo.png')))
     assert.deepEqual(derived.variants.map((v) => v.variant), ['thumb-320', 'web-1600'])
     try {
-      // HEARTBEAT_INTERVAL_MS is short so the database heartbeat is visible too. No BETTER_AUTH_* variable is given or needed.
+      // HEARTBEAT_INTERVAL_MS is short so the database heartbeat is visible too. No auth variable is given or needed.
       const worker = track(spawnWorker(distEntry, env({ HEARTBEAT_INTERVAL_MS: '200' })))
       await worker.waitFor('started, database reachable')
       const job = await enqueue('system.ping', { note: 'smoke' })

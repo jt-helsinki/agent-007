@@ -1,6 +1,6 @@
 # Storage (task I03)
 
-Code: `packages/storage` (`@marketplace/storage`). It imports neither `@marketplace/db` nor `better-auth`. Two entry points: the root `@marketplace/storage` (storage, keys, `inspectImage`, orphans, serving headers; no WebAssembly, no globals) and `@marketplace/storage/derive` (`deriveImage`; loads the codecs and defines `globalThis.ImageData` when missing). A test checks the root reaches neither. Decision A06: private filesystem storage first, an S3 adapter later (not built; the `Storage` interface in `src/types.ts` is the seam).
+Code: `packages/storage` (`@marketplace/storage`). It imports neither `@marketplace/db` nor any auth library. Two entry points: the root `@marketplace/storage` (storage, keys, `inspectImage`, orphans, serving headers; no WebAssembly, no globals) and `@marketplace/storage/derive` (`deriveImage`; loads the codecs and defines `globalThis.ImageData` when missing). A test checks the root reaches neither. Decision A06: private filesystem storage first, an S3 adapter later (not built; the `Storage` interface in `src/types.ts` is the seam).
 
 ## What is built and what is not
 

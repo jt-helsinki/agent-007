@@ -6,7 +6,7 @@ Scope: what personal data this system stores, where it must never go, and what i
 
 | Who | What the system holds | Why |
 |---|---|---|
-| The owner (the one user) | email, password hash (scrypt), session rows with IP address and user agent, Telegram numeric sender ids (settings, worker environment) | sign-in, allowlist |
+| The people who sign in (the owner and any operator Clerk lets in) | email and name (copied from Clerk; no password, no session, no IP address is stored here), Telegram numeric sender ids (settings, worker environment) | sign-in, allowlist |
 | Buyers (from marketplace orders) | ONE opaque buyer reference per order (`customer_orders.buyer_ref`), set once, never a name, address, email, phone or country | grouping repeat orders, sale detail screen |
 | Nobody else | the Telegram chat id of the owner (settings key `notifications.telegram`, shown masked) | notifications |
 
@@ -19,10 +19,8 @@ Scope: what personal data this system stores, where it must never go, and what i
 |---|---|---|---|
 | `customer_orders.*` | order facts: external order id, statuses, amounts, dates | business record, buyer-linked through `buyer_ref` only | not decided (finding H04-F09) |
 | `customer_orders.buyer_ref` | opaque marketplace buyer reference or public handle (M01 contract: never a real name or contact detail) | buyer pseudonym | not decided (H04-F09) |
-| `user.email` | the owner's email | owner | life of the installation |
-| `user.email_verified` | a flag (Better Auth), not personal data in itself | owner | with the user |
-| `session.ip_address` | client IP of an owner session (Better Auth) | owner | session row lifetime (absolute 30 days, then deleted on next use); expired rows are not swept (H04-F09) |
-| `session.user_agent` | browser string of an owner session | owner | as above |
+| `user.email` | the person's email (copied from Clerk) | owner and operators | life of the installation |
+| `user.email_verified` | a flag (always true: only verified Clerk addresses are mirrored), not personal data in itself | owner and operators | with the user |
 <!-- pii-inventory:end -->
 
 ## What buyer data exists today (inventory, read from code and tests)
@@ -33,7 +31,7 @@ Scope: what personal data this system stores, where it must never go, and what i
 - Audit events, job payloads, notifications and logs carry ids and counts only (S01, C06; the logging call sites were reviewed for H04: `docs/security-review.md`, control C-LOG).
 - Reports and exports (`reports.core.ts`, `report-export`) read amounts, counts and product data. `buyer_ref` is not part of any report or export column (read, and the export documents are built from report results only).
 - The sale detail drawer shows `buyer_ref` to the signed-in owner (`sales-dto.ts`).
-- Backups: a Restic snapshot holds the whole database, so `buyer_ref`, password hashes and sessions travel with it (`docs/backup.md`, *Personal data and retention*). An erasure in the live database does not reach older snapshots until they age out under `--prune` retention (default 48 hourly, 30 daily, 12 weekly, 12 monthly: up to a year).
+- Backups: a Restic snapshot holds the whole database, so `buyer_ref` and the mirrored e-mail addresses travel with it (`docs/backup.md`, *Personal data and retention*). An erasure in the live database does not reach older snapshots until they age out under `--prune` retention (default 48 hourly, 30 daily, 12 weekly, 12 monthly: up to a year).
 - AI: provider is fixtures only (decision #15); no product photo or buyer data leaves the machine today. `ai_generations.raw_response` exists and is empty for fixtures; its retention must be decided with the first real provider (H04-F13, decision #127).
 
 ## Clerk, a third party that holds login data (task H12, decision #158)

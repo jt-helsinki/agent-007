@@ -21,25 +21,25 @@ pnpm install
 pnpm stack:up
 ```
 
-`pnpm stack:up` runs `scripts/stack-init.sh` first. It creates `infrastructure/docker/stack.env` from `stack.env.example` if missing (mode 0600) and fills three **empty** values with random ones, without printing them: `BETTER_AUTH_SECRET`, `APP_DB_PASSWORD` and `MARKETPLACE_CREDENTIAL_KEYS` (as `k1:<base64>`). An existing value is never replaced. It then builds the images, runs the one-shot `migrate` service (schema, Graphile Worker's own schema, the least-privilege role `marketplace_app`), starts `web`, `worker` and `proxy`, and waits until they are healthy.
+`pnpm stack:up` runs `scripts/stack-init.sh` first. It creates `infrastructure/docker/stack.env` from `stack.env.example` if missing (mode 0600) and fills two **empty** values with random ones, without printing them: `APP_DB_PASSWORD` and `MARKETPLACE_CREDENTIAL_KEYS` (as `k1:<base64>`). It cannot fill the Clerk keys: put `CLERK_SECRET_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` from the Clerk dashboard into `stack.env` before `pnpm stack:up` (compose passes the publishable key to the web image build; without the keys every request to web fails). An existing value is never replaced. It then builds the images, runs the one-shot `migrate` service (schema, Graphile Worker's own schema, the least-privilege role `marketplace_app`), starts `web`, `worker` and `proxy`, and waits until they are healthy.
 
 Then:
 
 1. **Copy `stack.env` into your key custody now** (a password manager plus an offline copy). It is not in the backup on purpose. See [credentials-and-keys.md](credentials-and-keys.md).
-2. Open `http://127.0.0.1:8088` (this exact origin). `/setup` shows once.
-3. Create the owner: email, name, a password of 15 to 128 characters that is not a very common one. `/setup` then redirects to `/login` for good; there is no public sign-up. If the owner is lost, recovery is an operator action on the database; there is no web page for it (README, *First run*).
+2. Open `http://127.0.0.1:8088` (this exact origin). You land on Clerk's `/sign-in`. Sign-ups are closed in the Clerk dashboard: invite yourself there first. The first person Clerk lets in becomes the workspace owner, everyone after an operator. The app stores no password; if you lose access, recover the account with Clerk (dashboard), not with the app.
 4. Check `GET http://127.0.0.1:8088/api/health` answers `{"status":"ok"}`, and open **Settings**: it shows the worker, Telegram and backup status.
 
-**First-run window (decision #75).** Whoever reaches `/setup` first becomes the owner. The stack publishes only `127.0.0.1:8088` (Caddy), so complete setup on the host itself before you expose anything. The database unique index `user_single_owner` makes a second owner impossible.
+**No first-run window.** Decision #75 (whoever reaches `/setup` first) is obsolete: there is no `/setup`. Anyone can reach the app, but every data route needs a Clerk session and Clerk lets in only the people you invite. Keep sign-ups closed in the Clerk dashboard (the code cannot check it); anyone Clerk lets in gets the whole workspace.
 
-`stack.env` ships development defaults: `POSTGRES_PASSWORD=dev_only_password` (it is the database owner's password; the volume keeps it after first creation) and `BETTER_AUTH_URL=http://127.0.0.1:8088`. That is acceptable only because every port is loopback. Do not expose this stack as it is; see [linux-and-cloud.md](linux-and-cloud.md).
+`stack.env` ships development defaults: `POSTGRES_PASSWORD=dev_only_password` (it is the database owner's password; the volume keeps it after first creation) and `APP_URL=http://127.0.0.1:8088`. That is acceptable only because every port is loopback. Do not expose this stack as it is; see [linux-and-cloud.md](linux-and-cloud.md).
 
 Useful variables in `stack.env` (names only; defaults in `infrastructure/docker/stack.env.example`):
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `BETTER_AUTH_URL` | web | The one origin the browser uses. Must equal `http://127.0.0.1:<PROXY_PORT>` for the Docker stack. |
-| `APP_URL` | worker | Base of the review link in Telegram messages; falls back to `BETTER_AUTH_URL`. |
+| `APP_URL` | web, worker | web: the one origin the browser uses and the only origin a state-changing request may come from, and the base of the OAuth callback; must equal `http://127.0.0.1:<PROXY_PORT>` for the Docker stack. worker: base of the review link in Telegram messages. |
+| `CLERK_SECRET_KEY` | web | Secret from the Clerk dashboard. Never print or commit it. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | web (build time) | Clerk publishable key; public, but read by Vite when the image is built. |
 | `PROXY_PORT`, `POSTGRES_PORT` | compose | Host ports (8088, 5433). Override for parallel runs. |
 | `MEDIA_VIDEO_MAX_MB` | web | Largest video upload in MiB (default 200, 1 to 1024). |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_IDS`, `TELEGRAM_MODE` | worker | Telegram capture. Empty token means Telegram is off. See [credentials-and-keys.md](credentials-and-keys.md). |
@@ -70,7 +70,7 @@ The worker must run as **exactly one replica**: it takes a database advisory loc
 Only for working on the code; the commands are in the README and `CLAUDE.md`.
 
 ```bash
-cp apps/web/.env.example apps/web/.env              # then set BETTER_AUTH_SECRET (at least 32 characters)
+cp apps/web/.env.example apps/web/.env              # then set CLERK_SECRET_KEY, VITE_CLERK_PUBLISHABLE_KEY and APP_URL
 pnpm db:up                                          # PostgreSQL only, on 127.0.0.1:5433
 pnpm db:migrate                                     # owner URL from apps/web/.env
 pnpm dev                                            # http://localhost:3000
@@ -87,4 +87,4 @@ pnpm dev                                            # http://localhost:3000
 
 ## What is not built
 
-Real marketplace adapters, a deployable production configuration (TLS, hostnames), off-site backup, a backup scheduler, a recovery mode and changing the password from the web (Better Auth's `/change-password` is disabled over HTTP, `docs/ui-data-contract.md`, *Settings and operations*).
+Real marketplace adapters, a deployable production configuration (TLS, hostnames), off-site backup, a backup scheduler, a recovery mode and changing the password (the app holds none; use Clerk's account page).

@@ -32,9 +32,11 @@
 - Memory and plan limits, and cost (the worker needs about 768 MB). Nothing about price was checked.
 - Linux and amd64: the stack was only run on arm64 macOS (task H01).
 
+**Current state (plain):** the Railway deployment is still running the OLD Better Auth build. The Clerk branches (tasks H12 and H13) are NOT deployed and must not be deployed until the Clerk keys exist and the production Clerk domain is decided (a production Clerk instance needs a domain you own and live keys; `pnpm stack:prod-preflight` refuses test keys).
+
 ## What does not carry over
 
-- **Caddy and the Host check:** Railway terminates TLS. The whole web app is reachable on its public domain, including `/setup` (whoever reaches it first becomes the owner, decision #75) and the login page. Create the owner immediately after the first deploy.
+- **Caddy and the Host check:** Railway terminates TLS. The whole web app is reachable on its public domain, including Clerk's `/sign-in` and `/sign-up` pages. Every data route needs a Clerk session and Clerk lets in only invited people, so keep sign-ups closed in the Clerk dashboard (the code cannot check it). There is no first-run window any more (decision #75 is obsolete).
 - **Container hardening:** the Compose settings (`cap_drop`, read-only root, `no-new-privileges`, the `internal` network) have no Railway equivalent, and there is no egress filtering.
 - **Backups:** `scripts/backup.sh` and `scripts/custody.sh` need a Docker host. Railway's database backups and bucket are a different mechanism; whether they meet decisions #80 and #81 is undecided, and the bucket has no backup at all.
 - **Secrets:** `MARKETPLACE_CREDENTIAL_KEYS`, the bot token and the bucket keys live in Railway's variables. Keep `MARKETPLACE_CREDENTIAL_KEYS` somewhere else too: losing it makes every stored marketplace credential unreadable.
@@ -43,5 +45,5 @@
 
 1. Merge the branch to `main`.
 2. `railway config plan`, read it, then apply only after approving the exact plan. Applying creates billable resources. Create a Railway project token and add it as the repository secret the workflow names.
-3. Set the `preserve()` variables in Railway (database URLs, secrets, bucket variables, `BETTER_AUTH_URL` and `APP_URL` as the public https origin). Generate a public domain for `web` only; give no domain to `worker` and no public proxy to Postgres.
-4. Deploy (tag or Run workflow): the worker's pre-deploy command migrates, then `web` starts. Create the owner at once, and record real output as in [linux-and-cloud.md](linux-and-cloud.md), *Before you call a Linux or cloud host ready*.
+3. Set the `preserve()` variables in Railway (database URLs, secrets, bucket variables, `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` (a service variable of that name reaches the build) and `APP_URL` as the public https origin). Generate a public domain for `web` only; give no domain to `worker` and no public proxy to Postgres.
+4. Deploy (tag or Run workflow): the worker's pre-deploy command migrates, then `web` starts. Sign in through Clerk, and record real output as in [linux-and-cloud.md](linux-and-cloud.md), *Before you call a Linux or cloud host ready*.

@@ -16,8 +16,7 @@ T="$(mktemp -d)"
 cat > "$T/env" <<E
 POSTGRES_PASSWORD=smoke-fake-password
 APP_DB_PASSWORD=smoke-fake-app-password-0123456789
-BETTER_AUTH_SECRET=smoke-fake-secret-0123456789abcdef0123456789
-BETTER_AUTH_URL=http://127.0.0.1:$PORT
+APP_URL=http://127.0.0.1:$PORT
 PROXY_PORT=$PORT
 E
 BASE=(docker compose -p "$PROJECT" --env-file "$T/env" -f compose.yaml)
@@ -79,7 +78,7 @@ out="$(app_psql 'create table graphile_worker.app_role_ddl_probe (id int)')"; [[
 out="$(app_psql 'truncate graphile_worker._private_jobs')"; [[ "$out" == *"permission denied"* ]] && ok "app role cannot TRUNCATE the job tables" || bad "app role can truncate jobs ($out)"
 out="$(app_psql 'drop table graphile_worker._private_jobs')"; [[ "$out" == *"must be owner"* ]] && ok "app role cannot drop the job tables" || bad "app role can drop job tables ($out)"
 [[ "$(psql "select count(*) > 0 from pg_stat_activity where application_name = 'worker' and usename = 'marketplace_app'")" == t ]] && ok "worker connections: application_name worker, as marketplace_app" || bad "worker application_name or role"
-"${BASE[@]}" exec -T worker sh -c 'test -f dist/index.js && ! test -e src && ! test -e node_modules/better-auth && ! test -e node_modules/@marketplace' && ok "worker image: bundle only, no TypeScript sources, no better-auth, no workspace packages" || bad "worker image layout"
+"${BASE[@]}" exec -T worker sh -c 'test -f dist/index.js && ! test -e src && ! test -e node_modules/@clerk && ! test -e node_modules/@marketplace' && ok "worker image: bundle only, no TypeScript sources, no better-auth, no workspace packages" || bad "worker image layout"
 # End to end: enqueue as the APP role in one transaction (add_job + job_records, what web does), the worker runs it.
 psql "insert into workspaces (name) values ('smoke workspace')" >/dev/null 2>&1
 jid="$(app_psql "with w as (select id from workspaces limit 1), j as (select id from graphile_worker.add_job('system.ping', '{}'::json, max_attempts => 3, priority => 10)), r as (insert into job_records (workspace_id, job_type, queue_job_id, status, priority, max_attempts) select w.id, 'system.ping', j.id::text, 'queued', 10, 3 from w, j returning queue_job_id) select queue_job_id from r" | head -1)"

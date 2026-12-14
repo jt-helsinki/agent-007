@@ -68,7 +68,7 @@ cleanup_started=no
 trap finish EXIT
 
 if [[ "$cleanup_only" == yes ]]; then
-  printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=x\nBETTER_AUTH_SECRET=x\nBETTER_AUTH_URL=http://127.0.0.1:9\n' > "$TENV"
+  printf 'POSTGRES_PASSWORD=x\nAPP_DB_PASSWORD=x\nAPP_URL=http://127.0.0.1:9\n' > "$TENV"
   cleanup_project; echo "throwaway project $target removed"; exit 0
 fi
 
@@ -87,8 +87,7 @@ docker image inspect "$RESTIC_IMAGE" >/dev/null 2>&1 || die "local image $RESTIC
 {
   echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
   echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
-  echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)"
-  echo "BETTER_AUTH_URL=http://127.0.0.1:9"
+  echo "APP_URL=http://127.0.0.1:9"
 } > "$TENV"
 
 rrestic() { rcompose run --rm --no-deps -T restic-restore "$@"; }
