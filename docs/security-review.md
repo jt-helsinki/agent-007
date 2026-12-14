@@ -26,6 +26,15 @@ Trust model: one owner, one workspace, a private network behind Caddy on 127.0.0
 | C-DB | Database | SQL injection, a compromised web process | Parameterised drizzle queries and `sql` templates only; web and worker use the DML-only role `marketplace_app` in Docker; append-only and stock-guard triggers | `packages/db/test/app-role.test.ts`, `invariants.test.ts` | Web and worker share one role, so a compromised web can touch Graphile jobs; the owner role is trusted | F11 (OPEN) |
 | C-SUPPLY | Dependencies, images | Vulnerable or malicious package, base image drift | Exact pins, licence inventory with a deny list, pinned base image tags, no hosted CI (decision #76) | `pnpm licenses:inventory` | `pnpm audit` needs the registry and was NOT run for this review (no network pulls were allowed); base images are pinned by tag, not digest; no `minimumReleaseAge` | F16 (OPEN) |
 
+## Authentication with Clerk (task H12, decision #158)
+
+- **Trust:** the app trusts Clerk completely. Anyone in the owner's Clerk application is authorised and gets the whole workspace; there is no allowlist and no role check (`owner` and `operator` can do the same). The only protection is Clerk's sign-up restriction (closed, invite only), which the code cannot see: if it is opened, or a person is added by mistake, that person can read and change orders, listings, stock and connected marketplace accounts. Accepted by the owner.
+- **Verified address only:** a person Clerk has not shown before is mirrored only if Clerk reports a verified primary e-mail address; an address that belongs to a different Clerk user is refused. A local user without a Clerk id (the Better Auth owner) is linked to the Clerk user with the same verified address.
+- **CSRF:** `src/start.ts` keeps Start's server-function CSRF middleware explicitly (adding `start.ts` removes the automatic one). Raw mutating routes still check the origin (`sameOriginOrRefuse`).
+- **Session lifetime:** Clerk sessions are short-lived signed tokens: a revoked or banned person stays signed in for at most the token lifetime (about a minute; Clerk's setting, not verified here).
+- **Outage:** while Clerk is unreachable a person Clerk has not shown before cannot be admitted (their first sign-in needs one Clerk call), and nobody can sign in.
+- **Test seam:** `installSessionDepsForTests` replaces the Clerk adapters and throws in production.
+
 ## Webhook verification contract (for a future endpoint; none is built)
 
 Before any inbound HTTP endpoint that a marketplace or Telegram calls is added (it must also be added to the allowlists in `server-fn-guard.test.ts` and `security-guard.test.ts`, which is the review step), it must meet all of these, each with a test:

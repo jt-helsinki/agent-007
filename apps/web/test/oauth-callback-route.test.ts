@@ -68,7 +68,7 @@ describe('GET /api/oauth/callback', () => {
     const state = await begin()
     const res = await call(`?code=${code()}&state=${state}`, {})
     expect(res.status).toBe(302)
-    expect(new URL(res.headers.get('location')!).pathname).toBe('/login')
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/sign-in')
     expect((await getDb().select().from(schema.marketplaceOauthStates))[0]!.consumedAt).toBeNull()
   })
   it('refuses a request that is not a document navigation (an image, script or fetch cannot trigger it)', async () => {

@@ -12,6 +12,8 @@ export function strykerConfig(o) {
   return {
     $schema: 'https://raw.githubusercontent.com/stryker-mutator/stryker-js/master/packages/core/schema/stryker-schema.json',
     testRunner: o.runner ?? 'vitest',
+    // Optional: a scoped Vitest config (MUTATE_VITEST_CONFIG=vitest.gate.config.ts) to mutation test one area against its own tests only; unset means the workspace's vitest.config.ts.
+    ...(process.env.MUTATE_VITEST_CONFIG && (o.runner ?? 'vitest') === 'vitest' ? { vitest: { configFile: process.env.MUTATE_VITEST_CONFIG } } : {}),
     plugins: o.runner === 'command' ? [] : ['@stryker-mutator/vitest-runner'],
     // Only source: tests, test-support, generated files and migrations are excluded by `exclude` (per workspace).
     mutate: [...o.mutate, ...(o.exclude ?? []).map((g) => `!${g}`)],

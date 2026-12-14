@@ -84,13 +84,13 @@ describe('database conventions (catalog)', () => {
 })
 
 describe('one workspace (decision #11)', () => {
-  it('refuses a second workspace row, like user_single_owner refuses a second user', async () => {
+  it('refuses a second workspace row; several users are allowed since Clerk (decision #158)', async () => {
     await resetTables(pool)
     await newWorkspace(db)
     await expectDbError(newWorkspace(db), { code: PG.unique, constraint: 'workspaces_single' })
     await resetTables(pool)
     await newUser(db)
-    await expectDbError(newUser(db), { code: PG.unique, constraint: 'user_single_owner' })
+    await expect(newUser(db)).resolves.toBeTruthy() // user_single_owner was dropped by migration 0023
     await resetTables(pool)
   })
 })

@@ -7,6 +7,8 @@
 export const ADVISORY_LOCKS = {
   /** `ensureWorkspaceForOwner`: serialises the first creation of the workspace and owner membership (transaction-level). */
   ensureWorkspace: 7_403_101,
+  /** `mirrorClerkUser` (task H12): serialises creating or linking a local user for a Clerk user and its workspace membership (transaction-level). */
+  clerkMirror: 7_403_141,
   /** Telegram grouping (C02): serialises one chat's incoming messages and commands (transaction-level, second key = hash of workspace and chat). */
   telegramChat: 7_403_131,
   /** Telegram ingress (C01): serialises the persist-and-advance-offset transaction of the poller (transaction-level, single bigint key). The one-poller rule itself is the worker's single-instance lock. */

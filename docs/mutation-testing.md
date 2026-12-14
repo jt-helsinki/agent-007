@@ -149,6 +149,10 @@ A Docker/Postgres outage interrupted this phase once; everything below was measu
 
 `packages/db/test/ai-suggestions-boundaries.test.ts` (27 tests, real PostgreSQL, generations seeded directly, no provider): payload parsing limits, AI availability, the overview states, apply (stale, conflict, unavailable, unchanged), dismiss, request and withdraw, the audited version chain and fail-closed behaviour. Score 0 (no db-level test) to **88.1** (408 of 463); the db aggregate with this file included was **93.58**, still above `thresholds.break` 93. The file is in the db per-file list: `MUTATE_CONCURRENCY=3 pnpm exec stryker run --force --mutate src/ai-suggestions.ts` (about 2 min).
 
+### Clerk gate and mirror (task H12)
+
+New code, scored on its own: `packages/db/src/clerk-users.ts` **100.00** (66 killed, 0 survived; `pnpm mutate:db --mutate src/clerk-users.ts`) and `apps/web/src/server/session-user.ts` plus `clerk-identity.ts` **100.00** (66 killed, 0 survived). Three equivalent mutants in `clerk-users.ts` (existence-only selects) are ignored with a named mutator and a reason. The web files are run against their own tests only, with a scoped Vitest config: `MUTATE_VITEST_CONFIG=vitest.gate.config.ts pnpm mutate:web --mutate src/server/session-user.ts,src/server/clerk-identity.ts` (`stryker.base.mjs` reads `MUTATE_VITEST_CONFIG`; unset means the workspace's `vitest.config.ts`). **The full web mutation run does not start today**: older tests read repository files by relative paths that do not exist in Stryker's sandbox (`security-guard.test.ts` was one, fixed here; a code-to-sentence test that reads `apps/worker` is another), so the aggregate figure below predates them.
+
 ### Web (`apps/web`)
 
 Mutated: `src/server/**` and `src/lib/**`. **Not mutated, documented exclusion:** components, hooks, routes, collections and the generated route tree (not in `mutate`): the jsdom DOM tests there assert rendering, not rules, and each one is slow. `ignoreStatic: true`, as for db.

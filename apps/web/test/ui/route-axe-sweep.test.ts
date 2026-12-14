@@ -34,6 +34,8 @@ export const AXE_TESTS: Record<string, string[]> = {
 /** Route id -> why it renders no screen of its own. */
 export const EXEMPT: Record<string, string> = {
   '/_authed': 'layout route: the app shell, whose navigation and account menu have their own axe check (app-shell-nav.test.tsx), and a session guard',
+  '/sign-in/$': "Clerk's prebuilt <SignIn /> component (task H12, decision #158): Clerk renders and owns that UI; the route only centres it, so there is no app markup to test",
+  '/sign-up/$': "Clerk's prebuilt <SignUp /> component (task H12): same; sign-ups are also closed in the Clerk dashboard",
   '/api/health': 'raw API route (JSON, no DOM)',
   '/api/auth/$': 'raw API route (Better Auth handler, no DOM)',
   '/api/exports/$id': 'raw API route (CSV download, no DOM)',

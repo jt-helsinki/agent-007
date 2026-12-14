@@ -21,6 +21,8 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
+  /** Task H12 (decision #158): the Clerk user id (`user_...`) of a person who signs in through Clerk. NULL for a user created by Better Auth (removed in H13). The local row is a MIRROR: it owns the uuid every other table references. */
+  clerkUserId: text("clerk_user_id").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()

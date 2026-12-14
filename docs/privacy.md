@@ -36,6 +36,10 @@ Scope: what personal data this system stores, where it must never go, and what i
 - Backups: a Restic snapshot holds the whole database, so `buyer_ref`, password hashes and sessions travel with it (`docs/backup.md`, *Personal data and retention*). An erasure in the live database does not reach older snapshots until they age out under `--prune` retention (default 48 hourly, 30 daily, 12 weekly, 12 monthly: up to a year).
 - AI: provider is fixtures only (decision #15); no product photo or buyer data leaves the machine today. `ai_generations.raw_response` exists and is empty for fixtures; its retention must be decided with the first real provider (H04-F13, decision #127).
 
+## Clerk, a third party that holds login data (task H12, decision #158)
+
+People sign in through Clerk (clerk.com). Clerk holds each person's e-mail address, name, authentication factors and sign-in metadata (device, IP, time). The app copies only the e-mail address and name into its own `user` table (plus Clerk's user id), and it sends Clerk nothing about products, orders or buyers. No buyer data goes to Clerk. While Clerk is unavailable nobody can sign in. Sign-ups are closed in the Clerk dashboard (the owner's setting; the code cannot verify it): anyone in that Clerk application can use the whole app. Clerk's own terms, location of processing and retention were NOT reviewed here.
+
 ## Where buyer data must not go
 
 Event payloads, audit `change`, job payloads, `job_records` and `job_retry_events`, notification `params`, log lines, adapter errors (`adapterError()` redacts emails and tokens), reconciliation snapshots, DTOs of the reports. Tests: `order-ingestion.test.ts` (payloads), `notifications.test.ts` (rows hold ids and counts), `redact.test.ts` in the integrations package, the logging review in `docs/security-review.md`.

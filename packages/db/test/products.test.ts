@@ -21,7 +21,7 @@ beforeEach(() => resetTables(pool))
 
 async function setup() {
   const ws = await newWorkspace(db)
-  // user_single_owner allows ONE user: every workspace in this file shares it.
+  // Every workspace in this file shares one user.
   const user = (await db.select().from(s.user).limit(1))[0] ?? (await newUser(db))
   const base = { workspaceId: ws.id, actorUserId: user.id }
   return { ws, user, base }

@@ -41,12 +41,11 @@ describe('workspaces and memberships', () => {
     })
   })
   it('refuses a second owner in one workspace', async () => {
-    // user_single_owner allows one user row, so the index is dropped inside a transaction that is always rolled back.
+    // Inside a transaction that is always rolled back.
     const ws = await newWorkspace(db)
     const client = await pool.connect()
     try {
       await client.query('begin')
-      await client.query('drop index user_single_owner')
       const users = await client.query(`insert into "user" (name, email) values ('A', 'a@example.test'), ('B', 'b@example.test') returning id`)
       await client.query(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'owner')`, [ws.id, users.rows[0].id])
       await client.query(`insert into memberships (workspace_id, user_id, role) values ($1, $2, 'operator')`, [ws.id, users.rows[1].id]) // other roles may repeat
@@ -59,9 +58,12 @@ describe('workspaces and memberships', () => {
       client.release()
     }
   })
-  it('keeps the single-owner index on the user table (decision #75)', async () => {
-    await newUser(db)
-    await expectDbError(newUser(db), { code: PG.unique, constraint: 'user_single_owner' })
+  it('allows several users (decision #158) but a Clerk user id and an e-mail address belong to one user', async () => {
+    await pool.query(`insert into "user" (name, email, clerk_user_id) values ('A', 'a@example.test', 'user_clerk_a')`)
+    await expect(pool.query(`insert into "user" (name, email, clerk_user_id) values ('B', 'b@example.test', 'user_clerk_b')`)).resolves.toBeTruthy()
+    await expect(pool.query(`insert into "user" (name, email) values ('C', 'c@example.test'), ('D', 'd@example.test')`)).resolves.toBeTruthy() // Better Auth users have no Clerk id
+    await expectDbError(pool.query(`insert into "user" (name, email, clerk_user_id) values ('E', 'e@example.test', 'user_clerk_a')`), { code: PG.unique, constraint: 'user_clerk_user_id_unique' })
+    await expectDbError(pool.query(`insert into "user" (name, email) values ('F', 'a@example.test')`), { code: PG.unique })
   })
   it('refuses rows that point at a missing workspace', async () => {
     await expectDbError(

@@ -1,3 +1,4 @@
+import { ClerkProvider } from '@clerk/tanstack-react-start';
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts, useRouter } from '@tanstack/react-router'
 import { RouterProvider } from 'react-aria-components'
 import appCss from '@/styles/globals.css?url'
@@ -28,12 +29,14 @@ function RootDocument() {
         <HeadContent />
       </head>
       <body className="bg-primary text-primary">
-        {/* Links and buttons with an href from the component library navigate through the router (no full page load). */}
-        <RouterProvider navigate={(to) => router.history.push(String(to))} useHref={(to) => router.history.createHref(String(to))}>
+        <ClerkProvider>
+          {/* Links and buttons with an href from the component library navigate through the router (no full page load). */}
+          <RouterProvider navigate={(to) => router.history.push(String(to))} useHref={(to) => router.history.createHref(String(to))}>
           <Outlet />
-        </RouterProvider>
-        <Scripts />
+          </RouterProvider>
+          <Scripts />
+        </ClerkProvider>
       </body>
     </html>
-  )
+  );
 }
