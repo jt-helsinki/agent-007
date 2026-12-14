@@ -1,0 +1,1 @@
+ALTER TABLE "marketplace_oauth_states" ALTER COLUMN "session_id" SET DATA TYPE text;

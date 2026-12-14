@@ -17,13 +17,11 @@ const routes = sources(join(web, 'routes')).filter((f) => /\bserver\s*:/.test(f.
 describe('raw HTTP routes: methods and origin check', () => {
   // The only raw routes that change state. Adding one is a security decision: it must call routeContext(request, { mutating: true }).
   const MUTATING_ROUTES = new Set(['apps/web/src/routes/api.products.$productId.images.ts'])
-  // Better Auth's own endpoints (their origin check is Better Auth's and is tested in auth.test.ts).
-  const BETTER_AUTH_ROUTE = 'apps/web/src/routes/api/auth/$.ts'
   // The only GET route that changes state (it consumes a one-time OAuth state): see api.oauth.callback.ts and oauth-callback-route.test.ts.
   const STATE_CHANGING_GET = new Set(['apps/web/src/routes/api.oauth.callback.ts'])
 
   it('finds the routes it is meant to check', () => {
-    expect(routes.length).toBeGreaterThanOrEqual(6)
+    expect(routes.length).toBeGreaterThanOrEqual(5)
   })
 
   it('no route declares a method other than GET or POST, and POST appears only on the reviewed routes', () => {
@@ -32,7 +30,7 @@ describe('raw HTTP routes: methods and origin check', () => {
       const methods = [...handlers.matchAll(/\b(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|ANY)\s*:/g)].map((m) => m[1]!)
       expect(methods.length, `${path}: could not read the handler methods`).toBeGreaterThan(0)
       for (const method of methods) expect(['GET', 'POST'], `${path}: ${method}`).toContain(method)
-      if (methods.includes('POST')) expect(path === BETTER_AUTH_ROUTE || MUTATING_ROUTES.has(path), `${path} handles POST but is not a reviewed mutating route`).toBe(true)
+      if (methods.includes('POST')) expect(MUTATING_ROUTES.has(path), `${path} handles POST but is not a reviewed mutating route`).toBe(true)
     }
   })
 
@@ -46,7 +44,7 @@ describe('raw HTTP routes: methods and origin check', () => {
 
   it('every other data route is read-only (mutating: false) except the documented OAuth callback', () => {
     for (const { path, text } of routes) {
-      if (path === BETTER_AUTH_ROUTE || MUTATING_ROUTES.has(path) || !/routeContext\(/.test(text)) continue
+      if (MUTATING_ROUTES.has(path) || !/routeContext\(/.test(text)) continue
       expect(text, path).toMatch(/mutating: false/)
       if (STATE_CHANGING_GET.has(path)) {
         // The compensating controls of the one cross-site GET: Fetch Metadata, session, and a fixed-code redirect (the state check itself is tested in accounts.core.test.ts).
@@ -57,7 +55,7 @@ describe('raw HTTP routes: methods and origin check', () => {
 
   it('sameOriginOrRefuse compares against the configured origin only (never a request-derived value)', () => {
     const text = stripComments(readFileSync(join(web, 'server/route-auth.ts'), 'utf8'))
-    expect(text).toMatch(/request\.headers\.get\('origin'\) === authUrl\(\)/)
+    expect(text).toMatch(/request\.headers\.get\('origin'\) === appUrl\(\)/)
   })
 })
 

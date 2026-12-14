@@ -6,7 +6,7 @@ For the person who runs this system: one owner, one host, one Docker Compose sta
 
 | Page | Read it when |
 |---|---|
-| [setup-and-first-run.md](setup-and-first-run.md) | You are installing, starting the stack for the first time or creating the owner. |
+| [setup-and-first-run.md](setup-and-first-run.md) | You are installing, starting the stack for the first time or signing in for the first time. |
 | [credentials-and-keys.md](credentials-and-keys.md) | You handle a secret: the vault key, the Restic password, the Telegram bot, a marketplace account. Includes rotation. |
 | [mac-host.md](mac-host.md) | The host is a Mac: start at boot, sleep, power, network changes, what the app shows afterwards. |
 | [linux-and-cloud.md](linux-and-cloud.md) | The host is Linux or a cloud VM: what differs and what is not decided yet. |
@@ -24,7 +24,7 @@ Deeper reference lives in the topic documents: [backup](../backup.md), [credenti
 |---|---|---|
 | App URL (Docker stack) | `http://127.0.0.1:8088` (exactly this origin; `localhost` is refused with 421) | `compose.yaml`, `infrastructure/proxy/Caddyfile` |
 | Dev server (not Docker) | `http://localhost:3000` | README |
-| Proxy port override | `PROXY_PORT` (then `BETTER_AUTH_URL` must be `http://127.0.0.1:<PROXY_PORT>`) | `compose.yaml` |
+| Proxy port override | `PROXY_PORT` (then `APP_URL` must be `http://127.0.0.1:<PROXY_PORT>`) | `compose.yaml` |
 | Database on the host (dev override only) | `127.0.0.1:5433` (override `POSTGRES_PORT`) | `compose.dev.yaml` |
 | Compose project name | `marketplace-manager` | `compose.yaml` |
 | Services | `postgres`, `migrate` (one shot), `web`, `worker`, `proxy`; `backup` and `restic-restore` only with their profile | `compose.yaml`, `compose.backup.yaml` |

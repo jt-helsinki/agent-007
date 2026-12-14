@@ -129,7 +129,7 @@ describe('getSessionUser', () => {
     }
   })
 
-  it('the unit under test never imports Better Auth (the legacy session lives in the test setup only)', async () => {
+  it('the unit under test never imports an auth library other than through clerk-identity.ts', async () => {
     const { readFileSync } = await import('node:fs')
     for (const file of ['src/server/session-user.ts', 'src/server/clerk-identity.ts']) expect(readFileSync(file, 'utf8')).not.toMatch(/better-auth|from '\.\.\/auth'/)
   })

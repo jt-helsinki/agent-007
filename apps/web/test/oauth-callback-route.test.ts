@@ -1,18 +1,17 @@
 // GET /api/oauth/callback (task M03) as a raw route: real Request objects, a real session cookie, real PostgreSQL, the in-process MOCK provider.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { getDb, schema } from '@marketplace/db'
-import { createAuth } from '../src/auth'
 import { Route } from '../src/routes/api.oauth.callback'
 import { accountDeps } from '../src/server/accounts'
 import { beginAccountAuthCore } from '../src/server/accounts.core'
 import { isTopLevelNavigation } from '../src/server/route-auth'
 import { getSessionUser } from '../src/server/session-user'
 import { beginAccountAuthInput } from '../src/server/account-schemas'
-import { owner, sessionCookie } from './auth-test-helpers'
+import { testClerkId, testCookie } from './auth-test-helpers'
 import { resetAll, restoreSingleWorkspace, seedOwner } from './product-test-helpers'
 
 const handler = (Route.options as any).server.handlers.GET as (a: { request: Request }) => Promise<Response>
-const ORIGIN = process.env.BETTER_AUTH_URL!
+const ORIGIN = process.env.APP_URL!
 let cookie: string
 let ctx: { userId: string; sessionId: string; workspace: Awaited<ReturnType<typeof seedOwner>>['workspace'] }
 let n = 0
@@ -20,9 +19,7 @@ let n = 0
 beforeEach(async () => {
   await resetAll()
   const seeded = await seedOwner()
-  const response = await createAuth({ allowSignUp: false }).api.signInEmail({ body: { email: owner.email, password: owner.password }, asResponse: true })
-  cookie = sessionCookie(response).pair
-  // sign-up also opened a session: take the one this cookie belongs to
+  cookie = testCookie(testClerkId())
   const session = (await getSessionUser(new Headers({ cookie })))!
   ctx = { userId: seeded.userId, sessionId: session.sessionId, workspace: seeded.workspace }
 })

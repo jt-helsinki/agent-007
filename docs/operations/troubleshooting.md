@@ -49,9 +49,9 @@ Not available: cancelling a task, changing priority or schedule, re-queuing a ta
 | `openssl is required...` | `openssl` missing on the host | `command -v openssl` | Install it. |
 | Stack does not start; `migrate` exited | A migration or the role step failed; or `APP_DB_PASSWORD` is empty ("migrate refuses to run without it") | `docker compose ... logs migrate` | Fix the cause. Run `pnpm stack:init` so the empty secret is generated. Do not edit applied migrations. |
 | Browser shows 421 | You opened `localhost` or an IP other than `127.0.0.1` | The address bar | Use exactly `http://127.0.0.1:8088` (or your `PROXY_PORT`). |
-| Sign-in refused / "trusted origin" | `BETTER_AUTH_URL` is not the origin you opened | `BETTER_AUTH_URL` in `stack.env` | Make it `http://127.0.0.1:<PROXY_PORT>`, then `pnpm stack:up`. |
-| Web will not start: "BETTER_AUTH_SECRET is not set / too short / placeholder" | Empty or short secret | `docker compose ... logs web` | `pnpm stack:init` fills an empty one; otherwise set 32+ characters. `BETTER_AUTH_SECRETS` (plural) set also refuses to start: unset it. |
-| Web: "BETTER_AUTH_URL must be https in production" | `NODE_ENV=production` with an http, non-loopback origin | | Use https, or loopback only. |
+| State-changing requests refused (403) | `APP_URL` is not the origin you opened | `APP_URL` in `stack.env` | Make it `http://127.0.0.1:<PROXY_PORT>`, then `pnpm stack:up`. |
+| Every web request fails or the sign-in page is blank | `CLERK_SECRET_KEY` or `VITE_CLERK_PUBLISHABLE_KEY` missing; the publishable key is read at BUILD time, so it must be set before the image is built | `docker compose ... logs web`; the keys in `stack.env` (names only) | Set both from the Clerk dashboard, then `pnpm stack:up` (rebuilds the image). |
+| Web: "APP_URL must be https in production" | `NODE_ENV=production` with an http, non-loopback origin | | Use https, or loopback only. |
 | Worker exits at start with a `ConfigError` | A variable is malformed: `TELEGRAM_BOT_TOKEN` shape, `TELEGRAM_ALLOWED_USER_IDS` missing with a token, `TELEGRAM_MODE=webhook` (not built), `TELEGRAM_API_BASE` set in production, `MARKETPLACE_CREDENTIAL_KEYS` malformed, an integer variable out of range | `docker compose ... logs worker` (the message names the variable, never the value) | Fix it in `stack.env`, `pnpm stack:up`. |
 | Worker exits 1 and restarts repeatedly | A second worker holds the single-instance database lock (waits 45 s), or its lock connection dropped | `docker compose ... ps`; look for a stray second stack or a worker run by hand against the same database | Run exactly one worker. A dropped connection is recovered by the restart. |
 | Worker container unhealthy | Heartbeat file older than 90 s | `docker compose ... ps`, worker log | Restart the worker service. |
@@ -159,7 +159,7 @@ No messages appear in the app: with no bot token configured the download job res
 | Connection result `state_expired`, `state_invalid`, `state_used` | Took over 10 minutes, a different browser session, or reused link | Start again |
 | `account_exists` | Already connected | Use Reconnect |
 | `account_mismatch` | Reconnecting a different provider account | Sign in to the original account |
-| `redirect_mismatch` | The return address differs from `<BETTER_AUTH_URL>/api/oauth/callback` | Start again from this page; check `BETTER_AUTH_URL` |
+| `redirect_mismatch` | The return address differs from `<APP_URL>/api/oauth/callback` | Start again from this page; check `APP_URL` |
 | `provider_not_connectable` | API-key provider such as `mock_ledger` | Not connectable from the UI |
 | Account health "Sign-in needed" with reason `token_expired`, `refresh_refused`, `refresh_unsupported`, `refresh_not_stored`, `credential_missing` | The sign-in expired and could not be renewed | Reconnect |
 | `scope_missing` | The marketplace did not grant every permission | Reconnect and grant them |
@@ -175,7 +175,7 @@ No messages appear in the app: with no bot token configured the download job res
 | Restore comparison fails on row counts | The backup ran without `--quiesce` while the app wrote | Re-run with `bash scripts/backup.sh --quiesce` |
 | Restore stops: a local image is missing | It never builds or pulls | Build the stack on this host first (`pnpm stack:up`) |
 | Backup "Permission denied" on the repository or password file (Linux) | Not owned by uid 1000 | `sudo chown 1000:1000` the paths |
-| Cannot sign in as the owner | Owner lost | Operator action on the database; no web page exists |
+| Cannot sign in | Not invited in Clerk, or the Clerk account is lost | Clerk dashboard (users, invitations) | Invite or recover the account in Clerk; the app has no password or recovery page. A person Clerk lets in but whose primary e-mail is unverified is refused by the app. |
 
 ## Still stuck
 

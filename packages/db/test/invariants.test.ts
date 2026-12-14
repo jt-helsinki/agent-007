@@ -61,7 +61,7 @@ describe('workspaces and memberships', () => {
   it('allows several users (decision #158) but a Clerk user id and an e-mail address belong to one user', async () => {
     await pool.query(`insert into "user" (name, email, clerk_user_id) values ('A', 'a@example.test', 'user_clerk_a')`)
     await expect(pool.query(`insert into "user" (name, email, clerk_user_id) values ('B', 'b@example.test', 'user_clerk_b')`)).resolves.toBeTruthy()
-    await expect(pool.query(`insert into "user" (name, email) values ('C', 'c@example.test'), ('D', 'd@example.test')`)).resolves.toBeTruthy() // Better Auth users have no Clerk id
+    await expect(pool.query(`insert into "user" (name, email) values ('C', 'c@example.test'), ('D', 'd@example.test')`)).resolves.toBeTruthy() // a row from before Clerk has no Clerk id
     await expectDbError(pool.query(`insert into "user" (name, email, clerk_user_id) values ('E', 'e@example.test', 'user_clerk_a')`), { code: PG.unique, constraint: 'user_clerk_user_id_unique' })
     await expectDbError(pool.query(`insert into "user" (name, email) values ('F', 'a@example.test')`), { code: PG.unique })
   })
@@ -194,8 +194,7 @@ describe('no cascading delete from products or orders to history (ON DELETE REST
   it('uses no CASCADE foreign key on any business table', async () => {
     const { rows } = await pool.query(`
       select conrelid::regclass::text as tbl, conname from pg_constraint
-      where contype = 'f' and confdeltype in ('c', 'n', 'd') and connamespace = 'public'::regnamespace
-        and conrelid::regclass::text not in ('session', 'account')`)
+      where contype = 'f' and confdeltype in ('c', 'n', 'd') and connamespace = 'public'::regnamespace`)
     expect(rows).toEqual([])
   })
 })

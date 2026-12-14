@@ -15,10 +15,9 @@ applyPerWorkerTestDatabase() // mutation runs only (task C10): one database per 
 // marketplace_test or marketplace_test_<suffix>.
 
 export function testEnv(mode = 'test'): Record<string, string> {
-  // Fixed, obviously fake auth settings: tests never depend on (or read) the real secret in apps/web/.env.
+  // Fixed, obviously fake settings: tests never depend on (or read) the real values in apps/web/.env.
   const auth = {
-    BETTER_AUTH_SECRET: 'test-only-secret-not-for-real-use-0123456789abcdef',
-    BETTER_AUTH_URL: 'http://localhost:3000',
+    APP_URL: 'http://localhost:3000',
     // Obviously fake credential keys (task M03): `id:base64` of 32 bytes. Never a real key.
     MARKETPLACE_CREDENTIAL_KEYS: `k1:${'U'.repeat(43)}=`,
   }

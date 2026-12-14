@@ -1,5 +1,5 @@
 import { getDb } from '@marketplace/db'
-import { authUrl } from '../config'
+import { appUrl } from '../config'
 import { toPublicError } from './public-errors'
 import type { Ctx } from './ctx'
 import { getSessionUser } from './session-user'
@@ -12,11 +12,11 @@ import { resolveWorkspace } from './workspace'
 const json = (status: number, error: string) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } })
 
 /**
- * For routes that change data: a request with a cookie must come from this app's own origin (BETTER_AUTH_URL), like the CSRF checks
- * of Better Auth and of Start's server functions. A missing, `null` or foreign Origin is refused with 403.
+ * For routes that change data: a request with a cookie must come from this app's own origin (APP_URL), like the CSRF check
+ * of Start's server functions (src/start.ts). A missing, `null` or foreign Origin is refused with 403.
  */
 export function sameOriginOrRefuse(request: Request): Response | null {
-  return request.headers.get('origin') === authUrl() ? null : json(403, 'forbidden_origin')
+  return request.headers.get('origin') === appUrl() ? null : json(403, 'forbidden_origin')
 }
 
 /**
@@ -25,7 +25,7 @@ export function sameOriginOrRefuse(request: Request): Response | null {
  */
 export async function routeContext(request: Request, options: { mutating: boolean }): Promise<{ ctx: Ctx } | { response: Response }> {
   try {
-    // Inside the try: a missing or invalid BETTER_AUTH_URL (authUrl() throws) becomes a redacted 500, not an unhandled error.
+    // Inside the try: a missing or invalid APP_URL (appUrl() throws) becomes a redacted 500, not an unhandled error.
     if (options.mutating) {
       const refused = sameOriginOrRefuse(request)
       if (refused) return { response: refused }

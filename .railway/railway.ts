@@ -16,8 +16,9 @@ export default defineRailway(() => {
     replicas: 1,
     env: {
       DATABASE_URL: preserve(), // the application role (marketplace_app), not the owner
-      BETTER_AUTH_SECRET: preserve(),
-      BETTER_AUTH_URL: preserve(), // the public https origin of this service
+      CLERK_SECRET_KEY: preserve(), // the Clerk instance's secret key (sk_...): set by hand, never in this file
+      VITE_CLERK_PUBLISHABLE_KEY: preserve(), // pk_...: public, but ALSO a Docker build argument (Railway passes service variables to the build)
+      APP_URL: preserve(), // the public https origin of this service
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
@@ -42,7 +43,7 @@ export default defineRailway(() => {
       RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "30", // Railway's default is 0: the old worker would get SIGTERM then SIGKILL at once. 30 s covers its graceful shutdown (up to 20 s)
       DATABASE_URL: preserve(), // the application role
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
-      APP_URL: preserve(), // the same https origin as web's BETTER_AUTH_URL
+      APP_URL: preserve(), // the same https origin as web's APP_URL
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
       S3_ENDPOINT: preserve(),

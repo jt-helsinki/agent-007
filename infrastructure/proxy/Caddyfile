@@ -7,7 +7,7 @@
 }
 
 :8080 {
-	# Host check: the dev origin is http://127.0.0.1 (BETTER_AUTH_URL). Any other Host gets 421 Misdirected Request.
+	# Host check: the dev origin is http://127.0.0.1 (APP_URL). Any other Host gets 421 Misdirected Request.
 	# The real hostnames are decision #69; replace this with them there. (Caddy compares the host name only, so the
 	# port does not matter.)
 	@wrong_host not host 127.0.0.1

@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { CredentialVault, Keyring, getDb, type WorkspaceInfo } from '@marketplace/db'
 import { createProviderCatalog, type ProviderCatalog } from '@marketplace/integrations/providers'
-import { authUrl, credentialKeysRaw } from '../config'
+import { appUrl, credentialKeysRaw } from '../config'
 import { requireAuth } from './auth-middleware'
 import { mapErrors } from './fn-errors'
 import * as A from './accounts.core'
@@ -20,7 +20,7 @@ const providerCatalog = (): ProviderCatalog => (catalog ??= createProviderCatalo
 export function accountDeps(): A.AccountDeps {
   const db = getDb()
   const keyring = Keyring.fromEnv(credentialKeysRaw())
-  return { db, keyring, vault: new CredentialVault(db, keyring), catalog: providerCatalog(), redirectUri: () => `${authUrl()}/api/oauth/callback` }
+  return { db, keyring, vault: new CredentialVault(db, keyring), catalog: providerCatalog(), redirectUri: () => `${appUrl()}/api/oauth/callback` }
 }
 
 const ctxOf = (context: { user: { id: string; sessionId: string }; workspace: WorkspaceInfo }) => ({ userId: context.user.id, sessionId: context.user.sessionId, workspace: context.workspace })

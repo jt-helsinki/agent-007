@@ -9,7 +9,7 @@ export type WorkerHeartbeat = z.infer<typeof workerHeartbeatSchema>
 
 /**
  * Upserts `settings['worker.heartbeat']` = `{ at, version }` with the DATABASE clock. The settings table is per workspace, so this
- * writes nothing (returns false) until the workspace row exists (it is created at first-run setup).
+ * writes nothing (returns false) until the workspace row exists (it is created at the first sign-in, `mirrorClerkUser`).
  */
 export async function writeWorkerHeartbeat(db: Db, version: string): Promise<boolean> {
   const { rows } = await db.execute(sql`

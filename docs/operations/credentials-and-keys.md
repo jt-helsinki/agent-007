@@ -8,7 +8,7 @@ Never print, paste into a chat, commit or copy into a worktree any value on this
 |---|---|---|---|---|---|
 | Marketplace credential key ring | `MARKETPLACE_CREDENTIAL_KEYS` in `infrastructure/docker/stack.env` | `pnpm stack:init` (as `k1:`, only when empty) | `web` and `worker` only | **No, on purpose** | Every stored marketplace token is unreadable; every account must be reconnected (remote listings are untouched). Not recoverable. |
 | Restic repository password | file `infrastructure/docker/backup.password` (path in `BACKUP_PASSWORD_FILE` of `backup.env`) | `pnpm backup:init` | the `backup` and `restic-restore` containers, read-only file mount | No | Every backup is unreadable. Not recoverable. |
-| Session secret | `BETTER_AUTH_SECRET` | `pnpm stack:init` (when empty) | `web` only | No | No data lost; existing sessions stop verifying and the owner signs in again (read from Better Auth's source, not tested end to end). |
+| Clerk secret key | `CLERK_SECRET_KEY` (and the public `VITE_CLERK_PUBLISHABLE_KEY`) | you, from the Clerk dashboard | `web` only | No (not data) | Nobody can sign in until it is set again; it can be re-issued in the Clerk dashboard. No data lost. |
 | Database owner password | `POSTGRES_PASSWORD` | you (dev default `dev_only_password`) | `postgres` and `migrate` only | No | A restore uses fresh random passwords, so restores work without it. A rebuilt live stack needs a new one. |
 | App role password | `APP_DB_PASSWORD` | `pnpm stack:init` (when empty) | `web`, `worker`; applied to the role by `migrate` | No | Set a new one and run `pnpm stack:up`. |
 | Telegram bot token | `TELEGRAM_BOT_TOKEN` | you (BotFather) | `worker` only | No | Create a new token; Telegram capture is off until then. |
@@ -74,13 +74,13 @@ Today only the two mock providers (`mock`, `mock_ledger`) exist. They are regist
 Connecting, in **Settings > Marketplace accounts**:
 
 1. Press **Add account**, pick the provider, choose the environment (`mock`, `sandbox` or `production`, called Live; never preselected; Live needs an explicit confirmation), a region if the provider needs one, and a label.
-2. The app builds an authorisation address and sends the browser to the provider. The redirect URI is always `<BETTER_AUTH_URL>/api/oauth/callback`, built on the server. The attempt is valid for 10 minutes and for the same browser session.
+2. The app builds an authorisation address and sends the browser to the provider. The redirect URI is always `<APP_URL>/api/oauth/callback`, built on the server. The attempt is valid for 10 minutes and for the same browser session.
 3. The provider returns to `/api/oauth/callback?code=...&state=...`. The app stores the credential encrypted, creates the account **turned off**, and redirects into `/settings` with a fixed result code. Turn it on as a separate step after checking the details.
 4. A refusal shows one of the fixed sentences in `apps/web/src/lib/accounts.ts` (for example `state_expired`: start again; `vault_unconfigured`: the key ring is empty; `account_exists`: use Reconnect).
 
-For the mock the authorisation address is a placeholder host (`https://mock.example.test/authorize?state=...`), which serves no consent screen. Completing a mock connection by hand means opening `<BETTER_AUTH_URL>/api/oauth/callback?code=mock-code-0001&state=<the state from that address>` in the same signed-in browser within 10 minutes. That path follows the code and its tests (`apps/web/test/oauth-callback-route.test.ts`); **it was not run in a browser for this guide (unverified)**.
+For the mock the authorisation address is a placeholder host (`https://mock.example.test/authorize?state=...`), which serves no consent screen. Completing a mock connection by hand means opening `<APP_URL>/api/oauth/callback?code=mock-code-0001&state=<the state from that address>` in the same signed-in browser within 10 minutes. That path follows the code and its tests (`apps/web/test/oauth-callback-route.test.ts`); **it was not run in a browser for this guide (unverified)**.
 
-When a real provider exists you will have to register `<BETTER_AUTH_URL>/api/oauth/callback` as a redirect URI in the provider's developer console, and `BETTER_AUTH_URL` must then be the public https origin. Real eBay and Etsy adapters are not built (see [adapter-authors.md](adapter-authors.md)), so there is no real credential procedure yet. No live marketplace write is allowed without explicit owner authorisation (`AGENTS.md`, *Hard rules*).
+When a real provider exists you will have to register `<APP_URL>/api/oauth/callback` as a redirect URI in the provider's developer console, and `APP_URL` must then be the public https origin. Real eBay and Etsy adapters are not built (see [adapter-authors.md](adapter-authors.md)), so there is no real credential procedure yet. No live marketplace write is allowed without explicit owner authorisation (`AGENTS.md`, *Hard rules*).
 
 Disconnect revokes locally only: credentials are deleted, the account is disabled, remote listings stay live, and the provider-side grant is not revoked (no provider call). The dialog requires an acknowledgement and shows how many listings may still be live.
 
@@ -92,4 +92,4 @@ Health shown on an account card (`healthy`, `degraded`, `failing`, `reauth_requi
 |---|---|---|
 | `APP_DB_PASSWORD` | Change the value in `stack.env`, run `pnpm stack:up`; `migrate` applies it to the role on every run (README, *Docker stack*). URL-safe characters only (`A-Za-z0-9._~-`), 16+ characters for production, different from the owner password. | From README and compose; not run for this guide |
 | `POSTGRES_PASSWORD` | Applied only when the data volume is first created. Changing it in `stack.env` does **not** change the database; also run `ALTER USER` in Postgres or recreate the volume. The exact `ALTER USER` steps are **unverified**. | Compose comments only |
-| `BETTER_AUTH_SECRET` | Change in `stack.env`, `pnpm stack:up`; the owner signs in again. | Source reading only |
+| `CLERK_SECRET_KEY` | Re-issue the key in the Clerk dashboard, change it in `stack.env`, `pnpm stack:up`; sessions are Clerk's and are not affected. | Not run (unverified) |

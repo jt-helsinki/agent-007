@@ -7,16 +7,15 @@ import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '@marketplace/db'
-import { createAuth } from '../src/auth'
 import { Route as UploadRoute } from '../src/routes/api.products.$productId.images'
 import { createProductCore } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
-import { owner, sessionCookie } from './auth-test-helpers'
+import { testClerkId, testCookie } from './auth-test-helpers'
 import { resetAll, restoreSingleWorkspace, seedOwner } from './product-test-helpers'
 import { makeVideo } from '../../../packages/storage/test/video-fixtures'
 
 const post = (UploadRoute.options as any).server.handlers.POST as (a: { request: Request; params: { productId: string } }) => Promise<Response>
-const ORIGIN = process.env.BETTER_AUTH_URL!
+const ORIGIN = process.env.APP_URL!
 const MIB = 1024 * 1024
 let cookie: string
 let productId: string
@@ -24,8 +23,7 @@ let productId: string
 beforeEach(async () => {
   await resetAll()
   const ctx = await seedOwner()
-  const response = await createAuth({ allowSignUp: false }).api.signInEmail({ body: { email: owner.email, password: owner.password }, asResponse: true })
-  cookie = sessionCookie(response).pair
+  cookie = testCookie(testClerkId())
   productId = (await createProductCore(getDb(), ctx, createProductInput.parse({ originalTitle: 'Lamp', currency: 'EUR' }))).product.id
 })
 afterAll(async () => {

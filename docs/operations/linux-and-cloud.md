@@ -27,12 +27,13 @@ Same Compose files, same scripts, same ports and same procedures as [setup-and-f
 
 The proxy in the stack is Caddy with `auto_https off`, plain HTTP on container port 8080, a Host check that answers 421 for anything other than `127.0.0.1`, and no certificates (`infrastructure/proxy/Caddyfile`). Public hostnames, TLS and which paths are reachable from outside are open decision **#69**. What the code already requires when that is done:
 
-- `BETTER_AUTH_URL` must be the public **https** origin; the web app refuses an http origin outside loopback when `NODE_ENV=production`, and `compose.prod.yaml` refuses to render without it. It is also the trusted origin and the OAuth redirect base (`<BETTER_AUTH_URL>/api/oauth/callback`).
-- `APP_URL` (worker) should be the same https origin; the preflight refuses a set `APP_URL` that is not https.
+- `APP_URL` must be the public **https** origin; the web app refuses an http origin outside loopback when `NODE_ENV=production`, and `compose.prod.yaml` refuses to render without it. It is also the trusted origin and the OAuth redirect base (`<APP_URL>/api/oauth/callback`).
+- The worker reads the same `APP_URL` for the review link; the preflight refuses a set `APP_URL` that is not https.
+- A production Clerk instance needs a domain you own and live keys (`sk_live_`, `pk_live_`); `pnpm stack:prod-preflight` refuses test keys. `VITE_CLERK_PUBLISHABLE_KEY` is read at image build time.
 - If a second proxy hop is placed in front of Caddy, set `TRUSTED_PROXY_CIDRS` to its network range so the client address resolves correctly (otherwise leave it empty).
 - The Host allowlist in the Caddyfile must be replaced with the real names.
 - The architecture says to expose only what a provider callback needs (the OAuth callback; a webhook is **not built**), never the database, worker or admin ports (`docs/architecture.md` section 11). The OAuth callback is the one raw route with no `Origin` check, by design (`docs/credential-vault.md`).
-- The first-run rule applies: whoever reaches `/setup` first becomes the owner, so create the owner before any exposure (decision #75).
+- There is no first-run window (decision #75 is obsolete): every data route needs a Clerk session, and Clerk lets in only people you invite. Keep sign-ups closed in the Clerk dashboard before any exposure.
 
 ## Cloud VM
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares infrastructure/docker/stack.env for the Docker stack (task F03, I01): creates it from the example if missing and
-# generates BETTER_AUTH_SECRET and APP_DB_PASSWORD (the least-privilege database role's password; URL-safe hex) when they
+# generates APP_DB_PASSWORD (the least-privilege database role's password; URL-safe hex) and MARKETPLACE_CREDENTIAL_KEYS when they
 # are empty. Secrets are written straight into the git-ignored file and are never printed or placed in a process argument
 # list. Safe to re-run: an existing value is left alone.
 # Test seam: STACK_ENV_FILE and STACK_ENV_EXAMPLE override the paths; STACK_INIT_SKIP_GIT_CHECK=1 skips the
@@ -51,9 +51,6 @@ fill_empty() {
   mv "$tmp" "$ENV_FILE"
   echo "generated $key in stack.env (not shown)"
 }
-if grep -Eq '^BETTER_AUTH_SECRET=("")?$' "$ENV_FILE"; then
-  fill_empty BETTER_AUTH_SECRET "$(openssl rand -base64 48 | tr -d '\n')"
-fi
 # Hex is URL-safe (it is embedded in DATABASE_URL) and 48 characters long.
 if grep -Eq '^APP_DB_PASSWORD=("")?$' "$ENV_FILE"; then
   fill_empty APP_DB_PASSWORD "$(openssl rand -hex 24)"

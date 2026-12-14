@@ -5,13 +5,12 @@ import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '@marketplace/db'
-import { createAuth } from '../src/auth'
 import { Route as UploadRoute } from '../src/routes/api.products.$productId.images'
 import { createProductCore } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
 import { tryAcquireVideoUpload, uploadsInFlight, videoUploadsInFlight } from '../src/server/upload-limiter'
 import { ensureRequestTimeout, guardedBody, videoDeadlineMs } from '../src/server/video-stream'
-import { owner, sessionCookie } from './auth-test-helpers'
+import { testClerkId, testCookie } from './auth-test-helpers'
 import { fixture, resetAll, restoreSingleWorkspace, seedOwner } from './product-test-helpers'
 import { makeVideo } from '../../../packages/storage/test/video-fixtures'
 
@@ -22,7 +21,7 @@ vi.mock('../src/server/video-stream', async (original) => {
 })
 
 const post = (UploadRoute.options as any).server.handlers.POST as (a: { request: Request; params: { productId: string } }) => Promise<Response>
-const ORIGIN = process.env.BETTER_AUTH_URL!
+const ORIGIN = process.env.APP_URL!
 let cookie: string
 let productId: string
 
@@ -33,8 +32,7 @@ beforeEach(async () => {
   rmSync(root, { recursive: true, force: true })
   delete (globalThis as { __deadline?: number }).__deadline
   const ctx = await seedOwner()
-  const response = await createAuth({ allowSignUp: false }).api.signInEmail({ body: { email: owner.email, password: owner.password }, asResponse: true })
-  cookie = sessionCookie(response).pair
+  cookie = testCookie(testClerkId())
   productId = (await createProductCore(getDb(), ctx, createProductInput.parse({ originalTitle: 'Lamp', currency: 'EUR' }))).product.id
 })
 afterAll(async () => {

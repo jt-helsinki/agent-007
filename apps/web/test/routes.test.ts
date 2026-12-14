@@ -2,14 +2,13 @@ import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDb } from '@marketplace/db'
-import { createAuth } from '../src/auth'
 import { Route as ServeRoute } from '../src/routes/api.images.$id.$variant'
 import { Route as UploadRoute } from '../src/routes/api.products.$productId.images'
 import { readBodyLimited, TooLargeError } from '../src/server/read-body'
 import { MAX_UPLOADS_IN_FLIGHT, tryAcquireUpload, tryAcquireVideoUpload, uploadsInFlight } from '../src/server/upload-limiter'
 import { createProductCore, type Ctx } from '../src/server/products.core'
 import { createProductInput } from '../src/server/product-schemas'
-import { owner, sessionCookie } from './auth-test-helpers'
+import { testClerkId, testCookie } from './auth-test-helpers'
 import { ebml, makeVideo } from '../../../packages/storage/test/video-fixtures'
 import { fixture, resetAll, restoreSingleWorkspace, secondWorkspace, seedOwner } from './product-test-helpers'
 
@@ -23,7 +22,7 @@ vi.mock('../src/server/storage', async (original) => {
 // PostgreSQL and the real filesystem storage under STORAGE_ROOT.
 const post = (UploadRoute.options as any).server.handlers.POST as (a: { request: Request; params: { productId: string } }) => Promise<Response>
 const get = (ServeRoute.options as any).server.handlers.GET as (a: { request: Request; params: { id: string; variant: string } }) => Promise<Response>
-const ORIGIN = process.env.BETTER_AUTH_URL!
+const ORIGIN = process.env.APP_URL!
 
 let ctx: Ctx
 let cookie: string
@@ -40,8 +39,7 @@ beforeEach(async () => {
   await resetAll()
   cleanStorage()
   ctx = await seedOwner()
-  const response = await createAuth({ allowSignUp: false }).api.signInEmail({ body: { email: owner.email, password: owner.password }, asResponse: true })
-  cookie = sessionCookie(response).pair
+  cookie = testCookie(testClerkId())
   productId = (await createProductCore(getDb(), ctx, createProductInput.parse({ originalTitle: 'Lamp', currency: 'EUR' }))).product.id
 })
 afterAll(async () => {
@@ -87,7 +85,7 @@ describe('POST /api/products/<id>/images', () => {
 
   it('refuses without a session (401), with a foreign, missing or null Origin (403), before reading the body', async () => {
     expect((await upload(fixture('photo.jpg'), { cookie: null })).status).toBe(401)
-    expect((await upload(fixture('photo.jpg'), { cookie: 'better-auth.session_token=forged.value' })).status).toBe(401)
+    expect((await upload(fixture('photo.jpg'), { cookie: 'test-session=user_forged000000000' })).status).toBe(401)
     for (const origin of ['https://evil.example', null, 'null', ORIGIN + '.evil.example']) {
       const res = await upload(fixture('photo.jpg'), { origin })
       expect(res.status, String(origin)).toBe(403)
@@ -123,7 +121,7 @@ describe('GET /api/images/<id>/<variant>', () => {
   it('is 401 without a session and a plain 404 for unknown, malformed and foreign ids', async () => {
     const { image } = await (await upload(fixture('photo.jpg'))).json()
     expect((await view(image.id, 'original')).status).toBe(401)
-    expect((await view(image.id, 'original', { cookie: 'better-auth.session_token=forged.value' })).status).toBe(401)
+    expect((await view(image.id, 'original', { cookie: 'test-session=user_forged000000000' })).status).toBe(401)
     for (const [id, variant] of [['00000000-0000-4000-8000-000000000000', 'original'], ['../../etc/passwd', 'original'], [image.id, '..%2f..%2fetc'], [image.id, 'thumb-999']] as const) {
       const res = await view(id, variant, { cookie })
       expect(res.status, `${id} ${variant}`).toBe(404)
@@ -208,7 +206,7 @@ describe('GET /api/images/<id>/<variant>?download=1 (task C08)', () => {
   it('requires a session (401), is 404 for an unknown id or variant, and for another workspace\'s image', async () => {
     const { image } = await (await upload(fixture('photo.jpg'))).json()
     expect((await download(image.id, 'original')).status).toBe(401)
-    expect((await download(image.id, 'original', { cookie: 'better-auth.session_token=forged.value' })).status).toBe(401)
+    expect((await download(image.id, 'original', { cookie: 'test-session=user_forged000000000' })).status).toBe(401)
     expect((await download('00000000-0000-4000-8000-000000000000', 'original', { cookie })).status).toBe(404)
     expect((await download(image.id, 'thumb-999', { cookie })).status).toBe(404)
     const other = await secondWorkspace()
@@ -284,16 +282,16 @@ describe('upload limiter, error mapping and configuration failures', () => {
     expect(uploadsInFlight()).toBe(0)
   })
 
-  it('turns a missing BETTER_AUTH_URL into a redacted 500 on mutating routes instead of an unhandled error', async () => {
-    const saved = process.env.BETTER_AUTH_URL
-    delete process.env.BETTER_AUTH_URL
+  it('turns a missing APP_URL into a redacted 500 on mutating routes instead of an unhandled error', async () => {
+    const saved = process.env.APP_URL
+    delete process.env.APP_URL
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const res = await upload(fixture('photo.jpg'))
       expect(res.status).toBe(500)
       expect(await res.json()).toEqual({ error: 'internal_error' })
     } finally {
-      process.env.BETTER_AUTH_URL = saved
+      process.env.APP_URL = saved
       spy.mockRestore()
     }
   })

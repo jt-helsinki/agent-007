@@ -31,7 +31,7 @@ FastAPI, mandatory Supabase, Redis, Kubernetes, native mobile app and AI agents 
 | Full stack | TanStack Start, Router, Vite, Node.js LTS |
 | Data layer | TanStack DB, React Query, Query DB collections; Table, Form, Virtual; Pacer when useful; Devtools development only |
 | Validation | Zod or compatible Standard Schema; shared domain contracts |
-| Authentication | Better Auth or equivalent maintained session-based library, verified in foundation spike |
+| Authentication | Clerk (`@clerk/tanstack-react-start`, decision #158, task H12; supersedes the Better Auth choice of decision #74 made in the foundation spike) |
 | Data | PostgreSQL, Drizzle, SQL migrations |
 | Jobs | Graphile Worker; job ledger owned by application |
 | Telegram | Telegraf or official Bot API client, adapter boundary |

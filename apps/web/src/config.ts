@@ -1,41 +1,22 @@
 import { isIP } from 'node:net'
 
-/** Better Auth only warns about a missing or weak secret outside production, so the app enforces it everywhere. */
-export function authSecret(): string {
-  // Better Auth prefers BETTER_AUTH_SECRETS (plural, key rotation) over options.secret. Refuse it so the checked secret is the one used.
-  if (process.env.BETTER_AUTH_SECRETS?.trim()) {
-    throw new Error('BETTER_AUTH_SECRETS (plural) is set: it overrides the checked secret. Unset it and use BETTER_AUTH_SECRET.')
-  }
-  const secret = process.env.BETTER_AUTH_SECRET
-  if (!secret) {
-    throw new Error('BETTER_AUTH_SECRET is not set. Generate one with `openssl rand -base64 48` and put it in apps/web/.env.')
-  }
-  if (secret.includes('replace-with')) {
-    throw new Error('BETTER_AUTH_SECRET is still a placeholder: generate one with `openssl rand -base64 48`.')
-  }
-  if (secret.length < 32) {
-    throw new Error('BETTER_AUTH_SECRET is too short: use at least 32 characters (`openssl rand -base64 48`).')
-  }
-  return secret
-}
-
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-/** The public origin of the app (scheme, host, port). It is also the only trusted origin for auth requests. */
-export function authUrl(): string {
-  const value = process.env.BETTER_AUTH_URL
+/** The public origin of the app (scheme, host, port), from APP_URL: the only origin a state-changing request may come from, and the base of the OAuth callback URL. */
+export function appUrl(): string {
+  const value = process.env.APP_URL
   if (!value) {
-    throw new Error('BETTER_AUTH_URL is not set. Use the public origin of the app, for example http://localhost:3000.')
+    throw new Error('APP_URL is not set. Use the public origin of the app, for example http://localhost:3000.')
   }
   let url: URL
   try {
     url = new URL(value)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('protocol')
   } catch {
-    throw new Error('BETTER_AUTH_URL is not a valid http(s) URL, for example http://localhost:3000.')
+    throw new Error('APP_URL is not a valid http(s) URL, for example http://localhost:3000.')
   }
   if (process.env.NODE_ENV === 'production' && url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
-    throw new Error('BETTER_AUTH_URL must be https in production (http is allowed only for localhost, 127.0.0.1 and [::1]).')
+    throw new Error('APP_URL must be https in production (http is allowed only for localhost, 127.0.0.1 and [::1]).')
   }
   return url.origin
 }

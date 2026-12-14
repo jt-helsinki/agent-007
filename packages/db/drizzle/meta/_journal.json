@@ -169,6 +169,20 @@
       "when": 1797199311603,
       "tag": "0023_h12_clerk_users",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797227860074,
+      "tag": "0024_h13_drop_better_auth_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797228711481,
+      "tag": "0025_h13_oauth_state_session_id_text",
+      "breakpoints": true
     }
   ]
 }

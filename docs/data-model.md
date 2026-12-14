@@ -58,7 +58,7 @@ Enums vs CHECK: the closed state machines of architecture section 6 (`product_st
 | Excess orders kept, never negative stock | `order_conflicts` with `allocated + unfulfilled = requested` | orders, lines and conflicts |
 | Money exact | `bigint` minor units, currency CHECK, no `numeric`/float anywhere | products and stock; catalog |
 | No cascading delete; products archived | all FKs RESTRICT | catalog; no cascading delete |
-| Single owner (`user_single_owner`, migration 0002) and single workspace (`workspaces_single`, 0006) | unique indexes on a constant; kept outside the Drizzle schema because declaring one makes `drizzle-kit generate` emit a duplicate | `catalog.test.ts` (one workspace); invariants (users) |
+| Single workspace (`workspaces_single`, 0006); one owner per workspace (`memberships_one_owner_per_workspace`) | unique indexes; `workspaces_single` is on a constant and kept outside the Drizzle schema because declaring one makes `drizzle-kit generate` emit a duplicate. `user_single_owner` (0002) was dropped by 0023 when sign-in moved to Clerk (decision #158): several users are allowed, `user.clerk_user_id` is unique | `catalog.test.ts` (one workspace); invariants (users) |
 | One owner membership per workspace | partial UNIQUE | workspaces and memberships |
 | No marketplace token in clear | `marketplace_accounts` has only `credential_ref`; a test fails on token/secret/password columns; the tokens live only as ciphertext in `marketplace_credentials` (`sealed`, `key_id`; a test lists its columns) | marketplace accounts |
 | `updated_at` maintained by the database | `set_updated_at` trigger per table | updated_at; catalog |

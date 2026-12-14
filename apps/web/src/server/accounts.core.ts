@@ -25,7 +25,7 @@ export type AccountDeps = {
   keyring: Keyring
   vault: CredentialVault
   catalog: ProviderCatalog
-  /** The callback URL registered with providers: built from BETTER_AUTH_URL, never from a request. */
+  /** The callback URL registered with providers: built from APP_URL, never from a request. */
   redirectUri: () => string
   now?: () => Date
   /** Test seams for the unguessable values (default: 256 random bits each). */

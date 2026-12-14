@@ -9,7 +9,7 @@ import { expectDbError, newUser, newWorkspace, openDb, PG, resetTables } from '.
 const { db, pool, close } = openDb()
 afterAll(close)
 
-const NOT_BUSINESS = ['user', 'session', 'account', 'verification', 'workspaces']
+const NOT_BUSINESS = ['user', 'workspaces']
 const schemaTables = (Object.values(schema) as unknown[]).filter((v): v is PgTable => is(v, PgTable)).map((t) => getTableName(t))
 const businessTables = schemaTables.filter((t) => !NOT_BUSINESS.includes(t)).sort()
 const columns = async () => (await pool.query(`select table_name, column_name, data_type, column_default, is_nullable, udt_name from information_schema.columns where table_schema = 'public'`)).rows
@@ -74,12 +74,11 @@ describe('database conventions (catalog)', () => {
       'listings_product_account_unique',
     ]) expect(have.has(name), name).toBe(true)
   })
-  it('uses ON DELETE RESTRICT (confdeltype r) for every foreign key except the Better Auth cascades', async () => {
+  it('uses ON DELETE RESTRICT (confdeltype r) for every foreign key (the Better Auth cascades went with its tables, task H13)', async () => {
     const { rows } = await pool.query(`select conrelid::regclass::text as tbl, conname, confdeltype from pg_constraint where contype = 'f' and connamespace = 'public'::regnamespace`)
     expect(rows.length).toBeGreaterThan(60)
-    const wrong = rows.filter((r) => r.confdeltype !== 'r' && !['session', 'account'].includes(String(r.tbl)))
+    const wrong = rows.filter((r) => r.confdeltype !== 'r')
     expect(wrong).toEqual([])
-    expect(rows.filter((r) => ['session', 'account'].includes(String(r.tbl))).every((r) => r.confdeltype === 'c')).toBe(true)
   })
 })
 

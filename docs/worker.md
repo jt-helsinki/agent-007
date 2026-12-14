@@ -19,7 +19,7 @@ Graphile Worker on PostgreSQL (decision #5, A05), one process of its own (A01). 
 - **Unknown tasks.** At startup each task identifier already in the queue that this worker does not register gets a fallback that fails it in one attempt (ledgered as `job_type = unknown`). A job with an unknown name added AFTER start is picked up only after the next restart. Adopted ledger rows never copy an arbitrary identifier.
 - **Retention** of finished ledger rows and exhausted Graphile jobs is H04, not built here.
 - **One replica.** The process holds a session advisory lock on a DEDICATED `pg.Client` (TCP keep-alive, not a pool member); a second worker exits 1, and if that connection errors or ends (network drop, `pg_terminate_backend`) the worker stops and exits 1 (tested). The key is a hash of a label and the database password from `DATABASE_URL`, so unrelated applications on the cluster do not collide with it. Residual risk: anything connecting as the SAME role (web shares it) can compute the key or hold any advisory lock; separate roles are a recorded follow-up. The wait for the lock defaults to 45 s (`WORKER_LOCK_WAIT_MS`). The crash recovery below is only safe because of the lock.
-- **Never imports auth.** A guard test fails on any import of `better-auth`, `apps/web` or the auth module under `apps/worker` and the packages it bundles; the worker needs no `BETTER_AUTH_*` variable.
+- **Never imports auth.** A guard test fails on any import of `apps/web` or the auth module, or any mention of Clerk, under `apps/worker` and the packages it bundles; the worker needs no Clerk variable (`APP_URL` only builds the review link).
 
 ## Tasks and schedules
 

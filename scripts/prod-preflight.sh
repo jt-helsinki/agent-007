@@ -31,14 +31,12 @@ elif app == "dev_only_password" or app.startswith("dev_only"): problems.append("
 elif not re.fullmatch(r"[A-Za-z0-9._~-]+", app): problems.append("APP_DB_PASSWORD is not URL-safe (allowed: A-Za-z0-9._~-)")
 elif len(app) < 16: problems.append("APP_DB_PASSWORD is shorter than 16 characters")
 if app and app == pw: problems.append("APP_DB_PASSWORD is the same as POSTGRES_PASSWORD (the owner and the app role need different secrets)")
-if app and app == env.get("BETTER_AUTH_SECRET", "") : problems.append("APP_DB_PASSWORD is the same as BETTER_AUTH_SECRET")
 db = env.get("POSTGRES_DB", "")
 if not db: problems.append("POSTGRES_DB is not set")
 elif db == "marketplace_dev": problems.append("POSTGRES_DB is the development database name")
-sec = env.get("BETTER_AUTH_SECRET", "")
-if len(sec) < 32: problems.append("BETTER_AUTH_SECRET is shorter than 32 characters")
-if "replace-with" in sec: problems.append("BETTER_AUTH_SECRET is a placeholder")
-if not env.get("BETTER_AUTH_URL", "").startswith("https://"): problems.append("BETTER_AUTH_URL is not https")
+# Clerk (task H12/H13, decision #158): a production instance has live keys. A test key (sk_test_, pk_test_) is a development instance: refused here.
+if not env.get("CLERK_SECRET_KEY", "").startswith("sk_live_"): problems.append("CLERK_SECRET_KEY is not a Clerk production secret key (sk_live_...)")
+if not env.get("VITE_CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_"): problems.append("VITE_CLERK_PUBLISHABLE_KEY is not a Clerk production publishable key (pk_live_...)")
 # Credential encryption keys (task M03, decision #114; web and worker): `id:base64` entries, the first is current. Missing, a placeholder or anything that is
 # not a 32-byte base64 key is refused: production would otherwise fail closed (no account can connect) or, worse, run on a guessable key. Never printed.
 keys = env.get("MARKETPLACE_CREDENTIAL_KEYS", "").strip()
@@ -52,11 +50,10 @@ else:
         problems.append("MARKETPLACE_CREDENTIAL_KEYS has an invalid format (comma-separated id:base64 entries of 32-byte keys, ids and keys unique, at most 5)")
     elif any(len(set(p[1])) <= 4 for p in parsed):
         problems.append("MARKETPLACE_CREDENTIAL_KEYS is not random (a key with almost no distinct characters)")
-# APP_URL (worker only: the review link in Telegram notifications). Empty falls back to BETTER_AUTH_URL in compose.yaml (checked above),
-# so empty is a warning; a value that is set must be https (a link to an http origin leaks the review path in clear text).
+# APP_URL: the one public origin (web: same-origin check and OAuth callback URL; worker: the review link in Telegram notifications). Required and https.
 app_url = env.get("APP_URL", "")
 warnings = []
-if not app_url: warnings.append("APP_URL is empty: the notification review link falls back to BETTER_AUTH_URL")
+if not app_url: problems.append("APP_URL is not set")
 elif not app_url.startswith("https://"): problems.append("APP_URL is not https")
 # Telegram ingress (task C01, worker only). Optional: an empty token means no Telegram. When set it must be well formed, polling only, and
 # TELEGRAM_API_BASE (a test aid that would redirect the token) must stay unset or the official host.

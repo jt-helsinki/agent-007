@@ -17,7 +17,7 @@ sum() { if command -v sha256sum >/dev/null; then sha256sum < "$1" | cut -d' ' -f
 
 # ---- fixtures: fake env files, a password file, an initialised-looking repository directory, a docker shim
 mkdir -p "$T/bin" "$T/repo" "$T/state"; : > "$T/repo/config"
-printf 'POSTGRES_PASSWORD=fake-pg-password-0123\nAPP_DB_PASSWORD=fake-app-password-0123456789\nBETTER_AUTH_SECRET=fake-auth-secret-0123456789abcdef\n' > "$T/stack.env"
+printf 'POSTGRES_PASSWORD=fake-pg-password-0123\nAPP_DB_PASSWORD=fake-app-password-0123456789\n' > "$T/stack.env"
 printf 'fake-restic-password-0123456789\n' > "$T/pw"; chmod 600 "$T/pw"
 printf 'BACKUP_REPO_DIR=%s\nBACKUP_PASSWORD_FILE=%s\n' "$T/repo" "$T/pw" > "$T/backup.env"
 cat > "$T/bin/docker" <<'SHIM'
@@ -330,7 +330,7 @@ mk() { env ${MKENV[@]+"${MKENV[@]}"} python3 -I "$TOOL" manifest --run-id R1 --c
   --app-version 0.0.0 --database "${DB:-marketplace_dev}" --quiesced "${QUIESCED:-true}" --dump-file "$T/fake.dump" --dump-sha256 "$(printf 'a%.0s' $(seq 64))" \
   --toc "$T/toc.txt" --counts "$T/counts.tsv" --migrations "$T/migrations.tsv" --graphile "$T/graphile.tsv" --journal-count 8 \
   --storage-files 4 --storage-bytes 223000 --tool restic=restic-0.20.0 --out "${MOUT:-$T/manifest.json}"; }
-MKENV=(RESTIC_PASSWORD=fake-restic-password-0123456789 POSTGRES_PASSWORD=fake-pg-password-0123 APP_DB_PASSWORD=fake-app-password-0123456789 BETTER_AUTH_SECRET=fake-auth-secret-0123456789abcdef)
+MKENV=(RESTIC_PASSWORD=fake-restic-password-0123456789 POSTGRES_PASSWORD=fake-pg-password-0123 APP_DB_PASSWORD=fake-app-password-0123456789 CLERK_SECRET_KEY=clerk-fake-secret-0123456789abcdef)
 rm -f "$T/manifest.json"; mk
 if [[ -s "$T/manifest.json" ]] && ! grep -qE 'fake-(restic|pg|app|auth)' "$T/manifest.json" && ! grep -qiE 'password|secret|postgres://' "$T/manifest.json"; then ok "manifest: no secret values, password or secret keys, or database URLs"; else bad "manifest leaks"; fi
 python3 -I - "$T/manifest.json" <<'PY' && ok "manifest: fixed top-level keys; counts (incl. graphile_worker tables), graphile and schemas recorded" || bad "manifest shape"

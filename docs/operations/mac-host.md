@@ -56,7 +56,7 @@ A stale or long-running state that does **not** clear within a few minutes of th
 
 ## Network changes
 
-- The app listens on `127.0.0.1` only, and `BETTER_AUTH_URL` is `http://127.0.0.1:8088`. Changing Wi-Fi, a VPN or an IP address does not change the app's address. It also means **nothing else on the network can reach it**: reaching it from a phone or another computer is not set up (TLS and hostnames are open decision #69). Caddy answers 421 for any Host other than `127.0.0.1`.
+- The app listens on `127.0.0.1` only, and `APP_URL` is `http://127.0.0.1:8088`. Changing Wi-Fi, a VPN or an IP address does not change the app's address. It also means **nothing else on the network can reach it**: reaching it from a phone or another computer is not set up (TLS and hostnames are open decision #69). Caddy answers 421 for any Host other than `127.0.0.1`.
 - Outbound traffic: the worker (Telegram, and marketplaces once adapters exist) uses the `edge` network. A dropped connection is handled by backoff: Telegram 1 s doubling to 60 s, a 429 honours `retry_after`, a marketplace rate limit or outage becomes a provider wait (10 s to 1 h, escalating, with jitter). No job fails permanently because the network was away for a while; a notification that could not be sent is retried up to 6 attempts and then marked "Not sent", which you can resend from Automation > Alerts.
 - If, after a network change or a long sleep, containers cannot reach the internet but the Mac can, restarting Docker Desktop is the usual remedy. **Unverified here.**
 - Keep the Mac on a stable network and avoid a VPN that blocks `api.telegram.org`; if Telegram becomes unreachable the state goes to backoff and photos sent in that period wait on Telegram's side for at most 24 hours.

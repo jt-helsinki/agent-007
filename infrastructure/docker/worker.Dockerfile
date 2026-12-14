@@ -15,13 +15,16 @@ COPY packages/integrations/package.json packages/integrations/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps apps
 COPY packages packages
+# Clerk's publishable key is public by design but Vite reads it at BUILD time (import.meta.env), so it must arrive as a build argument (compose `build.args`,
+# or a Railway service variable of the same name).
+ARG VITE_CLERK_PUBLISHABLE_KEY
 RUN pnpm --filter @marketplace/web build
 
 # Worker (task I04). IMAGE LAYOUT: the worker is BUNDLED (vite build, apps/worker/vite.config.ts) into one file, dist/index.js, with
 # @marketplace/db and @marketplace/domain inlined. They are raw TypeScript workspace packages and `pnpm deploy --prod` puts them under
 # node_modules, where Node refuses to strip types, so running `node src/index.ts` from the deployed tree cannot work. Real npm
 # dependencies (pg, graphile-worker, drizzle-orm, zod) stay external and are installed from the lockfile (production only; the
-# workspace packages are devDependencies of the worker, so they are not copied). The image has no better-auth and no TypeScript.
+# workspace packages are devDependencies of the worker, so they are not copied). The image has no auth library (Clerk is web only) and no TypeScript.
 FROM build AS worker-build
 RUN pnpm --filter @marketplace/worker build
 RUN pnpm --filter @marketplace/worker deploy --prod /out

@@ -10,8 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthedRouteImport } from './routes/_authed'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedAutomationRouteImport } from './routes/_authed/automation'
 import { Route as AuthedListingsRouteImport } from './routes/_authed/listings'
@@ -24,7 +22,6 @@ import { Route as SignUpSplatRouteImport } from './routes/sign-up.$'
 import { Route as AuthedProductsIndexRouteImport } from './routes/_authed/products/index'
 import { Route as AuthedProductsIdRouteImport } from './routes/_authed/products/$id'
 import { Route as AuthedProductsNewRouteImport } from './routes/_authed/products/new'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiExportsIdRouteImport } from './routes/api.exports.$id'
 import { Route as ApiOauthCallbackRouteImport } from './routes/api.oauth.callback'
 import { Route as ApiImagesIdVariantRouteImport } from './routes/api.images.$id.$variant'
@@ -32,16 +29,6 @@ import { Route as ApiProductsProductIdImagesRouteImport } from './routes/api.pro
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SetupRoute = SetupRouteImport.update({
-  id: '/setup',
-  path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedIndexRoute = AuthedIndexRouteImport.update({
@@ -104,11 +91,6 @@ const AuthedProductsNewRoute = AuthedProductsNewRouteImport.update({
   path: '/products/new',
   getParentRoute: () => AuthedRoute,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiExportsIdRoute = ApiExportsIdRouteImport.update({
   id: '/api/exports/$id',
   path: '/api/exports/$id',
@@ -133,8 +115,6 @@ const ApiProductsProductIdImagesRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
-  '/login': typeof LoginRoute
-  '/setup': typeof SetupRoute
   '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
   '/reports': typeof AuthedReportsRoute
@@ -145,7 +125,6 @@ export interface FileRoutesByFullPath {
   '/sign-up/$': typeof SignUpSplatRoute
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/exports/$id': typeof ApiExportsIdRoute
   '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/products/': typeof AuthedProductsIndexRoute
@@ -153,8 +132,6 @@ export interface FileRoutesByFullPath {
   '/api/products/$productId/images': typeof ApiProductsProductIdImagesRoute
 }
 export interface FileRoutesByTo {
-  '/login': typeof LoginRoute
-  '/setup': typeof SetupRoute
   '/automation': typeof AuthedAutomationRoute
   '/listings': typeof AuthedListingsRoute
   '/reports': typeof AuthedReportsRoute
@@ -166,7 +143,6 @@ export interface FileRoutesByTo {
   '/': typeof AuthedIndexRoute
   '/products/$id': typeof AuthedProductsIdRoute
   '/products/new': typeof AuthedProductsNewRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/exports/$id': typeof ApiExportsIdRoute
   '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/products': typeof AuthedProductsIndexRoute
@@ -176,8 +152,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authed': typeof AuthedRouteWithChildren
-  '/login': typeof LoginRoute
-  '/setup': typeof SetupRoute
   '/_authed/automation': typeof AuthedAutomationRoute
   '/_authed/listings': typeof AuthedListingsRoute
   '/_authed/reports': typeof AuthedReportsRoute
@@ -189,7 +163,6 @@ export interface FileRoutesById {
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/products/$id': typeof AuthedProductsIdRoute
   '/_authed/products/new': typeof AuthedProductsNewRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/exports/$id': typeof ApiExportsIdRoute
   '/api/oauth/callback': typeof ApiOauthCallbackRoute
   '/_authed/products/': typeof AuthedProductsIndexRoute
@@ -200,8 +173,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/login'
-    | '/setup'
     | '/automation'
     | '/listings'
     | '/reports'
@@ -212,7 +183,6 @@ export interface FileRouteTypes {
     | '/sign-up/$'
     | '/products/$id'
     | '/products/new'
-    | '/api/auth/$'
     | '/api/exports/$id'
     | '/api/oauth/callback'
     | '/products/'
@@ -220,8 +190,6 @@ export interface FileRouteTypes {
     | '/api/products/$productId/images'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/login'
-    | '/setup'
     | '/automation'
     | '/listings'
     | '/reports'
@@ -233,7 +201,6 @@ export interface FileRouteTypes {
     | '/'
     | '/products/$id'
     | '/products/new'
-    | '/api/auth/$'
     | '/api/exports/$id'
     | '/api/oauth/callback'
     | '/products'
@@ -242,8 +209,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_authed'
-    | '/login'
-    | '/setup'
     | '/_authed/automation'
     | '/_authed/listings'
     | '/_authed/reports'
@@ -255,7 +220,6 @@ export interface FileRouteTypes {
     | '/_authed/'
     | '/_authed/products/$id'
     | '/_authed/products/new'
-    | '/api/auth/$'
     | '/api/exports/$id'
     | '/api/oauth/callback'
     | '/_authed/products/'
@@ -265,12 +229,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
-  LoginRoute: typeof LoginRoute
-  SetupRoute: typeof SetupRoute
   ApiHealthRoute: typeof ApiHealthRoute
   SignInSplatRoute: typeof SignInSplatRoute
   SignUpSplatRoute: typeof SignUpSplatRoute
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiExportsIdRoute: typeof ApiExportsIdRoute
   ApiOauthCallbackRoute: typeof ApiOauthCallbackRoute
   ApiImagesIdVariantRoute: typeof ApiImagesIdVariantRoute
@@ -284,20 +245,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/setup': {
-      id: '/setup'
-      path: '/setup'
-      fullPath: '/setup'
-      preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/': {
@@ -384,13 +331,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedProductsNewRouteImport
       parentRoute: typeof AuthedRoute
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/exports/$id': {
       id: '/api/exports/$id'
       path: '/api/exports/$id'
@@ -451,12 +391,9 @@ const AuthedRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
-  LoginRoute: LoginRoute,
-  SetupRoute: SetupRoute,
   ApiHealthRoute: ApiHealthRoute,
   SignInSplatRoute: SignInSplatRoute,
   SignUpSplatRoute: SignUpSplatRoute,
-  ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiExportsIdRoute: ApiExportsIdRoute,
   ApiOauthCallbackRoute: ApiOauthCallbackRoute,
   ApiImagesIdVariantRoute: ApiImagesIdVariantRoute,

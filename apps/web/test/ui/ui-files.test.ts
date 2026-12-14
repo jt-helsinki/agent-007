@@ -18,7 +18,7 @@ describe('client code hygiene', () => {
     for (const file of client) {
       const text = readFileSync(file, 'utf8')
       expect(text, file).not.toMatch(/owner@example\.test|Brass candle holder, pair/)
-      expect(text, file).not.toMatch(/BETTER_AUTH_SECRET|DATABASE_URL/)
+      expect(text, file).not.toMatch(/CLERK_SECRET_KEY|DATABASE_URL/)
       expect(text, file).not.toMatch(/from ['"]@marketplace\/db['"]/)
     }
   })

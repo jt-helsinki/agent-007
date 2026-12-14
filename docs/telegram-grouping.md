@@ -61,7 +61,7 @@ Code: `apps/worker/src/telegram/` (`api.ts`, `updates.ts`, `poller.ts`, `real-fi
 
 **Photo quality.** Telegram compresses photos sent as photos; HEIC is not accepted as a document. Full resolution only through a document that is JPEG, PNG or WebP.
 
-**Owner acceptance run (live; not part of the automated tests).** Set the three variables in `infrastructure/docker/stack.env`, `pnpm stack:up`, create the owner at `/setup`, press Start on the bot, send a captioned photo: expect a draft product, a derived image and a "product received" message.
+**Owner acceptance run (live; not part of the automated tests).** Set the three variables in `infrastructure/docker/stack.env`, `pnpm stack:up`, sign in at `/sign-in` (the first person Clerk lets in becomes the owner), press Start on the bot, send a captioned photo: expect a draft product, a derived image and a "product received" message.
 
 ## Intake rules
 

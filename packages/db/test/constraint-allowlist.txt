@@ -1,11 +1,9 @@
 # Constraint, index and trigger names that need no violating-row test of their own. Format: glob | reason.
 # Everything else must be named in a test source (packages/db/test/*.ts), so dropping it fails a test.
-*_pkey | primary keys: the conventions test requires a uuid id on every business table; Better Auth and spike keys are not ours
+*_pkey | primary keys: the conventions test requires a uuid id on every business table; the user mirror's key is not ours
 *_fk | foreign keys: confdeltype = r for all of them (catalog test) and the named-parent test in invariants.test.ts covers the main links
 *_idx | plain performance indexes with no semantics; the architecture-named ones are asserted by name in the catalog test
 *_version_positive | one CHECK per versioned table; the table-driven test in invariants.test.ts refuses version 0 on every one and asserts the case list equals the catalog
 *_set_updated_at | one generated trigger per table; the catalog test lists them against the updated_at columns and the invariants test fires one
-user_email_unique | Better Auth table (not ours)
-session_token_unique | Better Auth table (not ours)
-user_email_key | Better Auth table (not ours)
-session_token_key | Better Auth table (not ours)
+user_email_unique | the Clerk mirror table (columns written by mirrorClerkUser; the e-mail rule is exercised in clerk-users.test.ts)
+user_email_key | the Clerk mirror table (same constraint under its older name)

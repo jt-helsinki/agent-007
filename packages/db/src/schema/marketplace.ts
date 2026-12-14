@@ -11,7 +11,7 @@ import { ACCOUNT_ENVIRONMENTS, ACCOUNT_HEALTH } from '@marketplace/domain'
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 
 /**
- * A connected marketplace account. NEVER store marketplace tokens in Better Auth's `account` table, and never store them in
+ * A connected marketplace account. NEVER store marketplace tokens in the `user` table (there is no auth `account` table any more), and never store them in
  * clear here: `credential_ref` is only a reference to an encrypted credential record (the encryption key and the store arrive
  * with task M03). A test fails if a column named like a token, secret or password is added to this table.
  */
@@ -101,7 +101,8 @@ export const marketplaceOauthStates = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     userId: uuid('user_id').notNull().references(() => user.id, { onDelete: 'restrict' }),
-    sessionId: uuid('session_id').notNull(),
+    // The Clerk session id (`sess_...`, text, not a uuid; before task H13 it was a Better Auth session uuid): the OAuth state is bound to the session that began it.
+    sessionId: text('session_id').notNull(),
     providerKey: text('provider_key').notNull(),
     environment: text('environment').notNull(),
     region: text('region'),
