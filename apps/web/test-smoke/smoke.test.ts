@@ -165,6 +165,30 @@ describe('production build (Node server from .output), signed out', () => {
     expect(await page.text()).toContain('Marketplace Manager')
   })
 
+  it('sets the baseline security headers on every kind of response (Railway has no Caddy in front)', async () => {
+    const wanted = {
+      'x-content-type-options': 'nosniff',
+      'x-frame-options': 'DENY',
+      'referrer-policy': 'no-referrer',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+      'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+    }
+    const csrf = await callFn(base, [...bundleIds()][0]!, {}, 'POST', { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' })
+    expect(csrf.status).toBe(403)
+    const replies: Record<string, { headers: Headers }> = {
+      page: await fetch(`${base}/sign-in`),
+      json: await fetch(`${base}/api/health`),
+      rawRoute401: await fetch(`${base}/api/exports/${uuid0}`),
+      notFound404: await fetch(`${base}/no-such-page`),
+      csrf403: csrf,
+      robots: await fetch(`${base}/robots.txt`),
+      asset: await fetch(`${base}/assets/${walk(publicDir).map((f) => f.split('/').pop()!).find((f) => f.endsWith('.css'))!}`),
+    }
+    for (const [kind, reply] of Object.entries(replies)) {
+      for (const [name, value] of Object.entries(wanted)) expect(reply.headers.get(name), `${kind} ${name}`).toBe(value)
+    }
+  })
+
   it('has no Better Auth leftovers: no /api/auth, /login or /setup page', async () => {
     for (const path of ['/api/auth/get-session', '/api/auth/sign-in/email']) expect((await fetch(`${base}${path}`)).status, path).toBe(404)
     for (const path of ['/login', '/setup']) expect((await fetch(`${base}${path}`, { redirect: 'manual' })).status, path).toBe(404)

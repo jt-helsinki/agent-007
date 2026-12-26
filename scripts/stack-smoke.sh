@@ -53,9 +53,10 @@ fi
 [[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$URL/api/health")" == 421 ]] && ok "foreign Host 421" || bad "foreign Host"
 mig="$("${BASE[@]}" ps -a -q migrate)"; [[ "$(docker inspect -f '{{.State.ExitCode}}' "$mig")" == 0 ]] && ok "migrate exited 0" || bad "migrate exit code"
 for s in web worker proxy postgres; do [[ "$(status $s)" == healthy ]] && ok "$s healthy" || bad "$s healthy"; done
-[[ "$(curl -s "$URL/api/auth/get-session")" == null ]] && ok "get-session null" || bad "get-session"
-[[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$URL/api/auth/sign-up/email")" == 404 ]] && ok "sign-up 404" || bad "sign-up"
-[[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"email":"a@b.co","password":"not-a-real-password-0000"}' "$URL/api/auth/sign-in/email")" == 403 ]] && ok "foreign Origin 403" || bad "foreign Origin"
+# Better Auth was removed (task H13, Clerk is the sign-in): its routes must not exist. The foreign-Origin (CSRF) rule is covered by the web tests.
+for p in get-session sign-up/email sign-in/email; do
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/auth/$p")" == 404 ]] && ok "/api/auth/$p 404 (removed)" || bad "/api/auth/$p still answers"
+done
 if [[ "${SMOKE_NO_BUILD:-}" == "1" ]]; then echo "skip web storage writable (needs an image built from the current Dockerfile)"
 else "${BASE[@]}" exec -T web sh -c 'touch /data/storage/x && rm /data/storage/x' && ok "web storage writable" || bad "web storage writable"; fi
 
@@ -111,6 +112,9 @@ code=000; for _ in $(seq 1 20); do code="$(curl -s -o /dev/null -w '%{http_code}
 w=starting; for _ in $(seq 1 40); do w="$(status web)"; [[ "$w" == unhealthy ]] && break; sleep 2; done
 [[ "$w" == unhealthy ]] && ok "web unhealthy while postgres is down" || bad "web health while db down ($w)"
 "${BASE[@]}" start postgres >/dev/null 2>&1
+# Losing the database makes the worker stop and Docker restart it (by design); wait until it is healthy again, or the stop check below reads a restarting container.
+w=starting; for _ in $(seq 1 60); do w="$(status worker)"; [[ "$w" == healthy ]] && break; sleep 2; done
+[[ "$w" == healthy ]] && ok "worker healthy again after postgres returned" || bad "worker recovery ($w)"
 
 t0=$SECONDS; "${BASE[@]}" stop -t 10 worker >/dev/null 2>&1
 wc="$(docker inspect -f '{{.State.ExitCode}}' "$("${BASE[@]}" ps -a -q worker)")"

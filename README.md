@@ -48,7 +48,7 @@ pnpm db:up         # Postgres only (runs stack:init first); pnpm db:down stops o
 - Sign-in: Clerk keys (`CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`) go in `stack.env`; compose passes the publishable key to the web image build as a build argument. `pnpm smoke` covers the signed-out surface only (fake keys).
 - If `migrate` fails (the stack then does not start): `docker compose --env-file infrastructure/docker/stack.env -f compose.yaml -f compose.dev.yaml logs migrate`.
 - Checks: `pnpm check:stack` (offline invariants, part of `bash scripts/check.sh`), `pnpm test:stack-init`; `bash scripts/stack-smoke.sh` is a manual end-to-end run in a throwaway project (needs Docker).
-- Verified on Docker Desktop for arm64 macOS only. amd64, Linux and Colima are unverified until H01, and no multi-arch build exists. Needs Docker Compose with `depends_on` conditions and `up --wait`; verified only with v5.7.1, older versions are untested.
+- Verified on Docker Desktop for arm64 macOS; the images also build and run as linux/amd64 under emulation (H01, `docs/operations/platform-verification.md`). A real Linux host, Intel Macs and Colima are unverified. Needs Docker Compose with `depends_on` conditions and `up --wait`; verified only with v5.7.1, older versions are untested.
 - An existing `app_storage` volume created before this change is root-owned and not writable by the web user (UID 1000); a fresh volume is fine.
 
 ## Where things are
