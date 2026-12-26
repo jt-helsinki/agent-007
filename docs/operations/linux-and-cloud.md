@@ -1,8 +1,8 @@
 # Linux and cloud
 
-**Nothing on this page has been run on Linux, on an Intel machine or on a cloud host.** The stack was verified only on Docker Desktop for arm64 macOS; Linux, Intel and cloud are task H01, not started, and no multi-architecture image build exists (README, *Docker stack*; `docs/architecture.md` states linux/arm64 and linux/amd64 as the target, not as a result). This page lists what differs from the Mac guide, from the compose files and scripts, and says plainly what is unverified. The target host itself is open decision #68 (the host) with ingress and TLS in #69.
+**Nothing on this page has been run on a real Linux host or an Intel Mac.** Task H01 (2026-12-26, [platform-verification.md](platform-verification.md)) built and ran the images as linux/arm64 (native) and linux/amd64 (emulated on Apple Silicon), ran the full check and stack smoke on the Mac, and probed the live Railway deployment. Statements below that say **unverified** are about Linux-host behaviour, which that run did not cover. This page lists what differs from the Mac guide, from the compose files and scripts, and says plainly what is unverified. The host decision #68 is accepted (2026-12-03): an always-on local Linux box with Docker Engine; ingress and TLS are #69. The site that is actually live runs on Railway ([railway.md](railway.md)).
 
-Production is **not deployable**: `compose.prod.yaml` is a skeleton marked "NOT DEPLOYABLE until decisions #68 (host) and #69 (ingress/TLS)", and `pnpm stack:prod-preflight <env file>` fails by design while the proxy still mounts the development Caddyfile. Use this stack on a server only as a development-grade system behind a private network or VPN, and only after reading the sections below.
+The Docker production path is **not deployable** (Railway is a separate path, see [railway.md](railway.md)): `compose.prod.yaml` is a skeleton marked "NOT DEPLOYABLE until decisions #68 (host) and #69 (ingress/TLS)", and `pnpm stack:prod-preflight <env file>` fails by design while the proxy still mounts the development Caddyfile. Use this stack on a server only as a development-grade system behind a private network or VPN, and only after reading the sections below.
 
 ## What stays the same
 
@@ -13,7 +13,7 @@ Same Compose files, same scripts, same ports and same procedures as [setup-and-f
 | Topic | Detail |
 |---|---|
 | Docker | Docker Engine with the Compose plugin; the stack needs `depends_on` conditions and `up --wait`, verified only with Compose v5.7.1. Run the Docker daemon at boot (for example `systemctl enable docker`, **unverified**); the services' `restart: unless-stopped` then brings the stack back without a login session, which is the main practical advantage over a Mac. |
-| Architecture | Base images are `node:26.13.1-slim`, `postgres:17.12`, `caddy:2.11.9-alpine`, `restic/restic:0.20.0`. Whether each publishes the platform you use is **unverified**; there are no QEMU or emulation notes. The image-codec libraries are WebAssembly (jSquash), so no native image binaries are compiled. |
+| Architecture | Base images are `node:26.13.1-slim`, `postgres:17.12`, `caddy:2.11.9-alpine`, `restic/restic:0.20.0`. Each publishes linux/amd64 and linux/arm64 (read from the registry, H01), and the web, worker and migrate images build and run as both (amd64 emulated; see [platform-verification.md](platform-verification.md)). Tags are not digest-pinned. The image-codec libraries are WebAssembly (jSquash), so no native image binaries are compiled. |
 | `app_storage` volume | Must support **hard links** (finalising a write links the temp file into place). A named Docker volume on ext4 or xfs does. NFS, SMB and some bind mounts may not; use a named volume. `assertHardLinkSupport(STORAGE_ROOT)` fails with `io_error` otherwise (`docs/storage.md`). Files are 0600 and directories 0700 owned by uid 1000 (`node`). |
 | Backup repository and password file | `backup.sh init` probes that the container user (uid 1000, `cap_drop: ALL`) can write the repository directory and read the password file. On Linux they must be owned by or readable to uid 1000: `sudo chown 1000:1000 <path>` (Docker Desktop on macOS maps ownership; Linux does not). Never run the backup as root: with every capability dropped root cannot read 0600 files owned by another uid (`docs/backup.md`). |
 | Memory limits | web 768m, worker 768m, postgres 1g, proxy 128m, migrate 256m (one shot), and 1g for the backup containers during a run. `scripts/check-compose.sh` refuses a worker below 768m because deriving a 12 to 24 megapixel photo needs about 280 to 510 MB on top of the process (`docs/storage.md`, *Memory*; measured on arm64 macOS, not Linux). The sum of the steady-state limits is about 2.7 GB; a minimum host size is **unverified**. Memory limits need cgroup memory control on the host (kernel and swap-accounting settings: unverified). An out-of-memory kill of the worker costs the attempt; the job is retried (`docs/worker.md`). |
@@ -37,7 +37,7 @@ The proxy in the stack is Caddy with `auto_https off`, plain HTTP on container p
 
 ## Cloud VM
 
-The architecture says a cloud VPS uses the same image and configuration. That is a plan, not a result: no cloud deployment smoke exists (H01). In addition to the above:
+The architecture says a cloud VPS uses the same image and configuration. The one cloud result is Railway: a read-only smoke of the live deployment on 2026-12-26 passed (see [platform-verification.md](platform-verification.md)); a VM was not tried. In addition to the above:
 
 - A VM puts the data and the backup repository on the same provider unless you configure otherwise; configure the off-site copy and the custody bundle (`docs/backup.md`).
 - Do not place `stack.env` or `backup.password` in an image, a repository, user-data that is logged, or a metadata service you do not control.
@@ -46,7 +46,7 @@ The architecture says a cloud VPS uses the same image and configuration. That is
 
 ## Before you call a Linux or cloud host ready
 
-Run, and record the real output (this is H01's checklist, summarised; none of it is done):
+Run, and record the real output. H01 did items 1 and 2 on an arm64 Mac only, and items 3 and 4 not at all ([platform-verification.md](platform-verification.md)):
 
 1. `bash scripts/check.sh` and `pnpm smoke` on the host's architecture.
 2. `bash scripts/stack-smoke.sh` and `bash scripts/backup-smoke.sh` (manual, throwaway projects, need Docker).

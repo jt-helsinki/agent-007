@@ -8,7 +8,7 @@ Two ways to run the system. The **Docker stack** is the one to operate; **develo
 |---|---|---|
 | Node 26 LTS | `.node-version`, `engines` (`>=26 <27`). Used on the host by `pnpm`; the images use `node:26.13.1-slim`. | `package.json`, `infrastructure/docker/web.Dockerfile` |
 | pnpm 12.23.0 | `packageManager`. Every `pnpm stack:*` script is run through it. | `package.json` |
-| Docker with Compose | Verified only with Docker Desktop on arm64 macOS and Compose v5.7.1. Needs `depends_on` conditions and `up --wait`. Older Compose, amd64, Linux and Colima are **unverified** (H01). | README |
+| Docker with Compose | Verified only with Docker Desktop on arm64 macOS and Compose v5.7.1. Needs `depends_on` conditions and `up --wait`. amd64 ran under emulation only (H01). Older Compose, a real Linux host and Colima are **unverified**. | README |
 | `openssl`, `git`, `python3`, `bash` | `scripts/stack-init.sh` needs `openssl` and `git` (it refuses to write `stack.env` unless git ignores it); backup scripts use `python3`. | `scripts/stack-init.sh`, `scripts/upgrade.sh` |
 | Disk | Postgres data and `app_storage` are Docker volumes; originals are never deleted automatically (`docs/storage.md`). Sizing: **unverified** (no measured figure exists). | |
 

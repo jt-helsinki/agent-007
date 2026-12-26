@@ -1,6 +1,6 @@
 # Railway
 
-**Nothing has been deployed to Railway.** This page records what is prepared (task H08, decision #145), what was checked, and what is not verified. A single Linux VM running the Compose stack needs far less change; see [linux-and-cloud.md](linux-and-cloud.md).
+**The Clerk build runs on Railway** (deployed 2026-12-14; smoked read-only on 2026-12-26, [platform-verification.md](platform-verification.md)); the GitHub workflow has never run. This page records what is prepared (task H08, decision #145), what was checked, and what is not verified. A single Linux VM running the Compose stack needs far less change; see [linux-and-cloud.md](linux-and-cloud.md).
 
 ## What is in the repository
 
@@ -30,7 +30,7 @@
 - How Railway runs the pre-deploy command in practice: that `node /app/dist/migrate.js` finds `/app/drizzle` and the owner url there, and that it can reach the database on the private network. Unverified until a real deploy.
 - **Read in Railway's deployment documentation (2026-12-14), not yet seen in practice:** a pre-deploy command runs between build and deploy in a separate container, must exit 0, is not retried, and a failure stops the deployment; it has no time limit unless one is set, so the config sets `preDeployTimeoutSeconds` to 600. A service with no health check (the worker) counts as `Active` as soon as its container starts. The old deployment is then sent SIGTERM and, by default, given **0 seconds** before SIGKILL, so the config sets `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to 30 (the worker's graceful shutdown takes up to 20 seconds); the new worker waits up to 45 seconds for the database lock. A service whose process exits with code 0 ends as `Completed`, not `SUCCESS`, which is why a run-once `migrate` service was dropped.
 - Memory and plan limits, and cost (the worker needs about 768 MB). Nothing about price was checked.
-- Linux and amd64: the stack was only run on arm64 macOS (task H01).
+- Linux and amd64: the images were also built and run as linux/amd64 under emulation (task H01); the full check has not run on Linux.
 
 **Current state (plain):** the Clerk build (tasks H12 and H13, merged to `main`) was deployed to Railway on 2026-12-14 from a local machine with `railway up` (worker first, then web). The site is `https://prodlis.fyi` (a custom domain on `web`, certificate issued by Railway); its Clerk production instance, DNS, SSL and mail are verified. Sign-ups must stay closed (invite only) in the Clerk dashboard, which the code cannot check. `/robots.txt` disallows all crawlers (task H14); that is a request, not access control.
 

@@ -3,6 +3,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import { nitro } from 'nitro/vite'
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { BASELINE_SECURITY_HEADERS } from './src/server/security-headers'
 
 export default defineConfig(({ mode }) => {
   // Server code reads process.env; make apps/web/.env visible to it in dev and build.
@@ -19,7 +20,15 @@ export default defineConfig(({ mode }) => {
       tanstackStart(),
       // The codecs of @marketplace/storage/derive read their .wasm files from the installed packages at run time
       // (createRequire + readFile), so the packages must exist next to the server bundle: the web image copies only .output.
-      nitro({ traceDeps: ['@jsquash/jpeg*', '@jsquash/png*', '@jsquash/webp*'] }),
+      nitro({
+        traceDeps: ['@jsquash/jpeg*', '@jsquash/png*', '@jsquash/webp*'],
+        // Static files are served before Start's request middleware (src/start.ts), so they get the baseline headers here. Only static paths:
+        // a rule on every path would run before the file routes and override their own, stricter headers.
+        routeRules: {
+          '/assets/**': { headers: { ...BASELINE_SECURITY_HEADERS } },
+          '/robots.txt': { headers: { ...BASELINE_SECURITY_HEADERS } },
+        },
+      }),
       viteReact(),
     ],
   }

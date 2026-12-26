@@ -1,6 +1,6 @@
 # Operations guide (task H06)
 
-For the person who runs this system: one owner, one host, one Docker Compose stack. Everything here was checked against the scripts, compose files and code in this repository on the date of the commit that added it. Where a statement could not be checked it says **unverified**, and where something is not built it says **not built**. Nothing here claims a test on Intel macOS, Linux or a cloud host: that is task H01 (cross-platform), which has not been done. The only environment the stack has been run on is Docker Desktop on arm64 macOS (README, *Docker stack*).
+For the person who runs this system: one owner, one host, one Docker Compose stack. Everything here was checked against the scripts, compose files and code in this repository on the date of the commit that added it. Where a statement could not be checked it says **unverified**, and where something is not built it says **not built**. Nothing here claims a test on Intel macOS or a real Linux host. Task H01 ran the stack on Docker Desktop for arm64 macOS, as linux/amd64 under emulation, and smoked the live Railway deployment; the details and what was not run are in [platform-verification.md](platform-verification.md).
 
 ## Pages
 
@@ -10,7 +10,8 @@ For the person who runs this system: one owner, one host, one Docker Compose sta
 | [credentials-and-keys.md](credentials-and-keys.md) | You handle a secret: the vault key, the Restic password, the Telegram bot, a marketplace account. Includes rotation. |
 | [mac-host.md](mac-host.md) | The host is a Mac: start at boot, sleep, power, network changes, what the app shows afterwards. |
 | [linux-and-cloud.md](linux-and-cloud.md) | The host is Linux or a cloud VM: what differs and what is not decided yet. |
-| [railway.md](railway.md) | Considering Railway: what is prepared, what was checked, what is not verified (nothing deployed). |
+| [railway.md](railway.md) | Running on Railway: what is prepared, what was checked, what is not verified. |
+| [platform-verification.md](platform-verification.md) | You need to know exactly what was tested on which platform (arm64, amd64 emulated, Railway) and what was not. |
 | [upgrades.md](upgrades.md) | You are updating the code or the images. |
 | [backup-and-restore.md](backup-and-restore.md) | You back up, run a restore drill or need to recover. |
 | [troubleshooting.md](troubleshooting.md) | Something is red: a banner, a failed task, an alert that did not arrive. |

@@ -219,7 +219,7 @@ stops web and worker for the duration, so pick times accordingly (unverified).
 | A scripted live rollback and recovery mode (external writes off, overlap fetch, reconcile) | H02 follow-up (OPS02 for the recovery banner) |
 | Backup status for the app (R30, `/backups` page): only `temp/backup-state/backups.jsonl` exists | OPS02 Settings and backup UI (OPS01 for job/alert history) |
 | Scheduler (hourly/nightly/weekly/monthly): crontab lines are an example only | OPS01 / owner |
-| Linux and Intel hosts, uid 1000 ownership of the bind mounts, `host.docker.internal` in the smoke on Linux | H01 |
+| Linux and Intel hosts, uid 1000 ownership of the bind mounts, `host.docker.internal` in the smoke on Linux | H01 (not run there: no Linux host) |
 | `--deep-check` at scale, RPO/RTO measured on real data volume (the drills used a handful of rows and four small files) | owner |
 | An offsite copy that hangs on a stalled network: ssh uses ServerAliveInterval but there is no overall timeout | H02 follow-up |
 
