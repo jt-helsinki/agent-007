@@ -8,37 +8,33 @@ import { EBAY_API_HOSTS, EBAY_IDENTITY_HOSTS, type EbayKeyset, type FetchLike } 
 export type { EbayKeyset } from './http.ts'
 export type { EbayKeysets } from './adapter.ts'
 
-const NAMES = {
-  sandbox: ['EBAY_SANDBOX_CLIENT_ID', 'EBAY_SANDBOX_CLIENT_SECRET', 'EBAY_SANDBOX_RUNAME'],
-  production: ['EBAY_PRODUCTION_CLIENT_ID', 'EBAY_PRODUCTION_CLIENT_SECRET', 'EBAY_PRODUCTION_RUNAME'],
-} as const
-export const EBAY_ENV_NAMES: readonly string[] = [...NAMES.sandbox, ...NAMES.production]
+// eBay's own names: App ID (the OAuth client id), Cert ID (the client secret) and the RuName. The Dev ID is not needed for OAuth and is ignored.
+const NAMES = ['EBAY_APP_ID', 'EBAY_CERT_ID', 'EBAY_RUNAME'] as const
+export const EBAY_ENV_NAMES: readonly string[] = NAMES
 
 // The shape of an App ID, a Cert ID and a RuName is NOT documented ([U], docs/ebay-adapter.md): these are guesses (printable ASCII without spaces, bounded)
 // that only keep an obviously broken value (a space, a quote, a newline) out of a header or a URL.
 const SHAPE = /^[\x21-\x7e]{8,200}$/
 
 /**
- * The keysets from the environment, per environment ALL THREE variables or none. No variable at all: eBay is not wired and the catalog does not offer it
- * (`undefined`). A partial set or a value of the wrong shape throws an error that NAMES the variables and never echoes a value.
+ * The keyset from the environment: all three variables or none. No variable at all: eBay is not wired and the catalog does not offer it (`undefined`).
+ * A partial set or a value of the wrong shape throws an error that NAMES the variables and never echoes a value. The environment comes from the App ID:
+ * eBay writes `-SBX-` into a Sandbox App ID and `-PRD-` into a Production one ([U], docs/ebay-adapter.md); anything else is refused rather than guessed.
  */
 export function ebayKeysetsFromEnv(env: Readonly<Record<string, string | undefined>>): EbayKeysets | undefined {
-  const out: { sandbox?: EbayKeyset; production?: EbayKeyset } = {}
-  for (const environment of ['sandbox', 'production'] as const) {
-    const names = NAMES[environment]
-    const values = names.map((n) => (env[n] ?? '').trim())
-    if (values.every((v) => v === '')) continue
-    if (environment === 'production' && !EBAY_PRODUCTION_ENABLED) {
-      const set = names.filter((_, i) => values[i] !== '')
-      throw new Error(`${set.join(', ')} must not be set: eBay production is not enabled until task E05 (account-deletion notifications) is built`)
-    }
-    if (values.some((v) => v === '')) throw new Error(`${names.join(', ')} must all be set together`)
-    names.forEach((n, i) => {
-      if (!SHAPE.test(values[i] as string)) throw new Error(`${n} must be 8 to 200 printable characters without spaces`)
-    })
-    out[environment] = { clientId: values[0] as string, clientSecret: values[1] as string, ruName: values[2] as string }
+  const values = NAMES.map((n) => (env[n] ?? '').trim())
+  if (values.every((v) => v === '')) return undefined
+  if (values.some((v) => v === '')) throw new Error(`${NAMES.join(', ')} must all be set together`)
+  NAMES.forEach((n, i) => {
+    if (!SHAPE.test(values[i] as string)) throw new Error(`${n} must be 8 to 200 printable characters without spaces`)
+  })
+  const appId = values[0] as string
+  const environment = /-SBX-/i.test(appId) ? 'sandbox' : /-PRD-/i.test(appId) ? 'production' : undefined
+  if (environment === undefined) throw new Error('EBAY_APP_ID is neither a Sandbox nor a Production App ID (eBay writes -SBX- or -PRD- into it)')
+  if (environment === 'production' && !EBAY_PRODUCTION_ENABLED) {
+    throw new Error('EBAY_APP_ID is a Production App ID: eBay production is not enabled until task E05 (account-deletion notifications) is built')
   }
-  return out.sandbox || out.production ? out : undefined
+  return { [environment]: { clientId: appId, clientSecret: values[1] as string, ruName: values[2] as string } }
 }
 
 /** eBay wants a compliant account-deletion notification endpoint before the first Production call. E05 flips this when the deletion endpoint exists. */

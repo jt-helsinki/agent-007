@@ -1,14 +1,15 @@
 // Task E02: the web offers eBay only for the environments whose keyset is configured, and a bad value never takes the account screens down or leaks.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ID = 'AbCd1234EfGh5678'
+const ID = 'Owner-AppName-SBX-abcd1234-EFGH5678'
+const PRD_ID = 'Owner-AppName-PRD-abcd1234-EFGH5678'
 const SECRET = 'sEcReT_value_123456'
 const RUNAME = 'Some_RuName-abcdef'
-const NAMES = ['EBAY_SANDBOX_CLIENT_ID', 'EBAY_SANDBOX_CLIENT_SECRET', 'EBAY_SANDBOX_RUNAME', 'EBAY_PRODUCTION_CLIENT_ID', 'EBAY_PRODUCTION_CLIENT_SECRET', 'EBAY_PRODUCTION_RUNAME']
+const NAMES = ['EBAY_APP_ID', 'EBAY_CERT_ID', 'EBAY_RUNAME']
 const sandbox = () => {
-  vi.stubEnv('EBAY_SANDBOX_CLIENT_ID', ID)
-  vi.stubEnv('EBAY_SANDBOX_CLIENT_SECRET', SECRET)
-  vi.stubEnv('EBAY_SANDBOX_RUNAME', RUNAME)
+  vi.stubEnv('EBAY_APP_ID', ID)
+  vi.stubEnv('EBAY_CERT_ID', SECRET)
+  vi.stubEnv('EBAY_RUNAME', RUNAME)
 }
 
 async function ebay() {
@@ -34,7 +35,7 @@ describe('web catalog and eBay', () => {
     expect((await ebay()).keys).not.toContain('ebay')
   })
 
-  it('offers eBay as a connectable provider for the sandbox only when only the sandbox keyset is set', async () => {
+  it('offers eBay as a connectable provider for the sandbox only when the App ID is a Sandbox one', async () => {
     sandbox()
     expect(await ebay()).toMatchObject({ connectable: true, environments: ['sandbox'] })
   })
@@ -53,7 +54,7 @@ describe('web catalog and eBay', () => {
     expect((await ebay()).keys).toContain('ebay')
     vi.stubEnv('ETSY_API_KEY', 'AbCd1234EfGh5678IjKl9012')
     vi.stubEnv('ETSY_SHARED_SECRET', 'sEcReT_value_123')
-    vi.stubEnv('EBAY_SANDBOX_CLIENT_SECRET', 'bad value')
+    vi.stubEnv('EBAY_CERT_ID', 'bad value')
     const r = await ebay()
     expect(r.keys).toContain('etsy')
     expect(r.keys).not.toContain('ebay')
@@ -62,19 +63,19 @@ describe('web catalog and eBay', () => {
 
   it('refuses the production keyset until the account-deletion endpoint exists (task E05): eBay is hidden and the variable names are logged once, never a value', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    vi.stubEnv('EBAY_PRODUCTION_CLIENT_ID', ID)
-    vi.stubEnv('EBAY_PRODUCTION_CLIENT_SECRET', SECRET)
-    vi.stubEnv('EBAY_PRODUCTION_RUNAME', RUNAME)
+    vi.stubEnv('EBAY_APP_ID', PRD_ID)
+    vi.stubEnv('EBAY_CERT_ID', SECRET)
+    vi.stubEnv('EBAY_RUNAME', RUNAME)
     expect((await ebay()).keys).not.toContain('ebay')
     expect(log).toHaveBeenCalledTimes(1)
     const written = log.mock.calls.flat().join('\n')
-    expect(written).toMatch(/EBAY_PRODUCTION_/)
-    for (const value of [ID, SECRET, RUNAME]) expect(written).not.toContain(value)
+    expect(written).toMatch(/EBAY_APP_ID/)
+    for (const value of [PRD_ID, SECRET, RUNAME]) expect(written).not.toContain(value)
   })
 
   it.each([
-    ['a half-set keyset', () => { vi.stubEnv('EBAY_SANDBOX_CLIENT_ID', ID) }],
-    ['a malformed secret', () => { sandbox(); vi.stubEnv('EBAY_SANDBOX_CLIENT_SECRET', 'bad value') }],
+    ['a half-set keyset', () => { vi.stubEnv('EBAY_APP_ID', ID) }],
+    ['a malformed secret', () => { sandbox(); vi.stubEnv('EBAY_CERT_ID', 'bad value') }],
   ])('hides eBay for %s, logs the variable names ONCE and never a value', async (_name, arrange) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     arrange()
