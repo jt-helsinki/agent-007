@@ -103,6 +103,15 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backu
         has = ckey in json.dumps(v)
         chk(has == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS {'present in' if has else 'missing from'} {s}")
         chk(("MARKETPLACE_CREDENTIAL_KEYS" in (v.get("environment") or {})) == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS variable {'set on' if 'MARKETPLACE_CREDENTIAL_KEYS' in (v.get('environment') or {}) else 'missing from'} {s}")
+# The Etsy app key (task E04a) reaches web (sign-in code exchange) and worker (API calls) ONLY, as pass-through variables with no default value: never the database, the
+# migrator, the proxy or the backup services. The value is a secret, so only the names are checked.
+for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backup)):
+    for s, v in cfg["services"].items():
+        env_vars = v.get("environment") or {}
+        for var in ("ETSY_API_KEY", "ETSY_SHARED_SECRET"):
+            chk((var in env_vars) == (s in ("web", "worker")), f"{name}: {var} {'set on' if var in env_vars else 'missing from'} {s}")
+            if var in env_vars:
+                chk(env_vars[var] in ("", None), f"{name}: {var} must have no default value on {s}")
 # Two database identities (task I01). The owner password reaches only postgres and migrate; the app role's password only
 # migrate (which applies it), web and worker (which connect with it). web and worker never get the owner credentials.
 owner_pw, app_pw = "fake-pg-password", "fake-app-db-password-0123456789ab"
@@ -254,7 +263,8 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod)):
     chk(w["environment"].get("TELEGRAM_BOT_TOKEN", "") == "", f"{name}: TELEGRAM_BOT_TOKEN must have no default value")
     chk(w["environment"].get("TELEGRAM_API_BASE", "") == "", f"{name}: TELEGRAM_API_BASE must have no default value")
     chk("edge" in w["networks"] and "internal" in w["networks"], f"{name}: the worker must be on internal and edge (egress to Telegram)")
-    chk("edge" not in cfg["services"]["web"]["networks"] and "edge" not in cfg["services"]["migrate"]["networks"], f"{name}: web and migrate must not be on edge")
+    chk("edge" not in cfg["services"]["migrate"]["networks"], f"{name}: migrate must not be on edge")
+    chk("edge" in cfg["services"]["web"]["networks"] and "internal" in cfg["services"]["web"]["networks"], f"{name}: web must be on internal and edge (the Etsy sign-in exchanges its code at api.etsy.com, task E04a)")
     chk("WORKER_ENABLE_TEST_TASKS" not in w["environment"] and "WORKER_ENABLE_TEST_TASKS" not in worker_stage, f"{name}: the worker must not enable the test-aid tasks")
     chk(not (w.get("deploy") or {}).get("replicas") or w["deploy"]["replicas"] == 1, f"{name}: worker must run exactly one replica")
     chk(not w.get("scale") or w["scale"] == 1, f"{name}: worker must run exactly one replica (scale)")

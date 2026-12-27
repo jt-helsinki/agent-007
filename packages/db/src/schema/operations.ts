@@ -366,3 +366,31 @@ export const jobRetryEvents = pgTable(
     check('job_retry_events_max_attempts_positive', sql`${t.maxAttempts} >= 1`),
   ],
 )
+
+/**
+ * What a provider adapter remembers about a write it already applied (task E04a): `outcome` is the recorded result of an idempotency key (a replay answers
+ * with it), `pending_create` is the remote id of a create that got that far. Both are a convenience for recovery, never the source of truth: without a row the
+ * adapter falls back to scanning the remote (docs/etsy-adapter.md). `key` is the adapter's own, never a title, buyer reference or provider text. `value` is the recorded listing (`remoteListingSchema`), so it DOES hold the seller's own listing title and url for the retention window (no buyer data; docs/privacy.md). Rows not
+ * updated within the retention window are deleted by the writer.
+ */
+export const providerOutcomes = pgTable(
+  'provider_outcomes',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    accountId: uuid('account_id').notNull().references(() => marketplaceAccounts.id, { onDelete: 'restrict' }),
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    value: jsonb('value').notNull(),
+    createdAt: createdAt(),
+    /** The age the retention window counts from: an upsert of the same key renews it. */
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('provider_outcomes_key_unique').on(t.accountId, t.kind, t.key),
+    index('provider_outcomes_age_idx').on(t.accountId, t.updatedAt),
+    check('provider_outcomes_kind_valid', sql`${t.kind} in ('outcome', 'pending_create')`),
+    check('provider_outcomes_key_bounded', sql`char_length(${t.key}) between 1 and 600`),
+    check('provider_outcomes_value_is_object', sql`jsonb_typeof(${t.value}) = 'object'`),
+  ],
+)

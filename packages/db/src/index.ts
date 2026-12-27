@@ -17,7 +17,7 @@ export {
 } from './products.ts'
 export type { ProductRow, ProductListItem, ProductSort, ListProductsQuery, CreateProductInput, ProductPatch, PatchField, UpdateProductInput, UpdateProductResult, ProductErrorCode } from './products.ts'
 export {
-  listProductImages, getProductImage, addProductImage, setImageDerivatives, setPrimaryImage, reorderProductImages, deleteProductImage, deleteProduct, MAX_IMAGES_PER_PRODUCT,
+  listProductImages, getProductImage, getProductImageForAccount, addProductImage, setImageDerivatives, setPrimaryImage, reorderProductImages, deleteProductImage, deleteProduct, MAX_IMAGES_PER_PRODUCT,
 } from './product-images.ts'
 export type { ProductImageRow, AddImageInput } from './product-images.ts'
 export { imageVariantSchema, imageVariantsSchema, parseImageVariants } from './image-variants.ts'
@@ -136,6 +136,8 @@ export type { RecordRateLimitInput } from './rate-limit.ts'
 // --- end S06 ---
 export { recordRetryEvent, recordJobRetry, listRetries, retrySummaryByAccount, pruneRetryEvents } from './retry-ledger.ts'
 export type { RetryEventInput, RetryQuery, RetryRow, RetrySummary } from './retry-ledger.ts'
+export { createProviderOutcomeStore, PROVIDER_OUTCOME_RETENTION_DAYS } from './provider-outcomes.ts'
+export type { ProviderOutcomeKind, ProviderOutcomeStore } from './provider-outcomes.ts'
 export { readSyncHealth, ORDERS_POLL_SETTING } from './sync-health.ts'
 export type { SyncHealthRow } from './sync-health.ts'
 // --- OPS01 ---

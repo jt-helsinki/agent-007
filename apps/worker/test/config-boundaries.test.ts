@@ -20,7 +20,7 @@ test('defaults', () => {
   const s = readSettings(base)
   assert.deepEqual({ ...s, telegram: undefined, ai: undefined }, {
     databaseUrl: base.DATABASE_URL, heartbeatFile: '/tmp/worker-heartbeat', heartbeatIntervalMs: 30_000, concurrency: 2, pollIntervalMs: 2000, shutdownTimeoutMs: 20_000,
-    poolMax: 6, lockWaitMs: 45_000, storageRoot: undefined, s3: undefined, telegram: undefined, ai: undefined, credentialKeys: undefined,
+    poolMax: 6, lockWaitMs: 45_000, storageRoot: undefined, s3: undefined, telegram: undefined, ai: undefined, credentialKeys: undefined, etsy: undefined,
   })
   assert.equal(readSettings({ ...base, STORAGE_ROOT: '' }).storageRoot, undefined)
   // task H08: STORAGE_DRIVER=s3 reads the S3_* settings; a missing one is named, a value is never echoed

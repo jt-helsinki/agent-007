@@ -5,7 +5,9 @@
 // (polling only), TELEGRAM_API_BASE (tests point it at a local fake). Errors name the variable, never echo a value (the token above all).
 // AI (task C04, WORKER ONLY, no key): AI_PROVIDER (a registry key; only `fixture` exists; anything else = AI off), AI_MONTHLY_BUDGET_MICROS, AI_BUDGET_CURRENCY.
 // Accounts (task M03, decision #114, WORKER AND WEB): MARKETPLACE_CREDENTIAL_KEYS, the credential key ring (secret; validated here, never echoed).
+// Etsy (task E04a, WORKER AND WEB): ETSY_API_KEY and ETSY_SHARED_SECRET, the registered app (both secret; set together or not at all).
 import { parseCredentialKeys } from '@marketplace/domain'
+import { etsyAppKeyFromEnv, type EtsyAppKey } from '@marketplace/etsy'
 import { readS3Config, storageDriverIsS3, type S3Config } from '@marketplace/storage/s3'
 
 export type TelegramSettings = {
@@ -48,6 +50,8 @@ export type WorkerSettings = {
   ai: AiSettings
   /** MARKETPLACE_CREDENTIAL_KEYS (task M03, decision #114), WORKER AND WEB: `id:base64` entries, the first one current. SECRET: never log, never put in an error. Undefined when unset: the vault then fails closed. Validated at start (malformed = refuse to start). */
   credentialKeys: string | undefined
+  /** ETSY_API_KEY and ETSY_SHARED_SECRET (task E04a), WORKER AND WEB: the registered Etsy app. SECRET: never log, never put in an error. Undefined when neither is set: Etsy is not offered. */
+  etsy: EtsyAppKey | undefined
 }
 
 export class ConfigError extends Error {}
@@ -134,6 +138,14 @@ export function readCredentialKeys(env: NodeJS.ProcessEnv): string | undefined {
   return raw
 }
 
+export function readEtsyAppKey(env: NodeJS.ProcessEnv): EtsyAppKey | undefined {
+  try {
+    return etsyAppKeyFromEnv(env)
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'the Etsy app key is malformed') // the message names the variable, never a value
+  }
+}
+
 export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettings {
   const databaseUrl = env.DATABASE_URL
   if (!databaseUrl) throw new ConfigError('DATABASE_URL is not set')
@@ -154,5 +166,6 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): WorkerSettin
     telegram: readTelegramSettings(env),
     ai: readAiSettings(env),
     credentialKeys: readCredentialKeys(env),
+    etsy: readEtsyAppKey(env),
   }
 }

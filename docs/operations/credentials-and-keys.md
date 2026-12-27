@@ -69,7 +69,7 @@ Rotating the token: create a new token with BotFather (this invalidates the old 
 
 ## Marketplace accounts (the account UI and the OAuth callback)
 
-Today only the two mock providers (`mock`, `mock_ledger`) exist. They are registered in every environment, production included; there is no gate keeping them out of a production catalogue (an open point recorded in `docs/credential-vault.md`). `mock_ledger` uses an API key method and **cannot be connected** from the UI (`provider_not_connectable`).
+The two mock providers (`mock`, `mock_ledger`) always exist, and Etsy is added when its app key is set (see *Etsy app key* below). They are registered in every environment, production included; there is no gate keeping them out of a production catalogue (an open point recorded in `docs/credential-vault.md`). `mock_ledger` uses an API key method and **cannot be connected** from the UI (`provider_not_connectable`).
 
 Connecting, in **Settings > Marketplace accounts**:
 
@@ -80,7 +80,9 @@ Connecting, in **Settings > Marketplace accounts**:
 
 For the mock the authorisation address is a placeholder host (`https://mock.example.test/authorize?state=...`), which serves no consent screen. Completing a mock connection by hand means opening `<APP_URL>/api/oauth/callback?code=mock-code-0001&state=<the state from that address>` in the same signed-in browser within 10 minutes. That path follows the code and its tests (`apps/web/test/oauth-callback-route.test.ts`); **it was not run in a browser for this guide (unverified)**.
 
-When a real provider exists you will have to register `<APP_URL>/api/oauth/callback` as a redirect URI in the provider's developer console, and `APP_URL` must then be the public https origin. Real eBay and Etsy adapters are not built (see [adapter-authors.md](adapter-authors.md)), so there is no real credential procedure yet. No live marketplace write is allowed without explicit owner authorisation (`AGENTS.md`, *Hard rules*).
+**Etsy app key (task E04a).** `ETSY_API_KEY` (the keystring) and `ETSY_SHARED_SECRET` of the Etsy app you registered, in `infrastructure/docker/stack.env` (Docker) or the Railway variables of `web` AND `worker`. Both or neither: with neither Etsy is simply not offered; with one, or a value of the wrong shape, the worker refuses to start (the message names the variable, never the value). They are secrets: not in the backup, not in a repository, not in logs. Rotate them in the Etsy developer portal, change both variables, and restart web and worker (connected shops keep their own tokens). The redirect URI `<APP_URL>/api/oauth/callback` must be registered on the Etsy app.
+
+When a real provider exists you will have to register `<APP_URL>/api/oauth/callback` as a redirect URI in the provider's developer console, and `APP_URL` must then be the public https origin. The Etsy adapter is wired (above) and the eBay adapter is not built yet (see [adapter-authors.md](adapter-authors.md)), so there is no real eBay credential procedure yet. No live marketplace write is allowed without explicit owner authorisation (`AGENTS.md`, *Hard rules*).
 
 Disconnect revokes locally only: credentials are deleted, the account is disabled, remote listings stay live, and the provider-side grant is not revoked (no provider call). The dialog requires an acknowledgement and shows how many listings may still be live.
 

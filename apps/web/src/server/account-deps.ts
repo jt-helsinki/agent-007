@@ -1,4 +1,5 @@
 import { CredentialVault, Keyring, getDb } from '@marketplace/db'
+import { createEtsyFetch, createEtsyProviderFactory, etsyAppKeyFromEnv } from '@marketplace/etsy'
 import { createProviderCatalog, type ProviderCatalog } from '@marketplace/integrations/providers'
 import { appUrl, credentialKeysRaw } from '../config'
 import type * as A from './accounts.core'
@@ -8,8 +9,29 @@ import type * as A from './accounts.core'
 // /reports and /sales in the browser, task H14). Only handlers, the OAuth callback route and tests import this file.
 
 let catalog: ProviderCatalog | undefined
+/**
+ * Etsy (task E04a) is offered only when ETSY_API_KEY and ETSY_SHARED_SECRET are both set (the worker needs the same pair). The web only runs the connect flow
+ * (`auth.begin`, `auth.complete`), so it gets the Etsy-only fetch but no photo source and no persistent records (listing commands run in the worker). A malformed
+ * value hides Etsy and logs the variable name once, never the value, rather than taking every account screen down; the worker refuses to start on it.
+ */
+function etsyProvider() {
+  try {
+    const key = etsyAppKeyFromEnv(process.env)
+    if (!key) return undefined
+    return createEtsyProviderFactory({ fetch: createEtsyFetch(), key, media: { read: async () => ({ ok: false, code: 'unavailable' }) } })
+  } catch (error) {
+    console.error(`web: Etsy is not offered: ${error instanceof Error ? error.message : 'the Etsy app key is malformed'}`)
+    return undefined
+  }
+}
 /** The provider catalog of this process (built once; trusted code, never from the browser). */
-const providerCatalog = (): ProviderCatalog => (catalog ??= createProviderCatalog())
+const providerCatalog = (): ProviderCatalog => {
+  if (!catalog) {
+    const etsy = etsyProvider()
+    catalog = createProviderCatalog(etsy ? { extra: [etsy] } : {})
+  }
+  return catalog
+}
 
 /** Builds the dependencies from the environment on every call (cheap; the key ring is re-read so a corrected key needs no restart of the vault object). */
 export function accountDeps(): A.AccountDeps {

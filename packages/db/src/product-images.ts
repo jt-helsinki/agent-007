@@ -10,7 +10,7 @@ import { inTransaction } from './tx.ts'
 import { recordAudit, type AuditSource } from './audit.ts'
 import { imageVariantsSchema, type ImageVariant } from './image-variants.ts'
 import { isRestrictViolation, ProductError } from './products.ts'
-import { listings, productImages, products, telegramFiles } from './schema/index.ts'
+import { listings, marketplaceAccounts, productImages, products, telegramFiles } from './schema/index.ts'
 import { FILE_ERROR_IMAGE_DELETED } from './telegram-file-errors.ts'
 
 export type ProductImageRow = typeof productImages.$inferSelect
@@ -30,6 +30,19 @@ export async function listProductImages(db: DbOrTx, workspaceId: string, product
 export async function getProductImage(db: DbOrTx, workspaceId: string, imageId: string): Promise<ProductImageRow | null> {
   const [row] = await db.select().from(productImages).where(and(eq(productImages.id, imageId), eq(productImages.workspaceId, workspaceId)))
   return row ?? null
+}
+
+/**
+ * The image row, only if it lies in the workspace of this marketplace account (task E04a: a provider adapter reads photos on behalf of an account, and an id
+ * from another workspace must look like an unknown one). One query, so the check and the read cannot disagree.
+ */
+export async function getProductImageForAccount(db: DbOrTx, accountId: string, imageId: string): Promise<ProductImageRow | null> {
+  const [row] = await db
+    .select({ image: productImages })
+    .from(productImages)
+    .innerJoin(marketplaceAccounts, and(eq(marketplaceAccounts.workspaceId, productImages.workspaceId), eq(marketplaceAccounts.id, accountId)))
+    .where(eq(productImages.id, imageId))
+  return row?.image ?? null
 }
 
 async function lockProduct(tx: DbOrTx, workspaceId: string, productId: string) {

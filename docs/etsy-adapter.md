@@ -1,8 +1,8 @@
 # Etsy adapter (task E04)
 
-Status: built against Etsy's official OpenAPI v3 spec and tested ONLY against an in-process fake of it. No call to Etsy was ever made, no app is registered, no key exists. Tags as in `docs/etsy-prerequisites.md`: **[D]** documented there (source named), **[U]** not verified. **[adapter]** marks a bound that is OURS, not Etsy's (Etsy may refuse earlier or accept more). **[fake]** marks fake behaviour that mirrors the spec or an adapter bound, never a measured Etsy fact.
+Status: built against Etsy's official OpenAPI v3 spec and tested against an in-process fake of it. **Wired into the web and the worker by task E04a (2026-12), and tried against the real API only as far as the "Live check" section below says.** Tags as in `docs/etsy-prerequisites.md`: **[D]** documented there (source named), **[U]** unverified (every statement about Etsy's behaviour is [U] until the live check says otherwise), **[adapter]** a bound chosen here.
 
-Not wired (decision #131): `packages/etsy` (`@marketplace/etsy`) is not imported by `apps/web`, `apps/worker`, compose or the Dockerfile. No new variable, no egress change. `createProviderCatalog({ extra })` in `@marketplace/integrations/providers` is the one hook for it.
+Wiring (task E04a, decision #131): Etsy is offered only when `ETSY_API_KEY` and `ETSY_SHARED_SECRET` (the registered app) are both set, on **web and worker**; one without the other stops the worker at start and hides Etsy in the web. Both build `createEtsyProviderFactory` and pass it to `createProviderCatalog({ extra })`. `createEtsyFetch` lets a call reach only `https://api.etsy.com` and never follows a redirect (every call carries the app key, and the API calls a bearer token); the base URL is never read from the environment. The web needs the key and the outbound route (in Docker: the `edge` network) for the OAuth callback, which exchanges the code at `api.etsy.com`; the worker runs every listing and order command. Photos come from the private store through `apps/worker/src/etsy/media-reader.ts` (only the `web-1600` derivative, never the original, which keeps EXIF and GPS). The idempotency records live in the database (`provider_outcomes`, migration `0026`, 30 days) so a restart no longer loses them.
 
 ## Decisions it implements
 
@@ -48,13 +48,27 @@ The fake (`@marketplace/etsy/fake`, `createFakeEtsy`) is deterministic: injected
 
 ## Known limits and open points (review, 2026-12-06)
 
-- **Restart and `duplicate`.** The outcome store lives in memory. If the last PATCH of a create applied and its answer was lost, a restart loses the marker and the retry answers `duplicate` with the listing's id, which cannot be told from a foreign listing with the same SKU. Decision #143: the listing core never adopts or retries it. `settleCommand` fails the create with `duplicate` and flags the listing as drifted and unlinked, so the S04 reconciliation offers the remote listing to the owner as an orphan to adopt (with its duplicate-exposure warning). The id is not stored on the listing. Tests: `create recovery after a restart` in `etsy.test.ts`; `duplicate create` in `apps/worker/test/listing-commands.test.ts`.
+- **Restart and `duplicate`.** Since E04a the outcome records are persistent (`provider_outcomes`), so a restart no longer turns a lost final answer into `duplicate`: the retry finds the listing by the remembered id and finishes it (test `persistent idempotency stores`). A replayed answer is the listing AS RECORDED (its `remoteRevision` and `observedAt` are from that moment): no worker code reads the `replayed` flag, so a caller treats it as current. That is safe within the retry horizon of a command (Graphile backoff, about 6 hours) and wrong only if the listing changed on Etsy in between, which the next write's revision check would catch. A record is still only a convenience: a store write that fails is ignored (the write on Etsy is already done), and a record older than 30 days is gone. Without a record (the first run before E04a, an expired record, a failed write) the old behaviour holds: if the last PATCH of a create applied and its answer was lost, the marker is gone and the retry answers `duplicate` with the listing's id, which cannot be told from a foreign listing with the same SKU. Decision #143: the listing core never adopts or retries it. `settleCommand` fails the create with `duplicate` and flags the listing as drifted and unlinked, so the S04 reconciliation offers the remote listing to the owner as an orphan to adopt (with its duplicate-exposure warning). The id is not stored on the listing. Tests: `create recovery after a restart` in `etsy.test.ts`; `duplicate create` in `apps/worker/test/listing-commands.test.ts`.
 - A draft with the same SKU and no marker is adopted as ours, even if an earlier create attempt under a different idempotency key left it. Accepted for now; the reasoning is not recorded in a decision.
 - Tested only on the fake: scan limit (`scan_limit`), multi-page recovery scans, image limits and the surplus-image delete, `rate limit` forms other than a numeric `retry-after`, and `eligibility_invalid` on update. Listed so nobody reads them as covered.
-- The package has no Stryker baseline (`pnpm mutate:*` has no Etsy target) and is not in `scripts/license-inventory.py` (production workspaces only); the wiring task adds it to the licence inventory.
-- Docker: the web image copies only listed `package.json` files before `pnpm install --frozen-lockfile`; `packages/etsy` is not listed. A simulated install of that layout accepted the lockfile ("Lockfile is up to date") but no real image build or `scripts/stack-smoke.sh` was run.
-- The M03 OAuth flow must send a PKCE `codeChallenge` for Etsy; the shared suite's `auth_flow` case does not, so it is skipped here and the flow is covered in `etsy.test.ts`.
+- The package has no Stryker baseline (`pnpm mutate:*` has no Etsy target). Its production dependencies are covered by the licence inventory since `apps/web` depends on it (E04a).
+- Docker: `packages/etsy/package.json` is now copied in `web.Dockerfile` and `worker.Dockerfile` (E04a); see `docs/operations/platform-verification.md` for what image builds were run.
+- PKCE: the M03 flow (`apps/web/src/server/accounts.core.ts`) always sends an S256 `codeChallenge` (base64url SHA-256 of the verifier) to `auth.begin`, which Etsy's adapter requires; the shared suite's `auth_flow` case does not, so it is skipped here and the flow is covered in `etsy.test.ts`.
 
-## Wiring follow-up (not this task)
+## Wiring follow-up
 
-A task after the owner registers a Seller App: build `createEtsyProviderFactory({ fetch, key, media })` in web and worker with the keystring and shared secret in the vault or `stack.env` (new secrets, a decision), a storage-backed `MediaReader`, the `api.etsy.com` egress for the worker, a persistent idempotency store if wanted, manifest `rateLimits` once Etsy's are known, and a live dry run.
+Done in E04a: the factory in web and worker, the Etsy-only fetch, the storage-backed photo reader, the persistent idempotency records, the variables and the compose, Dockerfile and Railway entries. **Still open:** manifest `rateLimits` once Etsy's real limits are known, a Stryker baseline, and the live check below until its items are all ticked.
+
+## Live check (a development shop, read only first)
+
+Run against the owner's Etsy development shop. Nothing is "verified against Etsy" until it appears here with a date.
+
+1. Register the redirect URI `<APP_URL>/api/oauth/callback` on the Etsy app (the keystring and shared secret are `ETSY_API_KEY` and `ETSY_SHARED_SECRET`, never written in any file).
+2. `GET /v3/application/openapi-ping` with the app key: proves the key is accepted.
+3. Connect the shop through the app (Settings, Accounts, Etsy): the owner's browser does the consent. Expect the granted scopes to be exactly the four of decision #132.
+4. A read-only call (`auth.health`, shop and listing lookup). No write is attempted without the owner's explicit go-ahead for that step.
+
+Results (dated entries only):
+
+- **2026-12-27, step 2 passed.** `GET /v3/application/openapi-ping` with the registered app key answered 200 and a body holding `application_id` only. This proves Etsy accepts the key format `x-api-key: <keystring>:<shared secret>` that the adapter sends. Nothing else about Etsy's behaviour was observed.
+- **Steps 1, 3 and 4 are NOT done** (redirect URI registration, the owner's browser consent and the read-only shop calls). Until they are, every Etsy behaviour in this document except the key header is **[U] unverified**.

@@ -19,6 +19,7 @@ import { startTelegramPoller, type PollerTuning, type RunningPoller } from './te
 import { createTelegramFileClient, type FileClientTimeouts } from './telegram/real-file-client.ts'
 import { createTelegramSender } from './telegram/real-sender.ts'
 import { createProviderCatalog } from '@marketplace/integrations/providers'
+import { buildEtsyProvider } from './etsy/provider.ts'
 import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
 import { ensureMaintenanceScheduled } from './tasks/accounts.ts'
@@ -103,7 +104,10 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   // Accounts (task M03): the credential vault (key ring from MARKETPLACE_CREDENTIAL_KEYS; without a key it fails closed), the provider catalog (the mock providers
   // only in this build) and the real adapter resolver. The key is a secret: it joins `secrets` so even a library message that quotes it is masked.
   if (settings.credentialKeys) secrets.push(settings.credentialKeys, ...settings.credentialKeys.split(',').map((entry) => entry.slice(entry.indexOf(':') + 1)))
-  const accountServices = { vault: new CredentialVault(db, Keyring.fromEnv(settings.credentialKeys)), catalog: createProviderCatalog() }
+  // Etsy (task E04a, decision #131): offered only when the app key is set (src/etsy/provider.ts). The app key joins `secrets` like the other keys.
+  if (settings.etsy) secrets.push(settings.etsy.keystring, settings.etsy.sharedSecret)
+  const etsy = buildEtsyProvider({ db, storage, key: settings.etsy })
+  const accountServices = { vault: new CredentialVault(db, Keyring.fromEnv(settings.credentialKeys)), catalog: createProviderCatalog(etsy ? { extra: [etsy] } : {}) }
   const services: WorkerServices = {
     accounts: accountServices,
     marketplace: createAccountAdapterResolver({ db, ...accountServices }),

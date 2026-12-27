@@ -218,6 +218,9 @@ importers:
       '@marketplace/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@marketplace/etsy':
+        specifier: workspace:*
+        version: link:../../packages/etsy
       '@marketplace/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
@@ -364,6 +367,9 @@ importers:
       '@marketplace/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@marketplace/etsy':
+        specifier: workspace:*
+        version: link:../../packages/etsy
       '@marketplace/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations

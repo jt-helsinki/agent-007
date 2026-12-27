@@ -57,3 +57,12 @@ What was run, on what, and what was not. Run on **2026-12-26** on one Apple Sili
 1. `curl -sI https://prodlis.fyi/`, `/sign-in`, `/robots.txt` and one `/assets/*.css` file: all four baseline headers present.
 2. Sign in once through Clerk in a browser and confirm it still works behind `form-action 'self'` and the other directives.
 3. Record the result here and in the H04-F05 row of [../security-review.md](../security-review.md).
+
+## Task E04a (Etsy wiring), 2026-12-27
+
+Same machine as above (macOS on Apple Silicon, Docker Desktop). Run on the final code of the task:
+
+- `web.Dockerfile` (targets `web` and `worker`) and `worker.Dockerfile` build for `linux/arm64` and, for `web` and `worker.Dockerfile`, `linux/amd64` (emulated), with `packages/etsy/package.json` copied before `pnpm install --frozen-lockfile`. The arm64 worker image starts `node`.
+- `bash scripts/stack-smoke.sh`: 41 of 41 natively (arm64), with web on the `edge` network (the Etsy sign-in exchanges its code at api.etsy.com). Not repeated as all-amd64 for this task.
+- `pnpm smoke` (production build): 8 of 8. `bash scripts/check.sh`: every step passes.
+- **Not verified:** a real Linux host, Railway (nothing was redeployed: the new variables `ETSY_API_KEY` and `ETSY_SHARED_SECRET` must be set on the `web` and `worker` services before the next deploy), and Etsy itself beyond what `docs/etsy-adapter.md` (*Live check*) records.

@@ -8,8 +8,11 @@ import type { MoneyWire, NormalizedOrder, RemoteListing } from '@marketplace/int
 import type { EtsyListing, EtsyMoney, EtsyReceipt } from './wire.ts'
 
 export class MappingError extends Error {
-  constructor(readonly code: 'money_precision' | 'currency_unsupported' | 'order_unmappable' | 'listing_unmappable') {
+  // A plain field, not a constructor parameter property: the worker compiles this package with `erasableSyntaxOnly` (Node strips the types itself).
+  readonly code: 'money_precision' | 'currency_unsupported' | 'order_unmappable' | 'listing_unmappable'
+  constructor(code: 'money_precision' | 'currency_unsupported' | 'order_unmappable' | 'listing_unmappable') {
     super(code)
+    this.code = code
     this.name = 'MappingError'
   }
 }

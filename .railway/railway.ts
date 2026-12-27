@@ -20,6 +20,8 @@ export default defineRailway(() => {
       VITE_CLERK_PUBLISHABLE_KEY: preserve(), // pk_...: public, but ALSO a Docker build argument (Railway passes service variables to the build)
       APP_URL: preserve(), // the public https origin of this service
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
+      ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
+      ETSY_SHARED_SECRET: preserve(),
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
       S3_ENDPOINT: preserve(),
@@ -43,6 +45,8 @@ export default defineRailway(() => {
       RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "30", // Railway's default is 0: the old worker would get SIGTERM then SIGKILL at once. 30 s covers its graceful shutdown (up to 20 s)
       DATABASE_URL: preserve(), // the application role
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
+      ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
+      ETSY_SHARED_SECRET: preserve(),
       APP_URL: preserve(), // the same https origin as web's APP_URL
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
