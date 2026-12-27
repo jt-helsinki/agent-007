@@ -66,3 +66,11 @@ Same machine as above (macOS on Apple Silicon, Docker Desktop). Run on the final
 - `bash scripts/stack-smoke.sh`: 41 of 41 natively (arm64), with web on the `edge` network (the Etsy sign-in exchanges its code at api.etsy.com). Not repeated as all-amd64 for this task.
 - `pnpm smoke` (production build): 8 of 8. `bash scripts/check.sh`: every step passes.
 - **Not verified:** a real Linux host, Railway (nothing was redeployed: the new variables `ETSY_API_KEY` and `ETSY_SHARED_SECRET` must be set on the `web` and `worker` services before the next deploy), and Etsy itself beyond what `docs/etsy-adapter.md` (*Live check*) records.
+
+## Task E02 (eBay adapter and wiring), 2026-12-27
+
+Same machine as above (macOS on Apple Silicon, Docker Desktop). Run on the final code of the task:
+
+- `web.Dockerfile` (targets `web` and `worker`) and `worker.Dockerfile` build for `linux/arm64`; `web` and `worker.Dockerfile` also for `linux/amd64` (emulated), with `packages/ebay/package.json` copied before `pnpm install --frozen-lockfile`.
+- `bash scripts/stack-smoke.sh`: 41 of 41 natively (arm64), with the six `EBAY_*` variables passed through to web and worker (no value set, so eBay is not offered). `pnpm smoke`: 8 of 8. `bash scripts/check.sh`: every step passes.
+- **Not verified:** a real Linux host, Railway (not redeployed: set the sandbox keyset variables on `web` and `worker` only when you start the sandbox check; leave the `EBAY_PRODUCTION_*` names empty, the worker refuses them until task E05), and eBay itself (no keyset exists yet; `docs/ebay-adapter.md`, *Live check*).

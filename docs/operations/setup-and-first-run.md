@@ -83,7 +83,7 @@ pnpm dev                                            # http://localhost:3000
 1. **Backups**: `pnpm backup:init` once, then `pnpm backup:run`. See [backup-and-restore.md](backup-and-restore.md). Do this before real data goes in.
 2. **Telegram capture**: bot token and allowlist in `stack.env`. See [credentials-and-keys.md](credentials-and-keys.md).
 3. **Notifications**: Settings screen, *Telegram notifications* (enabled flag and chat id). The poller also seeds it from the first accepted message's chat (`docs/telegram-grouping.md`).
-4. **Marketplace accounts**: Settings screen, *Marketplace accounts*. Mock providers only today.
+4. **Marketplace accounts**: Settings screen, *Marketplace accounts*. The two mock providers always; Etsy and eBay appear only when their app keys are configured ([credentials-and-keys.md](credentials-and-keys.md)), and neither is verified against the real marketplace yet.
 
 ## What is not built
 

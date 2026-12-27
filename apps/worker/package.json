@@ -23,6 +23,7 @@
   "devDependencies": {
     "@marketplace/db": "workspace:*",
     "@marketplace/domain": "workspace:*",
+    "@marketplace/ebay": "workspace:*",
     "@marketplace/etsy": "workspace:*",
     "@marketplace/integrations": "workspace:*",
     "@marketplace/storage": "workspace:*",

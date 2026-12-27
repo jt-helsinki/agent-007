@@ -46,6 +46,8 @@ describe('every code has a sentence', () => {
       expect(HEALTH_REASON_TEXT[reason], reason).toBeTruthy()
     }
     for (const code of ADAPTER_ERROR_CODES) expect(HEALTH_REASON_TEXT[code], code).toBeTruthy()
+    // the reasons the Etsy and eBay `auth.health` answers add on top of the adapter error codes
+    for (const reason of ['scope_unexpected', 'identity_mismatch', 'policies_not_enabled']) expect(healthReasonText(reason), reason).not.toContain('does not recognise')
     expect(healthReasonText('__proto__')).toContain('does not recognise')
     expect(healthReasonText('constructor')).toContain('does not recognise')
     expect(healthReasonText(null)).toBeNull()

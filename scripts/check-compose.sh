@@ -103,12 +103,12 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backu
         has = ckey in json.dumps(v)
         chk(has == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS {'present in' if has else 'missing from'} {s}")
         chk(("MARKETPLACE_CREDENTIAL_KEYS" in (v.get("environment") or {})) == (s in ("web", "worker")), f"{name}: MARKETPLACE_CREDENTIAL_KEYS variable {'set on' if 'MARKETPLACE_CREDENTIAL_KEYS' in (v.get('environment') or {}) else 'missing from'} {s}")
-# The Etsy app key (task E04a) reaches web (sign-in code exchange) and worker (API calls) ONLY, as pass-through variables with no default value: never the database, the
+# The marketplace app keys (Etsy, task E04a; eBay, task E02) reach web (sign-in code exchange) and worker (API calls) ONLY, as pass-through variables with no default value: never the database, the
 # migrator, the proxy or the backup services. The value is a secret, so only the names are checked.
 for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backup)):
     for s, v in cfg["services"].items():
         env_vars = v.get("environment") or {}
-        for var in ("ETSY_API_KEY", "ETSY_SHARED_SECRET"):
+        for var in ("ETSY_API_KEY", "ETSY_SHARED_SECRET", "EBAY_SANDBOX_CLIENT_ID", "EBAY_SANDBOX_CLIENT_SECRET", "EBAY_SANDBOX_RUNAME", "EBAY_PRODUCTION_CLIENT_ID", "EBAY_PRODUCTION_CLIENT_SECRET", "EBAY_PRODUCTION_RUNAME"):
             chk((var in env_vars) == (s in ("web", "worker")), f"{name}: {var} {'set on' if var in env_vars else 'missing from'} {s}")
             if var in env_vars:
                 chk(env_vars[var] in ("", None), f"{name}: {var} must have no default value on {s}")

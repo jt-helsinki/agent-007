@@ -1,4 +1,5 @@
 import { CredentialVault, Keyring, getDb } from '@marketplace/db'
+import { createEbayFetch, createEbayProviderFactory, ebayKeysetsFromEnv } from '@marketplace/ebay'
 import { createEtsyFetch, createEtsyProviderFactory, etsyAppKeyFromEnv } from '@marketplace/etsy'
 import { createProviderCatalog, type ProviderCatalog } from '@marketplace/integrations/providers'
 import { appUrl, credentialKeysRaw } from '../config'
@@ -24,11 +25,21 @@ function etsyProvider() {
     return undefined
   }
 }
+/** eBay (task E02): the same arrangement as Etsy: offered only with a keyset, the eBay-only fetch, no photo source, no records; a malformed set hides eBay and logs the variable names once. */
+function ebayProvider() {
+  try {
+    const keysets = ebayKeysetsFromEnv(process.env)
+    if (!keysets) return undefined
+    return createEbayProviderFactory({ fetch: createEbayFetch(), keysets, media: { read: async () => ({ ok: false, code: 'unavailable' }) } })
+  } catch (error) {
+    console.error(`web: eBay is not offered: ${error instanceof Error ? error.message : 'the eBay app keyset is malformed'}`)
+    return undefined
+  }
+}
 /** The provider catalog of this process (built once; trusted code, never from the browser). */
 const providerCatalog = (): ProviderCatalog => {
   if (!catalog) {
-    const etsy = etsyProvider()
-    catalog = createProviderCatalog(etsy ? { extra: [etsy] } : {})
+    catalog = createProviderCatalog({ extra: [etsyProvider(), ebayProvider()].filter((p) => p !== undefined) })
   }
   return catalog
 }

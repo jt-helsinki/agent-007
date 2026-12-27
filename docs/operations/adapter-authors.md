@@ -11,10 +11,11 @@ The recipe for adding a marketplace provider is [../writing-an-adapter.md](../wr
 | Reusable contract suite `runAdapterContractSuite` (`@marketplace/integrations/suite`) and the compiled sample `packages/integrations/examples/sample-adapter.ts` | Built. Every new provider must run the suite. |
 | Credential vault and account connection UI | Built on the mock providers only (M03). |
 | **Etsy adapter (E03, E04, E04a)** | Built and wired (offered when `ETSY_API_KEY` and `ETSY_SHARED_SECRET` are set), **not yet verified against the real Etsy API**: `docs/etsy-adapter.md` (*Live check*) lists what was tried. |
-| **Real eBay adapter (E01, E02), contract tests against real-provider fixtures (E05), provider verification (E06)** | **Not built and blocked** on open decisions #13 and #69 (the provider access and eligibility decision, and ingress and TLS for the OAuth callback). This is as stated by the task owner when this guide was written; check the tracker for the current state. No real provider API support is claimed anywhere in this repository without sourcing (`docs/feasibility.md` lists what is documented and what is unverified). |
+| **eBay adapter (E01, E02)** | Built and wired (offered per environment when its `EBAY_*` keyset variables are set), **not yet verified against the real eBay API**: `docs/ebay-adapter.md` (*Live check*) lists what was tried. |
+| **Contract tests against real-provider fixtures (E05), the eBay account-deletion endpoint (E05), provider verification (E06)** | **Not built**; check the tracker for the current state. No real provider API support is claimed anywhere in this repository without sourcing (`docs/feasibility.md` lists what is documented and what is unverified). |
 | Webhook ingestion | Not built (no HTTP route and no signature verification exist; the poll path is built). |
 
-Until a real adapter exists there is no real marketplace credential procedure, no sandbox account to register, and nothing in this repository that writes to a live marketplace. The production write gate stays off (`AGENTS.md`, *Hard rules*); no live publish, update or delist may happen without explicit owner authorisation.
+The Etsy and eBay adapters exist but are unverified against the real providers; the credential procedures are in [credentials-and-keys.md](credentials-and-keys.md). Nothing in this repository writes to a live marketplace without the owner's explicit go-ahead. The production write gate stays off (`AGENTS.md`, *Hard rules*); no live publish, update or delist may happen without explicit owner authorisation.
 
 ## The rules in one place
 

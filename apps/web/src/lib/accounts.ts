@@ -96,6 +96,10 @@ export const HEALTH_REASON_TEXT: Record<string, string> = {
   timeout_after_write: 'The marketplace did not answer in time.',
   unavailable: 'The marketplace is not available.',
   unsupported_capability: 'The marketplace does not support this check.',
+  // Reasons the Etsy and eBay adapters report from `auth.health` (tasks E04 and E02).
+  scope_unexpected: 'The marketplace granted more permissions than this app asks for; connect the account again.',
+  identity_mismatch: 'The signed-in marketplace seller is not the one this account was connected with; connect the right seller again.',
+  policies_not_enabled: 'The marketplace seller account has not turned on business policies yet.',
 }
 export const UNKNOWN_HEALTH_REASON = 'The last check reported a problem this screen does not recognise.'
 export function healthReasonText(reason: string | null): string | null {

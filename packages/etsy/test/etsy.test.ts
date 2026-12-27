@@ -534,6 +534,14 @@ describe('persistent idempotency stores (task E04a)', () => {
     expect(again.replayed).toBe(true)
   })
 
+  it('a store whose set THROWS synchronously does not fail an applied create either', async () => {
+    const boom = () => { throw new Error('store down') }
+    const rig = makeRig({ adapter: { shared: createEtsyShared({ idempotency: { get: async () => undefined, set: boom }, pendingCreates: { get: async () => undefined, set: boom } }) } })
+    const made = ok(await create(rig, draftOf(), true))
+    expect(made.listing.state).toBe('active')
+    expect(rig.fake.listings()).toHaveLength(1)
+  })
+
   it('hands the media reader the account the read is for', async () => {
     const seen: Array<string | undefined> = []
     const rig = makeRig({ adapter: { media: { read: async (_id, _signal, accountId) => { seen.push(accountId); return { ok: true, bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]), mimeType: 'image/jpeg' } } } } })
