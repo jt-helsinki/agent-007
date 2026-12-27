@@ -121,14 +121,10 @@ services:
       # or neither; empty means Etsy is not offered. Secrets, never in the backup, never logged. Web is on `edge` for the token exchange at api.etsy.com.
       ETSY_API_KEY: ${ETSY_API_KEY:-}
       ETSY_SHARED_SECRET: ${ETSY_SHARED_SECRET:-}
-      # eBay app keysets (task E02): per environment (sandbox, production) the client id, the client secret (secret) and the RuName; all three of an environment or none, empty
-      # means that environment is not offered. WEB (sign-in code exchange) AND WORKER (API calls, refresh) only; never in the backup, never logged.
-      EBAY_SANDBOX_CLIENT_ID: ${EBAY_SANDBOX_CLIENT_ID:-}
-      EBAY_SANDBOX_CLIENT_SECRET: ${EBAY_SANDBOX_CLIENT_SECRET:-}
-      EBAY_SANDBOX_RUNAME: ${EBAY_SANDBOX_RUNAME:-}
-      EBAY_PRODUCTION_CLIENT_ID: ${EBAY_PRODUCTION_CLIENT_ID:-}
-      EBAY_PRODUCTION_CLIENT_SECRET: ${EBAY_PRODUCTION_CLIENT_SECRET:-}
-      EBAY_PRODUCTION_RUNAME: ${EBAY_PRODUCTION_RUNAME:-}
+      # eBay app keyset (task E02): the App ID, the Cert ID (secret) and the RuName; all three or none, empty means eBay is not offered (a -PRD- App ID is refused until E05). WEB (sign-in code exchange) AND WORKER (API calls, refresh) only; never in the backup, never logged.
+      EBAY_APP_ID: ${EBAY_APP_ID:-}
+      EBAY_CERT_ID: ${EBAY_CERT_ID:-}
+      EBAY_RUNAME: ${EBAY_RUNAME:-}
       # Task C09: largest video the web upload accepts, in MiB (streamed to disk, not held in memory). Telegram's own cap is fixed at 20 MB.
       MEDIA_VIDEO_MAX_MB: ${MEDIA_VIDEO_MAX_MB:-200}
     volumes:
@@ -178,12 +174,9 @@ services:
       ETSY_API_KEY: ${ETSY_API_KEY:-}
       ETSY_SHARED_SECRET: ${ETSY_SHARED_SECRET:-}
       # eBay app keysets (task E02): the same variables as web; see the comment there.
-      EBAY_SANDBOX_CLIENT_ID: ${EBAY_SANDBOX_CLIENT_ID:-}
-      EBAY_SANDBOX_CLIENT_SECRET: ${EBAY_SANDBOX_CLIENT_SECRET:-}
-      EBAY_SANDBOX_RUNAME: ${EBAY_SANDBOX_RUNAME:-}
-      EBAY_PRODUCTION_CLIENT_ID: ${EBAY_PRODUCTION_CLIENT_ID:-}
-      EBAY_PRODUCTION_CLIENT_SECRET: ${EBAY_PRODUCTION_CLIENT_SECRET:-}
-      EBAY_PRODUCTION_RUNAME: ${EBAY_PRODUCTION_RUNAME:-}
+      EBAY_APP_ID: ${EBAY_APP_ID:-}
+      EBAY_CERT_ID: ${EBAY_CERT_ID:-}
+      EBAY_RUNAME: ${EBAY_RUNAME:-}
       # Public base URL of the web app (http(s), no credentials/query/fragment); used ONLY for the review link in Telegram
       # notifications (docs/notifications.md). Same variable as web's origin; empty = no link.
       APP_URL: ${APP_URL:-http://127.0.0.1:8088}

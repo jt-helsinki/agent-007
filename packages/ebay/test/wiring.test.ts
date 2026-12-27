@@ -1,41 +1,45 @@
 import { describe, expect, it } from 'vitest'
 import { createEbayFetch, EBAY_ENV_NAMES, EBAY_PRODUCTION_ENABLED, ebayKeysetsFromEnv, parsePendingCreate, parseRecordedOutcome } from '../src/index.ts'
 
-const ID = 'AppId-abcd1234EFGH5678'
+const SBX_ID = 'Owner-AppName-SBX-abcd1234-EFGH5678'
+const PRD_ID = 'Owner-AppName-PRD-abcd1234-EFGH5678'
 const SECRET = 'CertId-secret-9876543210'
 const RUNAME = 'Some_Owner-SomeApp-prodli-abcdefg'
-const sandbox = { EBAY_SANDBOX_CLIENT_ID: ID, EBAY_SANDBOX_CLIENT_SECRET: SECRET, EBAY_SANDBOX_RUNAME: RUNAME }
-const production = { EBAY_PRODUCTION_CLIENT_ID: `p-${ID}`, EBAY_PRODUCTION_CLIENT_SECRET: `p-${SECRET}`, EBAY_PRODUCTION_RUNAME: `p-${RUNAME}` }
+const sandbox = { EBAY_APP_ID: SBX_ID, EBAY_CERT_ID: SECRET, EBAY_RUNAME: RUNAME }
+const production = { EBAY_APP_ID: PRD_ID, EBAY_CERT_ID: SECRET, EBAY_RUNAME: RUNAME }
 
 describe('ebayKeysetsFromEnv', () => {
-  it('lists the six variable names', () => {
-    expect([...EBAY_ENV_NAMES].sort()).toEqual([...Object.keys(sandbox), ...Object.keys(production)].sort())
+  it('reads eBay\'s own three names (the Dev ID is not one of them)', () => {
+    expect([...EBAY_ENV_NAMES].sort()).toEqual(['EBAY_APP_ID', 'EBAY_CERT_ID', 'EBAY_RUNAME'])
+    expect(ebayKeysetsFromEnv({ ...sandbox, EBAY_DEV_ID: 'ignored-dev-id-123' })).toEqual({ sandbox: { clientId: SBX_ID, clientSecret: SECRET, ruName: RUNAME } })
   })
   it('is undefined when no variable is set (eBay is not wired)', () => {
     expect(ebayKeysetsFromEnv({})).toBeUndefined()
-    expect(ebayKeysetsFromEnv({ EBAY_SANDBOX_CLIENT_ID: '  ', EBAY_PRODUCTION_RUNAME: '' })).toBeUndefined()
+    expect(ebayKeysetsFromEnv({ EBAY_APP_ID: '  ', EBAY_RUNAME: '' })).toBeUndefined()
+    expect(ebayKeysetsFromEnv({ EBAY_DEV_ID: 'only-a-dev-id-123' })).toBeUndefined()
   })
-  it('returns the sandbox keyset, trimmed', () => {
-    expect(ebayKeysetsFromEnv({ ...sandbox, EBAY_SANDBOX_CLIENT_ID: ` ${ID} ` })).toEqual({ sandbox: { clientId: ID, clientSecret: SECRET, ruName: RUNAME } })
+  it('the environment comes from the App ID: -SBX- is the sandbox keyset, trimmed', () => {
+    expect(ebayKeysetsFromEnv({ ...sandbox, EBAY_APP_ID: ` ${SBX_ID.toLowerCase()} ` })).toEqual({ sandbox: { clientId: SBX_ID.toLowerCase(), clientSecret: SECRET, ruName: RUNAME } })
   })
-  it('production is code-gated until task E05: any production variable throws, naming the variables and never a value', () => {
+  it('production is code-gated until task E05: a -PRD- App ID throws, naming the variable and never a value', () => {
     expect(EBAY_PRODUCTION_ENABLED).toBe(false)
-    for (const env of [production, { ...sandbox, ...production }, { EBAY_PRODUCTION_CLIENT_ID: ID }, { EBAY_PRODUCTION_RUNAME: RUNAME, EBAY_PRODUCTION_CLIENT_SECRET: SECRET }]) {
-      let message = ''
-      try { ebayKeysetsFromEnv(env) } catch (e) { message = String(e) }
-      expect(message).toMatch(/EBAY_PRODUCTION_[A-Z_]+ must not be set: eBay production is not enabled until task E05/)
-      for (const v of Object.values(env)) expect(message).not.toContain(v)
-    }
-    expect(() => ebayKeysetsFromEnv({ EBAY_PRODUCTION_CLIENT_ID: ID })).toThrow(/^EBAY_PRODUCTION_CLIENT_ID must not be set/)
+    let message = ''
+    try { ebayKeysetsFromEnv(production) } catch (e) { message = String(e) }
+    expect(message).toMatch(/^Error: EBAY_APP_ID is a Production App ID: eBay production is not enabled until task E05/)
+    for (const v of Object.values(production)) expect(message).not.toContain(v)
   })
-  it('sandbox alone is fine', () => {
-    expect(Object.keys(ebayKeysetsFromEnv(sandbox) ?? {})).toEqual(['sandbox'])
+  it('an App ID that is neither -SBX- nor -PRD- is refused rather than guessed, without echoing it', () => {
+    const odd = 'Owner-AppName-XYZ-abcd1234-EFGH5678'
+    let message = ''
+    try { ebayKeysetsFromEnv({ ...sandbox, EBAY_APP_ID: odd }) } catch (e) { message = String(e) }
+    expect(message).toContain('EBAY_APP_ID is neither a Sandbox nor a Production App ID')
+    expect(message).not.toContain(odd)
   })
-  it('refuses a partial sandbox set, naming the variables but never a value', () => {
-    for (const partial of [{ EBAY_SANDBOX_CLIENT_ID: ID }, { EBAY_SANDBOX_CLIENT_SECRET: SECRET }, { EBAY_SANDBOX_CLIENT_ID: ID, EBAY_SANDBOX_RUNAME: RUNAME }]) {
+  it('refuses a partial set, naming the variables but never a value', () => {
+    for (const partial of [{ EBAY_APP_ID: SBX_ID }, { EBAY_CERT_ID: SECRET }, { EBAY_APP_ID: SBX_ID, EBAY_RUNAME: RUNAME }]) {
       let message = ''
       try { ebayKeysetsFromEnv(partial) } catch (e) { message = String(e) }
-      expect(message).toContain('EBAY_SANDBOX_CLIENT_ID, EBAY_SANDBOX_CLIENT_SECRET, EBAY_SANDBOX_RUNAME must all be set together')
+      expect(message).toContain('EBAY_APP_ID, EBAY_CERT_ID, EBAY_RUNAME must all be set together')
       for (const v of Object.values(partial)) expect(message).not.toContain(v)
     }
   })

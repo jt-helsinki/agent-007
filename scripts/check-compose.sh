@@ -108,7 +108,7 @@ for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backu
 for name, cfg in (("base", base), ("dev", dev), ("prod", prod), ("backup", backup)):
     for s, v in cfg["services"].items():
         env_vars = v.get("environment") or {}
-        for var in ("ETSY_API_KEY", "ETSY_SHARED_SECRET", "EBAY_SANDBOX_CLIENT_ID", "EBAY_SANDBOX_CLIENT_SECRET", "EBAY_SANDBOX_RUNAME", "EBAY_PRODUCTION_CLIENT_ID", "EBAY_PRODUCTION_CLIENT_SECRET", "EBAY_PRODUCTION_RUNAME"):
+        for var in ("ETSY_API_KEY", "ETSY_SHARED_SECRET", "EBAY_APP_ID", "EBAY_CERT_ID", "EBAY_RUNAME"):
             chk((var in env_vars) == (s in ("web", "worker")), f"{name}: {var} {'set on' if var in env_vars else 'missing from'} {s}")
             if var in env_vars:
                 chk(env_vars[var] in ("", None), f"{name}: {var} must have no default value on {s}")
