@@ -76,7 +76,7 @@ export function ebayManifest(environments: readonly EbayEnvironment[], overrides
       video: { max: 0, maxBytes: 1, mimeTypes: [] },
     },
     taxonomy: { lookup: 'search', requiredAttributes: true, conditions: true, policyKinds: ['payment', 'fulfilment', 'returns', 'location'] },
-    // Polling only (the deletion-notification endpoint is task E05).
+    // Polling only (the account-deletion endpoint is not built: owner decision #170).
     orders: { polling: true, webhookTopics: [], maxPageSize: EBAY_ORDER_PAGE_SIZE, buyerData: 'minimal' },
     // Per-keyset limits are shown only in the developer portal ([U], docs/ebay-prerequisites.md section 8): no hint is claimed.
     rateLimits: {},

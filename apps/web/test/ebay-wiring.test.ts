@@ -61,7 +61,7 @@ describe('web catalog and eBay', () => {
     expect(log).toHaveBeenCalled()
   })
 
-  it('refuses the production keyset until the account-deletion endpoint exists (task E05): eBay is hidden and the variable names are logged once, never a value', async () => {
+  it('refuses the production keyset (switched off by owner decision #170): eBay is hidden and the variable names are logged once, never a value', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.stubEnv('EBAY_APP_ID', PRD_ID)
     vi.stubEnv('EBAY_CERT_ID', SECRET)

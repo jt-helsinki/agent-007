@@ -32,12 +32,12 @@ export function ebayKeysetsFromEnv(env: Readonly<Record<string, string | undefin
   const environment = /-SBX-/i.test(appId) ? 'sandbox' : /-PRD-/i.test(appId) ? 'production' : undefined
   if (environment === undefined) throw new Error('EBAY_APP_ID is neither a Sandbox nor a Production App ID (eBay writes -SBX- or -PRD- into it)')
   if (environment === 'production' && !EBAY_PRODUCTION_ENABLED) {
-    throw new Error('EBAY_APP_ID is a Production App ID: eBay production is not enabled until task E05 (account-deletion notifications) is built')
+    throw new Error('EBAY_APP_ID is a Production App ID: eBay production is switched off (eBay keeps a Production keyset disabled until the app subscribes to account-deletion notifications or opts out, and neither is done; owner decision #170)')
   }
   return { [environment]: { clientId: appId, clientSecret: values[1] as string, ruName: values[2] as string } }
 }
 
-/** eBay wants a compliant account-deletion notification endpoint before the first Production call. E05 flips this when the deletion endpoint exists. */
+/** eBay keeps a Production keyset disabled until the app subscribes to account-deletion notifications or opts out. Neither is done and the owner decided not to build the endpoint (#170), so this stays false; flip it only after one of the two. */
 export const EBAY_PRODUCTION_ENABLED = false
 
 const ORIGINS: ReadonlySet<string> = new Set([...Object.values(EBAY_API_HOSTS), ...Object.values(EBAY_IDENTITY_HOSTS)])

@@ -45,11 +45,11 @@ test('a value of the wrong shape stops the worker without echoing it', () => {
   assert.ok(!message.includes('has space') && !message.includes(ID) && !message.includes(RUNAME))
 })
 
-test('a -PRD- App ID stops the worker until the account-deletion endpoint exists (task E05), naming the variable and echoing no value', () => {
+test('a -PRD- App ID stops the worker (production is switched off, owner decision #170), naming the variable and echoing no value', () => {
   const production = { EBAY_APP_ID: 'Owner-AppName-PRD-abcd1234-EFGH5678', EBAY_CERT_ID: SECRET, EBAY_RUNAME: RUNAME }
   const message = messageOf({ ...base, ...production })
   assert.match(message, /EBAY_APP_ID/)
-  assert.match(message, /E05/)
+  assert.match(message, /switched off/)
   for (const value of [production.EBAY_APP_ID, SECRET, RUNAME]) assert.ok(!message.includes(value), 'no value in the message')
 })
 
