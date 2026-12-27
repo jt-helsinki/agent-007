@@ -33,19 +33,24 @@ import * as W from './wire.ts'
 
 /** Image bytes by image id (the worker gives a storage-backed reader). `not_found` refuses the listing data; `unavailable` is retried. */
 export type MediaReader = {
-  read(imageId: string, signal?: AbortSignal): Promise<{ readonly ok: true; readonly bytes: Uint8Array; readonly mimeType: string } | { readonly ok: false; readonly code: 'not_found' | 'unavailable' }>
+  /** `accountId` is the account the read is for: a storage-backed reader derives the workspace from it, so an image id of another workspace is `not_found`. */
+  read(imageId: string, signal?: AbortSignal, accountId?: string): Promise<{ readonly ok: true; readonly bytes: Uint8Array; readonly mimeType: string } | { readonly ok: false; readonly code: 'not_found' | 'unavailable' }>
 }
 
 type Recorded = { readonly fingerprint: string; readonly listing: RemoteListing }
-type BoundedStore<V> = { get(key: string): V | undefined; set(key: string, value: V): void }
+type MaybeAsync<T> = T | Promise<T>
+/** Keyed by account and a key of the adapter's own: `<operation> <idempotency key>` (a key is printable ASCII without spaces, and a persistent store cannot hold NUL). A persistent implementation (task E04a) is async; the in-memory one is not. */
+type BoundedStore<V> = { get(accountId: string, key: string): MaybeAsync<V | undefined>; set(accountId: string, key: string, value: V): MaybeAsync<void> }
 export type IdempotencyStore = BoundedStore<Recorded>
+export type PendingCreateStore = BoundedStore<{ readonly fingerprint: string; readonly id: string }>
 
 /** A bounded in-memory store (oldest entries leave first). Survives only the provider object, by design: see the header. */
 export function createMemoryIdempotencyStore<V = Recorded>(capacity = 2000): BoundedStore<V> {
   const entries = new Map<string, V>()
   return {
-    get: (key) => entries.get(key),
-    set(key, value) {
+    get: (accountId, key) => entries.get(`${accountId}\u0000${key}`),
+    set(accountId, rawKey, value) {
+      const key = `${accountId}\u0000${rawKey}`
       entries.delete(key)
       entries.set(key, value)
       while (entries.size > capacity) entries.delete(entries.keys().next().value as string)
@@ -57,12 +62,19 @@ export function createMemoryIdempotencyStore<V = Recorded>(capacity = 2000): Bou
 export type EtsyShared = {
   readonly idempotency: IdempotencyStore
   /** Listing id of a create that got that far, by account and key: lets a retry in the same process find a listing whose marker is already cleared. */
-  readonly pendingCreates: BoundedStore<{ readonly fingerprint: string; readonly id: string }>
+  readonly pendingCreates: PendingCreateStore
   tree: { at: number; tree: FlatTree } | null
   readonly properties: Map<string, { at: number; list: W.TaxonomyProperty[] }>
   readonly shops: Map<string, { at: number; currency: string }>
 }
-export const createEtsyShared = (): EtsyShared => ({ idempotency: createMemoryIdempotencyStore(), pendingCreates: createMemoryIdempotencyStore(), tree: null, properties: new Map(), shops: new Map() })
+export type EtsyStores = { readonly idempotency?: IdempotencyStore; readonly pendingCreates?: PendingCreateStore }
+export const createEtsyShared = (stores: EtsyStores = {}): EtsyShared => ({
+  idempotency: stores.idempotency ?? createMemoryIdempotencyStore(),
+  pendingCreates: stores.pendingCreates ?? createMemoryIdempotencyStore(),
+  tree: null,
+  properties: new Map(),
+  shops: new Map(),
+})
 
 export type EtsyAdapterDeps = {
   readonly fetch: FetchLike
@@ -270,7 +282,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
     for (const surplus of current.slice(images.length).reverse()) await write(ctx, 'DELETE', `/shops/${shopOf(ctx)}/listings/${id}/images/${surplus.listing_image_id}`)
     for (let i = current.length; i < images.length; i += 1) {
       const image = images[i] as ListingDraft['images'][number]
-      const read = await deps.media.read(image.imageId, ctx.signal)
+      const read = await deps.media.read(image.imageId, ctx.signal, ctx.accountId)
       if (!read.ok) {
         if (read.code === 'not_found') reject([issue(`images[${i}]`, 'image_unreadable', 'error', 'This photo could not be read.')])
         fail('unavailable', { message: 'The photo store is unavailable.', providerCode: 'media_unavailable' })
@@ -324,7 +336,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
 
   /** The listing an earlier attempt of this create in THIS process got to (its marker may already be cleared), if it still holds our SKU or marker. */
   async function pendingCreate(ctx: AccountContext, key: string, fingerprint: string, sku: string, marker: string): Promise<Found | null> {
-    const hit = shared.pendingCreates.get(memoryKey(ctx, 'create', key))
+    const hit = await storeRead(() => shared.pendingCreates.get(ctx.accountId, `create ${key}`))
     if (!hit) return null
     if (hit.fingerprint !== fingerprint) fail('conflict', { message: 'The idempotency key was already used for a different request.', providerCode: 'idempotency_key_reused' })
     let l: W.EtsyListing
@@ -338,15 +350,33 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
   }
 
   // ---- idempotency and revisions ------------------------------------------------------------------------------------------------------
-  const memoryKey = (ctx: AccountContext, operation: string, key: string) => `${ctx.accountId}\u0000${operation}\u0000${key}`
-  function recorded(ctx: AccountContext, operation: string, key: string, fingerprint: string): ListingWriteResult | null {
-    const hit = shared.idempotency.get(memoryKey(ctx, operation, key))
+  /**
+   * A write to a store is best effort: the work on Etsy is already done, and without the record a retry still finds the listing by its marker or SKU
+   * (see the header), so a store failure must not turn an applied write into a failed one. A READ failure does propagate: nothing was written yet.
+   */
+  /** A record store that cannot be READ fails the call BEFORE any write, as a retryable `unavailable` (not `internal` with an unknown outcome, which is never retried). */
+  const storeRead = async <T>(read: () => MaybeAsync<T>): Promise<T> => {
+    try {
+      return await read()
+    } catch {
+      return fail('unavailable', { message: 'The idempotency record store is unavailable.', providerCode: 'store_unavailable' })
+    }
+  }
+  const bestEffort = async (write: MaybeAsync<void>): Promise<void> => {
+    try {
+      await write
+    } catch {
+      /* shortcut: the record is lost, recovery falls back to the scan; add a counter when the adapter gets a logger */
+    }
+  }
+  async function recorded(ctx: AccountContext, operation: string, key: string, fingerprint: string): Promise<ListingWriteResult | null> {
+    const hit = await storeRead(() => shared.idempotency.get(ctx.accountId, `${operation} ${key}`))
     if (!hit) return null
     if (hit.fingerprint !== fingerprint) fail('conflict', { message: 'The idempotency key was already used for a different request.', providerCode: 'idempotency_key_reused' })
     return { listing: hit.listing, replayed: true }
   }
   const remember = (ctx: AccountContext, operation: string, key: string, fingerprint: string, listing: RemoteListing) =>
-    shared.idempotency.set(memoryKey(ctx, operation, key), { fingerprint, listing })
+    bestEffort(shared.idempotency.set(ctx.accountId, `${operation} ${key}`, { fingerprint, listing }))
 
   /**
    * The revision gate: the listing as it is now, or a replay when the requested effect is already visible under a moved revision, or
@@ -379,11 +409,11 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
 
   async function finish(ctx: AccountContext, operation: string, key: string, fingerprint: string, id: string, replayed: boolean): Promise<ListingWriteResult> {
     const listing = listingFromEtsy(await readListing(ctx, id), now(ctx))
-    remember(ctx, operation, key, fingerprint, listing)
+    await remember(ctx, operation, key, fingerprint, listing)
     return { listing, replayed }
   }
-  const replayOf = (ctx: AccountContext, operation: string, key: string, fingerprint: string, listing: RemoteListing): ListingWriteResult => {
-    remember(ctx, operation, key, fingerprint, listing)
+  const replayOf = async (ctx: AccountContext, operation: string, key: string, fingerprint: string, listing: RemoteListing): Promise<ListingWriteResult> => {
+    await remember(ctx, operation, key, fingerprint, listing)
     return { listing, replayed: true }
   }
   const ensureNotRemoved = (l: W.EtsyListing) => {
@@ -553,7 +583,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return run(true, async () => {
         const { idempotencyKey: key, draft, publish } = input
         const fingerprint = sha({ draft, publish })
-        const replay = recorded(ctx, 'create', key, fingerprint)
+        const replay = await recorded(ctx, 'create', key, fingerprint)
         if (replay) return replay
         const checked = await checkDraft(ctx, draft)
         if (errorsOf(checked.issues)) reject(checked.issues)
@@ -561,7 +591,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
         const found = (await pendingCreate(ctx, key, fingerprint, draft.sku, marker)) ?? (await findExisting(ctx, draft.sku, marker))
         if (found?.kind === 'listed') fail('duplicate', { message: 'A listing with this SKU already exists on Etsy.', existingRemoteId: String(found.listing.listing_id) })
         const id = found !== null ? String(found.listing.listing_id) : String(parse(W.listingSchema, await write(ctx, 'POST', `/shops/${shopOf(ctx)}/listings`, { form: createForm(draft, marker) })).listing_id)
-        shared.pendingCreates.set(memoryKey(ctx, 'create', key), { fingerprint, id })
+        await bestEffort(shared.pendingCreates.set(ctx.accountId, `create ${key}`, { fingerprint, id }))
         await completeDraft(ctx, id, draft, checked.writes)
         // ONE last write activates (when asked and still a draft) and clears the marker: applied or not as a whole.
         const activate = publish && (found === null || found.listing.state === 'draft')
@@ -575,7 +605,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
         const { idempotencyKey: key, patch } = input
         const id = listingIdOf(input.ref.listingId)
         const fingerprint = sha({ id, patch })
-        const replay = recorded(ctx, 'update', key, fingerprint)
+        const replay = await recorded(ctx, 'update', key, fingerprint)
         if (replay) return replay
         const { current, replay: shown } = await gate(ctx, id, input.expectedRemoteRevision, showsPatch(patch))
         if (shown) return replayOf(ctx, 'update', key, fingerprint, shown)
@@ -605,7 +635,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return run(true, async () => {
         const id = listingIdOf(input.ref.listingId)
         const fingerprint = sha({ id, end: true })
-        const replay = recorded(ctx, 'end', input.idempotencyKey, fingerprint)
+        const replay = await recorded(ctx, 'end', input.idempotencyKey, fingerprint)
         if (replay) return replay
         const ended = (l: W.EtsyListing) => l.state === 'inactive' || l.state === 'expired' || l.state === 'sold_out'
         const { current, replay: shown } = await gate(ctx, id, input.expectedRemoteRevision, ended)
@@ -622,7 +652,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return run(true, async () => {
         const id = listingIdOf(input.ref.listingId)
         const fingerprint = sha({ id, relist: true })
-        const replay = recorded(ctx, 'relist', input.idempotencyKey, fingerprint)
+        const replay = await recorded(ctx, 'relist', input.idempotencyKey, fingerprint)
         if (replay) return replay
         const { current, replay: shown } = await gate(ctx, id, input.expectedRemoteRevision, (l) => l.state === 'active')
         if (shown) return replayOf(ctx, 'relist', input.idempotencyKey, fingerprint, shown)
@@ -637,7 +667,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return run(true, async () => {
         const id = listingIdOf(input.ref.listingId)
         const fingerprint = sha({ id, price: input.price })
-        const replay = recorded(ctx, 'set_price', input.idempotencyKey, fingerprint)
+        const replay = await recorded(ctx, 'set_price', input.idempotencyKey, fingerprint)
         if (replay) return replay
         const { current, replay: shown } = await gate(ctx, id, input.expectedRemoteRevision, (l) => sameMoney(l, input.price))
         if (shown) return replayOf(ctx, 'set_price', input.idempotencyKey, fingerprint, shown)
@@ -654,7 +684,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return run(true, async () => {
         const id = listingIdOf(input.ref.listingId)
         const fingerprint = sha({ id, quantity: input.quantity })
-        const replay = recorded(ctx, 'set_quantity', input.idempotencyKey, fingerprint)
+        const replay = await recorded(ctx, 'set_quantity', input.idempotencyKey, fingerprint)
         if (replay) return replay
         const { current, replay: shown } = await gate(ctx, id, input.expectedRemoteRevision, (l) => l.quantity === input.quantity)
         if (shown) return replayOf(ctx, 'set_quantity', input.idempotencyKey, fingerprint, shown)

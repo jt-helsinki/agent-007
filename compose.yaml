@@ -117,11 +117,16 @@ services:
       # WEB (OAuth callback stores credentials) AND WORKER (refresh, adapter calls) only: never postgres, migrate, proxy or the backup services. Empty
       # means the credential vault fails closed (accounts cannot be connected or read). NOT in the backup: see docs/backup.md.
       MARKETPLACE_CREDENTIAL_KEYS: ${MARKETPLACE_CREDENTIAL_KEYS:-}
+      # Etsy app key (task E04a): the registered app's keystring and shared secret, WEB (OAuth callback: code for tokens) AND WORKER (API calls, refresh) only. Both
+      # or neither; empty means Etsy is not offered. Secrets, never in the backup, never logged. Web is on `edge` for the token exchange at api.etsy.com.
+      ETSY_API_KEY: ${ETSY_API_KEY:-}
+      ETSY_SHARED_SECRET: ${ETSY_SHARED_SECRET:-}
       # Task C09: largest video the web upload accepts, in MiB (streamed to disk, not held in memory). Telegram's own cap is fixed at 20 MB.
       MEDIA_VIDEO_MAX_MB: ${MEDIA_VIDEO_MAX_MB:-200}
     volumes:
       - app_storage:/data/storage
-    networks: [internal]
+    # `edge` gives web the outbound route the Etsy sign-in needs (the OAuth callback exchanges the code at api.etsy.com, task E04a). The database stays internal-only.
+    networks: [internal, edge]
     depends_on:
       postgres:
         condition: service_healthy
@@ -161,6 +166,9 @@ services:
       S3_PREFIX: ${S3_PREFIX:-}
       # Marketplace credential encryption keys (task M03, decision #114): the same variable as web; see the comment there.
       MARKETPLACE_CREDENTIAL_KEYS: ${MARKETPLACE_CREDENTIAL_KEYS:-}
+      # Etsy app key (task E04a): the same pair as web; see the comment there.
+      ETSY_API_KEY: ${ETSY_API_KEY:-}
+      ETSY_SHARED_SECRET: ${ETSY_SHARED_SECRET:-}
       # Public base URL of the web app (http(s), no credentials/query/fragment); used ONLY for the review link in Telegram
       # notifications (docs/notifications.md). Same variable as web's origin; empty = no link.
       APP_URL: ${APP_URL:-http://127.0.0.1:8088}
@@ -226,7 +234,8 @@ networks:
   # No host access: db, web and worker live here.
   internal:
     internal: true
-  # Gives the proxy an outward route so its published port works (an internal-only network cannot publish).
+  # Gives the proxy an outward route so its published port works (an internal-only network cannot publish), the worker its route to Telegram and the marketplaces,
+  # and web its route to the marketplace token endpoint (task E04a). There is no egress filtering. Nothing listens on it; the database is never on it.
   edge: {}
 
 volumes:

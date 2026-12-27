@@ -28,6 +28,7 @@ Scope: what personal data this system stores, where it must never go, and what i
 - The M01 order contract (`packages/integrations/src/orders.ts`) is strict: `buyer` holds only `ref` and `countryCode`; a name, address, email or phone is refused by the schema (tested in the integrations contract suite).
 - Ingestion (`packages/db/src/order-ingestion.ts`) stores `ref` as `customer_orders.buyer_ref` and DROPS the country code (no column exists for it; the guard above would flag one).
 - `incoming_events.payload` for orders is ids, statuses, instants and amounts only (`orderEventPayload`, `packages/domain/src/orders.ts`): no title, no buyer reference, no country (`packages/db/test/order-ingestion.test.ts`).
+- `provider_outcomes.value` (E04a, `docs/data-model.md`) keeps the seller's own listing title and url for up to 30 days, so a replayed create can answer as the first one did; no buyer data. It travels in backups like any table.
 - Audit events, job payloads, notifications and logs carry ids and counts only (S01, C06; the logging call sites were reviewed for H04: `docs/security-review.md`, control C-LOG).
 - Reports and exports (`reports.core.ts`, `report-export`) read amounts, counts and product data. `buyer_ref` is not part of any report or export column (read, and the export documents are built from report results only).
 - The sale detail drawer shows `buyer_ref` to the signed-in owner (`sales-dto.ts`).

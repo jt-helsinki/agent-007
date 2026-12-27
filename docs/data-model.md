@@ -207,6 +207,10 @@ No migration. Code: pure rules `packages/domain/src/sales-ops.ts` (finance figur
 
 ## Retry ledger (task S06)
 
+## Provider outcomes (task E04a)
+
+`provider_outcomes` (migration `0026_e04a_provider_outcomes.sql`): what a provider adapter already applied, per marketplace account: `kind` `outcome` (the recorded result of an idempotency key, replayed on a repeat) or `pending_create` (the remote id of a create that got that far), `key` (`<operation> <idempotency key>`, at most 600 characters), `value` (a JSON object, validated by the adapter's parser when read back). Unique per account, kind and key; workspace taken from the account when written; rows not updated for 30 days are not returned and are deleted by the next write for that account. A convenience for recovery, never the source of truth. `value` for kind `outcome` is the recorded listing as the adapter returned it, so it holds the seller's OWN listing title and url (up to 500 characters) for up to 30 days; no buyer data, no token, no provider error text. Code: `packages/db/src/provider-outcomes.ts`; test `packages/db/test/provider-outcomes.test.ts`.
+
 Migration `0018_s06_job_retry_events.sql` (named for the task; a sibling task's migration may take the same number, rename on merge). One table, append-only, workspace scoped: `job_retry_events` (`job_type`, `queue_job_id`, `queue_name`, `account_id` and `operation_intent_id` (both nullable, restrict), `attempt >= 1`, `max_attempts >= 1`, `reason_code` (format `^[a-z][a-z0-9_]{0,63}$`: a fixed code, never text), `outcome` in `retry_scheduled | deferred | exhausted | non_retryable`, `next_run_at`, `created_at`). No `version` and no `updated_at`; the trigger `job_retry_events_no_update` refuses an UPDATE and a DELETE is allowed only so the retention prune (30 days, `account.maintenance`) can run. The per-account rate-limit state needs no table: it is the internal settings row `ratelimit.<accountId>`. Reads and rules: `docs/worker.md`, *Reliability*.
 
 ## Report exports (task RPT03)

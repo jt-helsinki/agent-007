@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { callOperation, type AccountContext, type Result } from '@marketplace/integrations'
-import { createEtsyAdapter, createEtsyShared, ETSY_SCOPES } from '../src/index.ts'
+import { createEtsyAdapter, createEtsyShared, ETSY_SCOPES, parsePendingCreate, parseRecordedOutcome } from '../src/index.ts'
 import { listingFromEtsy } from '../src/mapping.ts'
 import { draftOf, makeRig, type Rig } from './support.ts'
 
@@ -437,5 +437,107 @@ describe('other review findings', () => {
     expect(url('http://www.etsy.com/listing/1/mug')).toBeNull()
     expect(url('https://evil.example/listing/1')).toBeNull()
     expect(url('https://etsy.com.evil.example/listing/1')).toBeNull()
+  })
+})
+
+// ---- persistent stores (task E04a) ----------------------------------------------------------------------------------------------------
+// The database-backed store is async and keeps JSON: this stand-in does the same (a JSON round trip through the real parsers), so a "restart" is a NEW provider
+// object over the SAME store, as in production.
+const persistentStores = (opts: { failSet?: boolean; failGet?: boolean | 'idempotency' | 'pendingCreates' } = {}) => {
+  const rows = new Map<string, string>()
+  const store = <V>(name: 'idempotency' | 'pendingCreates', parseValue: (v: unknown) => V | undefined) => ({
+    get: async (accountId: string, k: string): Promise<V | undefined> => {
+      if (opts.failGet === true || opts.failGet === name) throw new Error('store down')
+      const raw = rows.get(`${accountId}|${k}`)
+      return raw === undefined ? undefined : parseValue(JSON.parse(raw))
+    },
+    set: async (accountId: string, k: string, value: V): Promise<void> => {
+      if (opts.failSet) throw new Error('store down')
+      rows.set(`${accountId}|${k}`, JSON.stringify(value))
+    },
+  })
+  return { rows, stores: { idempotency: store('idempotency', parseRecordedOutcome), pendingCreates: store('pendingCreates', parsePendingCreate) } }
+}
+const restartedWith = (rig: Rig, stores: ReturnType<typeof persistentStores>['stores']) =>
+  createEtsyAdapter({ fetch: rig.fake.fetch, key: rig.fake.key, vault: rig.vault, media: rig.media, shared: createEtsyShared(stores), now: rig.fake.clock.now })
+
+describe('persistent idempotency stores (task E04a)', () => {
+  it('the final PATCH was applied and its answer lost: with a persistent store the retry after a restart finishes the SAME listing instead of saying duplicate', async () => {
+    const { stores } = persistentStores()
+    const rig = makeRig({ adapter: { shared: createEtsyShared(stores) } })
+    const draft = draftOf()
+    const k = key()
+    rig.fake.fault({ ...FINAL_PATCH, kind: 'timeout_after_write' })
+    expect(bad(await create(rig, draft, true, k)).code).toBe('timeout_after_write')
+    const done = ok(await callOperation(restartedWith(rig, stores), 'listing.create', rig.ctx, { idempotencyKey: k, draft, publish: true }))
+    expect(done.listing.ref.listingId).toBe(String(rig.fake.listings()[0]?.id))
+    expect(rig.fake.listings()).toHaveLength(1)
+  })
+
+  it('replays a recorded outcome after a restart and refuses the same key for a different request', async () => {
+    const { stores, rows } = persistentStores()
+    const rig = makeRig({ adapter: { shared: createEtsyShared(stores) } })
+    const draft = draftOf()
+    const k = key()
+    const first = ok(await create(rig, draft, true, k))
+    expect([...rows.keys()].some((r) => r.includes('create '))).toBe(true)
+    const again = ok(await callOperation(restartedWith(rig, stores), 'listing.create', rig.ctx, { idempotencyKey: k, draft, publish: true }))
+    expect(again.replayed).toBe(true)
+    expect(again.listing.ref.listingId).toBe(first.listing.ref.listingId)
+    expect(rig.fake.listings()).toHaveLength(1)
+    expect(bad(await callOperation(restartedWith(rig, stores), 'listing.create', rig.ctx, { idempotencyKey: k, draft: draftOf(), publish: true })).code).toBe('conflict')
+  })
+
+  it('a store that cannot WRITE does not fail an applied write (the listing is on Etsy; recovery falls back to the scan)', async () => {
+    const { stores } = persistentStores({ failSet: true })
+    const rig = makeRig({ adapter: { shared: createEtsyShared(stores) } })
+    const made = ok(await create(rig, draftOf(), true))
+    expect(made.listing.state).toBe('active')
+    expect(rig.fake.listings()).toHaveLength(1)
+  })
+
+  // A store that cannot be READ is a retryable `unavailable` with a KNOWN outcome (nothing was written): `outcomeUnknown` would make the command `uncertain`, never retried.
+  it.each([
+    ['both stores', true],
+    ['only the idempotency store', 'idempotency'],
+    ['only the pending-create store', 'pendingCreates'],
+  ] as const)('a create whose %s cannot be READ fails before anything is written, retryable, outcome known', async (_name, failGet) => {
+    const { stores } = persistentStores({ failGet })
+    const rig = makeRig({ adapter: { shared: createEtsyShared(stores) } })
+    const e = bad(await create(rig, draftOf(), true))
+    expect([e.code, e.retryable, e.outcomeUnknown, e.providerCode]).toEqual(['unavailable', true, false, 'store_unavailable'])
+    expect(rig.fake.listings()).toHaveLength(0)
+  })
+
+  it('an update whose idempotency store cannot be READ fails the same way and leaves the listing untouched', async () => {
+    const rig = makeRig()
+    const made = ok(await create(rig, draftOf(), true))
+    const { stores } = persistentStores({ failGet: 'idempotency' })
+    const down = createEtsyAdapter({ fetch: rig.fake.fetch, key: rig.fake.key, vault: rig.vault, media: rig.media, shared: createEtsyShared(stores), now: rig.fake.clock.now })
+    const e = bad(await callOperation(down, 'listing.set_quantity', rig.ctx, { idempotencyKey: key(), ref: made.listing.ref, expectedRemoteRevision: made.listing.remoteRevision, quantity: 9 }))
+    expect([e.code, e.retryable, e.outcomeUnknown, e.providerCode]).toEqual(['unavailable', true, false, 'store_unavailable'])
+    expect(rig.fake.listings()[0]!.quantity).toBe(5)
+  })
+
+  // The stored key is `<operation> <key>`: each operation has its own namespace, so one key reused under another operation is a new request, not a replay.
+  it('keys are recorded per operation: the same key under set_quantity and set_price does not collide', async () => {
+    const { stores, rows } = persistentStores()
+    const rig = makeRig({ adapter: { shared: createEtsyShared(stores) } })
+    const made = ok(await create(rig, draftOf(), true))
+    const k = key()
+    const q = ok(await callOperation(rig.adapter, 'listing.set_quantity', rig.ctx, { idempotencyKey: k, ref: made.listing.ref, expectedRemoteRevision: made.listing.remoteRevision, quantity: 9 }))
+    const p = ok(await callOperation(rig.adapter, 'listing.set_price', rig.ctx, { idempotencyKey: k, ref: made.listing.ref, expectedRemoteRevision: q.listing.remoteRevision, price: { minor: '2500', currency: 'EUR' } }))
+    expect(p.replayed).toBe(false)
+    const keys = [...rows.keys()].map((r) => r.split('|')[1])
+    expect(keys).toEqual(expect.arrayContaining([`set_quantity ${k}`, `set_price ${k}`]))
+    const again = ok(await callOperation(restartedWith(rig, stores), 'listing.set_quantity', rig.ctx, { idempotencyKey: k, ref: made.listing.ref, expectedRemoteRevision: made.listing.remoteRevision, quantity: 9 }))
+    expect(again.replayed).toBe(true)
+  })
+
+  it('hands the media reader the account the read is for', async () => {
+    const seen: Array<string | undefined> = []
+    const rig = makeRig({ adapter: { media: { read: async (_id, _signal, accountId) => { seen.push(accountId); return { ok: true, bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]), mimeType: 'image/jpeg' } } } } })
+    ok(await create(rig, draftOf(), true))
+    expect(seen).toEqual([rig.ctx.accountId])
   })
 })

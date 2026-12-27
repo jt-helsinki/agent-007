@@ -1,6 +1,6 @@
 # Credential vault and account connection (task M03, decision #114)
 
-Scope of this build: the vault, the OAuth flow and the account management contract, on the two MOCK providers only (`mock`, `mock_ledger`). No real marketplace, no network, no real credential exists. The code is real: a real provider adapter later plugs into the same vault interface.
+Scope of this build: the vault, the OAuth flow and the account management contract, built and tested on the two MOCK providers (`mock`, `mock_ledger`); since task E04a the Etsy adapter plugs into the same vault (a real marketplace and network, tried against Etsy only as far as `docs/etsy-adapter.md` records). The code is real: a real provider adapter later plugs into the same vault interface.
 
 ## What is stored, and how
 
