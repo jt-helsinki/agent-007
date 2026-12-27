@@ -100,6 +100,10 @@ In `/x-supervised` and `/x-milestone`, a task becomes `Done` only after the user
 8. Run `scripts/board.sh status <n> <state>` for any state change and post evidence/decisions/next-step with `scripts/board.sh comment <n> <file>` (body file kept outside the repo); update the milestone description if scope changed.
 9. Stop at the selected mode boundary, a required approval, an unresolved blocker, user stop request or session interruption. Autonomous mode has no arbitrary task-count or milestone limit; continue other independent eligible tasks when one is blocked.
 
+## Docker clean-up
+
+Image builds and smoke runs fill the disk (a full disk stopped E05 on 2026-12-27). Whoever builds or tags a Docker image removes it before the task ends: `docker rmi` each image or tag it created, by exact name, then `docker image prune -f` and `docker builder prune -f`. `scripts/stack-smoke.sh` and `scripts/backup-smoke.sh` remove their own project images on exit. Never remove a volume, a running container, a base image (`postgres`, `node`, `restic`), another project's image, or run `docker system prune`, `-a` or `--volumes`. The parent session checks `docker images` for leftovers from the task's builds before it asks for the completion checklist, and delegation prompts for build work include this rule.
+
 ## Git baseline between tasks
 
 - Record `git status --short` at the start of each task as a comment on its issue. For a task in a worktree, record the status of that worktree.

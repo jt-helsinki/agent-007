@@ -28,7 +28,8 @@ cleanup() {
   # Only volumes of this throwaway project may be removed.
   [[ "$PROJECT" == mm-f03-smoke-* ]] || { echo "refusing cleanup: unexpected project name" >&2; return; }
   "${BASE[@]}" down -v --remove-orphans >/dev/null 2>&1
-  if [[ "${SMOKE_NO_BUILD:-}" == "1" ]]; then for s in web worker migrate; do docker rmi "$PROJECT-$s:latest" >/dev/null 2>&1; done; fi
+  # The project's own images (built, or tagged from the local ones) are removed in both modes: each run left about 1.1 GB behind.
+  for s in web worker migrate; do docker rmi "$PROJECT-$s:latest" >/dev/null 2>&1; done
   rm -rf "$T"
 }
 trap cleanup EXIT
