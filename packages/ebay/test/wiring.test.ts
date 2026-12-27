@@ -21,11 +21,11 @@ describe('ebayKeysetsFromEnv', () => {
   it('the environment comes from the App ID: -SBX- is the sandbox keyset, trimmed', () => {
     expect(ebayKeysetsFromEnv({ ...sandbox, EBAY_APP_ID: ` ${SBX_ID.toLowerCase()} ` })).toEqual({ sandbox: { clientId: SBX_ID.toLowerCase(), clientSecret: SECRET, ruName: RUNAME } })
   })
-  it('production is code-gated until task E05: a -PRD- App ID throws, naming the variable and never a value', () => {
+  it('production is switched off (owner decision #170): a -PRD- App ID throws, naming the variable and never a value', () => {
     expect(EBAY_PRODUCTION_ENABLED).toBe(false)
     let message = ''
     try { ebayKeysetsFromEnv(production) } catch (e) { message = String(e) }
-    expect(message).toMatch(/^Error: EBAY_APP_ID is a Production App ID: eBay production is not enabled until task E05/)
+    expect(message).toMatch(/^Error: EBAY_APP_ID is a Production App ID: eBay production is switched off/)
     for (const v of Object.values(production)) expect(message).not.toContain(v)
   })
   it('an App ID that is neither -SBX- nor -PRD- is refused rather than guessed, without echoing it', () => {

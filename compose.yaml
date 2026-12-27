@@ -121,7 +121,7 @@ services:
       # or neither; empty means Etsy is not offered. Secrets, never in the backup, never logged. Web is on `edge` for the token exchange at api.etsy.com.
       ETSY_API_KEY: ${ETSY_API_KEY:-}
       ETSY_SHARED_SECRET: ${ETSY_SHARED_SECRET:-}
-      # eBay app keyset (task E02): the App ID, the Cert ID (secret) and the RuName; all three or none, empty means eBay is not offered (a -PRD- App ID is refused until E05). WEB (sign-in code exchange) AND WORKER (API calls, refresh) only; never in the backup, never logged.
+      # eBay app keyset (task E02): the App ID, the Cert ID (secret) and the RuName; all three or none, empty means eBay is not offered (a -PRD- App ID is refused: production is switched off, #170). WEB (sign-in code exchange) AND WORKER (API calls, refresh) only; never in the backup, never logged.
       EBAY_APP_ID: ${EBAY_APP_ID:-}
       EBAY_CERT_ID: ${EBAY_CERT_ID:-}
       EBAY_RUNAME: ${EBAY_RUNAME:-}

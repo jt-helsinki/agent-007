@@ -6,7 +6,7 @@
 // AI (task C04, WORKER ONLY, no key): AI_PROVIDER (a registry key; only `fixture` exists; anything else = AI off), AI_MONTHLY_BUDGET_MICROS, AI_BUDGET_CURRENCY.
 // Accounts (task M03, decision #114, WORKER AND WEB): MARKETPLACE_CREDENTIAL_KEYS, the credential key ring (secret; validated here, never echoed).
 // Etsy (task E04a, WORKER AND WEB): ETSY_API_KEY and ETSY_SHARED_SECRET, the registered app (both secret; set together or not at all).
-// eBay (task E02, WORKER AND WEB): EBAY_APP_ID, EBAY_CERT_ID (secret) and EBAY_RUNAME; all three or none (a -SBX- App ID is the sandbox, a -PRD- one is refused until E05).
+// eBay (task E02, WORKER AND WEB): EBAY_APP_ID, EBAY_CERT_ID (secret) and EBAY_RUNAME; all three or none (a -SBX- App ID is the sandbox, a -PRD- one is refused: production is switched off, #170).
 import { parseCredentialKeys } from '@marketplace/domain'
 import { ebayKeysetsFromEnv, type EbayKeysets } from '@marketplace/ebay'
 import { etsyAppKeyFromEnv, type EtsyAppKey } from '@marketplace/etsy'

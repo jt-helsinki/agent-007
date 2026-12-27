@@ -75,6 +75,8 @@ Images (the manifest `limits` for eBay):
 - At least one image to publish; most categories up to 24, 12 per variation (we sell single items). **[D]** same page. A 500 px minimum on the longest side is stated for the Trading API **[D]** (search excerpt) and is **[U]** for the Inventory API. Our derivatives (`web-1600`, EXIF removed, `docs/storage.md`) fit these limits.
 - Video: not covered by this research **[U]**; C09 originals are not published to eBay by E02.
 
+**Owner decision 2026-12-27 (#170): this endpoint will not be built and eBay Production stays off** (`EBAY_PRODUCTION_ENABLED = false`); this section is kept as research for the day that changes.
+
 Marketplace account deletion notifications (mandatory) **[D]** [docs](https://developer.ebay.com/marketplace-account-deletion):
 
 - Subscribe (email, endpoint URL, verification token) or opt out ("Not persisting eBay data", only for apps that store no eBay data) before the first Production call; the Production keyset activates after that. We store orders, so we subscribe (inference).
@@ -90,7 +92,7 @@ Mapping to decision #69 (own domain, Caddy, public HTTPS; only the callback and 
 | Path (proposed names) | Public | Purpose |
 |---|---|---|
 | `/api/oauth/callback` (exists, M03) | yes | the RuName accepted URL; keep the state, session and Fetch Metadata checks |
-| `/api/webhooks/ebay/account-deletion` (new, E05) | yes | GET challenge, POST notification; no session, signature verified, idempotent on `notificationId` |
+| `/api/webhooks/ebay/account-deletion` (proposed, not built: #170) | yes | GET challenge, POST notification; no session, signature verified, idempotent on `notificationId` |
 | everything else | no | stays behind the Caddy allowlist |
 
 Caddy must expose exactly these two path prefixes and forward GET and POST to the web service; the endpoint URL is the hashed value, so the public hostname and path must be stable and equal to the one registered (a trailing slash or a proxy rewrite changes the hash). The web service handles the route; the worker deletes data. The domain, certificate and port 443 are owner inputs (#69, H01).

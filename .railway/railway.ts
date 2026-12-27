@@ -22,7 +22,7 @@ export default defineRailway(() => {
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
       ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
       ETSY_SHARED_SECRET: preserve(),
-      EBAY_APP_ID: preserve(), // task E02: eBay App ID, Cert ID and RuName, all three or none (empty = not offered); a -SBX- App ID is the sandbox, a -PRD- one is refused in code until task E05
+      EBAY_APP_ID: preserve(), // task E02: eBay App ID, Cert ID and RuName, all three or none (empty = not offered); a -SBX- App ID is the sandbox, a -PRD- one is refused in code (production is switched off, #170)
       EBAY_CERT_ID: preserve(),
       EBAY_RUNAME: preserve(),
       STORAGE_DRIVER: "s3",
@@ -50,7 +50,7 @@ export default defineRailway(() => {
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
       ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
       ETSY_SHARED_SECRET: preserve(),
-      EBAY_APP_ID: preserve(), // task E02: eBay App ID, Cert ID and RuName, all three or none (empty = not offered); a -SBX- App ID is the sandbox, a -PRD- one is refused in code until task E05
+      EBAY_APP_ID: preserve(), // task E02: eBay App ID, Cert ID and RuName, all three or none (empty = not offered); a -SBX- App ID is the sandbox, a -PRD- one is refused in code (production is switched off, #170)
       EBAY_CERT_ID: preserve(),
       EBAY_RUNAME: preserve(),
       APP_URL: preserve(), // the same https origin as web's APP_URL
