@@ -38,7 +38,7 @@ Title 140 characters and description 10 000 (Etsy states none); quantity 1 to 99
 
 ## Not verified [U]
 
-Everything the fake asserts about Etsy: exact error texts and status codes for scope, rate limit and validation problems; whether the inventory PUT moves `updated_timestamp`; whether a draft's `materials` may carry the marker without side effects; that the properties endpoint answers for non-leaf nodes (the fake does); `getListingsByShop` filtering by state with the pagination the fake has; the receipts parameters (`min_last_modified`, sort); 429 `retry-after` format; rate limits for a Seller App; token lifetimes; whether a lost activation answer really leaves the listing active; image upload limits. First live use needs a sandbox-style dry run with a throwaway shop before any wiring.
+Everything the fake asserts about Etsy: exact error texts and status codes for scope, rate limit and validation problems; whether the inventory PUT moves `updated_timestamp`; whether a draft's `materials` may carry the marker without side effects; that the properties endpoint answers for non-leaf nodes (the fake does); `getListingsByShop` filtering by state with the pagination the fake has; the receipts parameters (`min_last_modified`, sort); 429 `retry-after` format; rate limits for a Seller App; token lifetimes; whether a lost activation answer really leaves the listing active; image upload limits. Verified live (E06, `docs/provider-verification.md`): `openapi-ping`, the `x-api-key: <keystring>:<shared secret>` header, `GET /seller-taxonomy/nodes` and `/nodes/<leaf>/properties` parse with the adapter's schemas; the limits seen are 10 per second and 10,000 per day. Everything else here is still unverified. First live use needs a sandbox-style dry run with a throwaway shop before any wiring.
 
 ## Tests
 
@@ -64,6 +64,8 @@ The fake (`@marketplace/etsy/fake`, `createFakeEtsy`) is deterministic: injected
 Done in E04a: the factory in web and worker, the Etsy-only fetch, the storage-backed photo reader, the persistent idempotency records, the variables and the compose, Dockerfile and Railway entries. **Still open:** manifest `rateLimits` once Etsy's real limits are known, a Stryker baseline, and the live check below until its items are all ticked.
 
 ## Live check (a development shop, read only first)
+
+The step-by-step controlled live test, with the approval points, is in `docs/provider-verification.md` (task E06); this section keeps the Etsy detail.
 
 Run against the owner's Etsy development shop. Nothing is "verified against Etsy" until it appears here with a date.
 

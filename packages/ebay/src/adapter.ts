@@ -624,7 +624,7 @@ export function createEbayAdapter(deps: EbayAdapterDeps): MarketplaceAdapter {
         if (cursor !== null && cursor !== undefined && !/^\d{1,6}$/.test(cursor)) reject([issue('page.cursor', 'cursor_invalid', 'error', 'The page cursor is not valid.')])
         const offset = cursor === null || cursor === undefined ? 0 : Number(cursor)
         const limit = input.page?.limit ?? 50
-        // eBay answers the whole suggestion list in one call (a 204 is no suggestion), so the page is a window over it. Not supported by the sandbox ([D]).
+        // eBay answers the whole suggestion list in one call (a 204 is no suggestion), so the page is a window over it. The sandbox answers it too (E06, live).
         const answer = parse(W.suggestionsSchema, await appGet(ctx, `${TAX}/category_tree/${await treeId(ctx)}/get_category_suggestions`, { q: input.query }))
         const matches = (answer.categorySuggestions ?? []).filter((s) => input.parentId === undefined || input.parentId === null || (s.categoryTreeNodeAncestors ?? []).some((a) => a.categoryId === input.parentId))
         const items = matches.slice(offset, offset + limit).map((s) => summaryOfSuggestion(s.category, s.categoryTreeNodeAncestors ?? []))
