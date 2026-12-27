@@ -73,7 +73,7 @@ Does NOT protect against:
 - **A compromised web or worker process.** Both hold the key and the database role, so they can decrypt every credential. The vault narrows what leaks accidentally; it is not an isolation boundary between the app and its secrets. (The database role `marketplace_app` is DML-only, but it can read `marketplace_credentials`.)
 - **Anyone who can read the key**: whoever reads `stack.env`, the container environment (`docker inspect`), or process memory. The key is an environment variable (owner decision #114), not a file secret or a KMS.
 - **Loss of the key**: not recoverable. The credentials become unreadable and every account must be reconnected (listings at the provider stay). Keep a copy of the key apart from the host; off-site custody is open decision #81 (H02). Backups do not contain it, so a restore to a clean host needs the key restored by hand first.
-- **A hostile provider or a real provider's own risks**: nothing here talks to one yet (mock only).
+- **A hostile provider or a real provider's own risks**: the mock providers never leave the process; the Etsy and eBay adapters talk to the real hosts through a host-restricted fetch and are unverified against them (`docs/etsy-adapter.md`, `docs/ebay-adapter.md`).
 - **Timing or traffic analysis, memory scraping, side channels** beyond the constant-time state compare.
 - **An old key left in the ring**: while `k1` stays in `MARKETPLACE_CREDENTIAL_KEYS` it can open anything sealed under it. Drop it once rotation reports `remaining: 0`.
 

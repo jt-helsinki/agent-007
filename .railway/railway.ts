@@ -22,6 +22,12 @@ export default defineRailway(() => {
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
       ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
       ETSY_SHARED_SECRET: preserve(),
+      EBAY_SANDBOX_CLIENT_ID: preserve(), // task E02: eBay keyset of an environment, all three or none (empty = not offered); web exchanges the sign-in code, the worker calls the API
+      EBAY_SANDBOX_CLIENT_SECRET: preserve(),
+      EBAY_SANDBOX_RUNAME: preserve(),
+      EBAY_PRODUCTION_CLIENT_ID: preserve(), // leave EBAY_PRODUCTION_* empty until task E05: the keyset is refused in code (the worker would not start)
+      EBAY_PRODUCTION_CLIENT_SECRET: preserve(),
+      EBAY_PRODUCTION_RUNAME: preserve(),
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),
       S3_ENDPOINT: preserve(),
@@ -47,6 +53,12 @@ export default defineRailway(() => {
       MARKETPLACE_CREDENTIAL_KEYS: preserve(),
       ETSY_API_KEY: preserve(), // task E04a: both Etsy variables or neither (empty = Etsy not offered); web exchanges the sign-in code, the worker calls the API
       ETSY_SHARED_SECRET: preserve(),
+      EBAY_SANDBOX_CLIENT_ID: preserve(), // task E02: eBay keyset of an environment, all three or none (empty = not offered); web exchanges the sign-in code, the worker calls the API
+      EBAY_SANDBOX_CLIENT_SECRET: preserve(),
+      EBAY_SANDBOX_RUNAME: preserve(),
+      EBAY_PRODUCTION_CLIENT_ID: preserve(), // leave EBAY_PRODUCTION_* empty until task E05: the keyset is refused in code (the worker would not start)
+      EBAY_PRODUCTION_CLIENT_SECRET: preserve(),
+      EBAY_PRODUCTION_RUNAME: preserve(),
       APP_URL: preserve(), // the same https origin as web's APP_URL
       STORAGE_DRIVER: "s3",
       S3_BUCKET: preserve(),

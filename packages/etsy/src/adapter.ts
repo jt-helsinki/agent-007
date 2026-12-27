@@ -362,9 +362,10 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
       return fail('unavailable', { message: 'The idempotency record store is unavailable.', providerCode: 'store_unavailable' })
     }
   }
-  const bestEffort = async (write: MaybeAsync<void>): Promise<void> => {
+  // A thunk, so a store whose `set` throws SYNCHRONOUSLY is caught too (the database store only rejects).
+  const bestEffort = async (write: () => MaybeAsync<void>): Promise<void> => {
     try {
-      await write
+      await write()
     } catch {
       /* shortcut: the record is lost, recovery falls back to the scan; add a counter when the adapter gets a logger */
     }
@@ -376,7 +377,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
     return { listing: hit.listing, replayed: true }
   }
   const remember = (ctx: AccountContext, operation: string, key: string, fingerprint: string, listing: RemoteListing) =>
-    bestEffort(shared.idempotency.set(ctx.accountId, `${operation} ${key}`, { fingerprint, listing }))
+    bestEffort(() => shared.idempotency.set(ctx.accountId, `${operation} ${key}`, { fingerprint, listing }))
 
   /**
    * The revision gate: the listing as it is now, or a replay when the requested effect is already visible under a moved revision, or
@@ -591,7 +592,7 @@ export function createEtsyAdapter(deps: EtsyAdapterDeps): MarketplaceAdapter {
         const found = (await pendingCreate(ctx, key, fingerprint, draft.sku, marker)) ?? (await findExisting(ctx, draft.sku, marker))
         if (found?.kind === 'listed') fail('duplicate', { message: 'A listing with this SKU already exists on Etsy.', existingRemoteId: String(found.listing.listing_id) })
         const id = found !== null ? String(found.listing.listing_id) : String(parse(W.listingSchema, await write(ctx, 'POST', `/shops/${shopOf(ctx)}/listings`, { form: createForm(draft, marker) })).listing_id)
-        await bestEffort(shared.pendingCreates.set(ctx.accountId, `create ${key}`, { fingerprint, id }))
+        await bestEffort(() => shared.pendingCreates.set(ctx.accountId, `create ${key}`, { fingerprint, id }))
         await completeDraft(ctx, id, draft, checked.writes)
         // ONE last write activates (when asked and still a draft) and clears the marker: applied or not as a whole.
         const activate = publish && (found === null || found.listing.state === 'draft')

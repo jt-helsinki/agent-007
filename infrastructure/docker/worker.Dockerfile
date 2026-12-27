@@ -13,6 +13,7 @@ COPY packages/domain/package.json packages/domain/package.json
 COPY packages/storage/package.json packages/storage/package.json
 COPY packages/integrations/package.json packages/integrations/package.json
 COPY packages/etsy/package.json packages/etsy/package.json
+COPY packages/ebay/package.json packages/ebay/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps apps
 COPY packages packages

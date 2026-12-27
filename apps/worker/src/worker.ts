@@ -19,6 +19,7 @@ import { startTelegramPoller, type PollerTuning, type RunningPoller } from './te
 import { createTelegramFileClient, type FileClientTimeouts } from './telegram/real-file-client.ts'
 import { createTelegramSender } from './telegram/real-sender.ts'
 import { createProviderCatalog } from '@marketplace/integrations/providers'
+import { buildEbayProvider } from './ebay/provider.ts'
 import { buildEtsyProvider } from './etsy/provider.ts'
 import { createAccountAdapterResolver } from './accounts/resolver.ts'
 import { buildHandlers, handlers as realHandlers, type TaskHandlers } from './tasks/index.ts'
@@ -107,7 +108,10 @@ export async function startWorker(options: StartOptions): Promise<RunningWorker>
   // Etsy (task E04a, decision #131): offered only when the app key is set (src/etsy/provider.ts). The app key joins `secrets` like the other keys.
   if (settings.etsy) secrets.push(settings.etsy.keystring, settings.etsy.sharedSecret)
   const etsy = buildEtsyProvider({ db, storage, key: settings.etsy })
-  const accountServices = { vault: new CredentialVault(db, Keyring.fromEnv(settings.credentialKeys)), catalog: createProviderCatalog(etsy ? { extra: [etsy] } : {}) }
+  // eBay (task E02): offered only when a keyset is set (src/ebay/provider.ts). Client ids and secrets join `secrets` (the RuName is not a secret).
+  for (const set of [settings.ebay?.sandbox, settings.ebay?.production]) if (set) secrets.push(set.clientId, set.clientSecret)
+  const ebay = buildEbayProvider({ db, storage, keysets: settings.ebay })
+  const accountServices = { vault: new CredentialVault(db, Keyring.fromEnv(settings.credentialKeys)), catalog: createProviderCatalog({ extra: [etsy, ebay].filter((p) => p !== undefined) }) }
   const services: WorkerServices = {
     accounts: accountServices,
     marketplace: createAccountAdapterResolver({ db, ...accountServices }),

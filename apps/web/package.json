@@ -19,6 +19,7 @@
     "@jsquash/webp": "1.5.0",
     "@marketplace/db": "workspace:*",
     "@marketplace/domain": "workspace:*",
+    "@marketplace/ebay": "workspace:*",
     "@marketplace/etsy": "workspace:*",
     "@marketplace/integrations": "workspace:*",
     "@marketplace/storage": "workspace:*",

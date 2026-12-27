@@ -59,6 +59,21 @@ describe('raw HTTP routes: methods and origin check', () => {
   })
 })
 
+describe('outbound network from the web process (task E02, docs/security-review.md control C-EGRESS)', () => {
+  // The web joined the `edge` network (no egress filtering) so the marketplace sign-in can exchange its code. Provider calls therefore go ONLY through the provider catalog,
+  // whose fetch is restricted to the marketplace API hosts (createEtsyFetch, createEbayFetch). No other file of the web may open a connection of its own.
+  const ALLOWED = new Set(['apps/web/src/lib/upload.ts']) // the browser's same-origin upload with progress (XMLHttpRequest, runs in the browser)
+  const OUTBOUND = /(^|[^A-Za-z0-9_$])(globalThis\.|window\.)?fetch\s*\(|XMLHttpRequest|from 'node:https?'|from 'undici'|\bhttps?\.request\(|\b(createConnection|new Socket|tls\.connect|net\.connect)\b/
+  it('no file of apps/web/src makes an outbound request of its own, except the browser upload helper', () => {
+    const offenders = sources(web).filter((f) => OUTBOUND.test(f.text) && !ALLOWED.has(f.path)).map((f) => f.path)
+    expect(offenders).toEqual([])
+  })
+  it('the allowed file still exists and still uses it (so the allowance is not stale)', () => {
+    const upload = sources(web).find((f) => ALLOWED.has(f.path))
+    expect(upload?.text).toMatch(/XMLHttpRequest/)
+  })
+})
+
 describe('inbound webhooks (decisions #13 and #69 are open: none is built)', () => {
   it('no route file or path names a webhook, hook or callback other than the reviewed OAuth callback', () => {
     const offenders = walk(join(web, 'routes')).map((f) => relative(web, f)).filter((f) => /webhook|hook|notify|ipn|callback/i.test(f) && f !== 'routes/api.oauth.callback.ts')
