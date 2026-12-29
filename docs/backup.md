@@ -100,6 +100,7 @@ No host is committed to this repository; the settings are operator configuration
 | `BACKUP_OFFSITE_PASSWORD_FILE` | the off-site repository password, a FILE, **different** from the local one (refused when identical) |
 | `BACKUP_OFFSITE_KEY_FILE` | SSH private key, mode 600 |
 | `BACKUP_OFFSITE_KNOWN_HOSTS` | known_hosts file holding the remote host key (pinned: `StrictHostKeyChecking=yes`, `BatchMode`) |
+| `BACKUP_OFFSITE_TIMEOUT_SECONDS` | optional limit PER STEP: each off-site container (copy, snapshot lookup, check, init, pull) gets this long, so a run can take up to three times it; default 21600 (6 h), 1 to 172800; a longer one is killed and the run fails at stage `offsite` |
 | `BACKUP_HEARTBEAT_URL` | optional https URL pinged by the host with curl after a successful run (a secret: sent to curl on stdin, never printed) |
 
 Set up: create the key pair and the remote account yourself; get the host key with `ssh-keyscan -t ed25519 <host>` and **verify its
@@ -221,7 +222,7 @@ stops web and worker for the duration, so pick times accordingly (unverified).
 | Scheduler (hourly/nightly/weekly/monthly): crontab lines are an example only | OPS01 / owner |
 | Linux and Intel hosts, uid 1000 ownership of the bind mounts, `host.docker.internal` in the smoke on Linux | H01 (not run there: no Linux host) |
 | `--deep-check` at scale, RPO/RTO measured on real data volume (the drills used a handful of rows and four small files) | owner |
-| An offsite copy that hangs on a stalled network: ssh uses ServerAliveInterval but there is no overall timeout | H02 follow-up |
+| Off-site timeout: `BACKUP_OFFSITE_TIMEOUT_SECONDS` (default 21600, 1 to 172800) kills one off-site container that outlives it and fails the run at stage `offsite`; tested offline with a hanging shim, not against a real stalled network | owner (set a value that fits the real upload size) |
 
 ## Drills
 
@@ -235,6 +236,18 @@ output or state file; `RESTORE VERIFIED` from the pulled repository with the sam
 results as the local restore. Not covered: a real remote host, remote-side protection, network failure mid-copy, Linux.
 Found by the drill: `restic copy` locked the read-only local repository and retried for hours (fixed with `--no-lock`); ssh failed for
 uid 1000 (fixed with the read-only passwd file); the first SFTP volume was root-owned (smoke fixture).
+
+### New-host drill: backup on arm64, restore as linux/amd64, 2026-12-28 (task H02 follow-up)
+
+`SMOKE_NEW_HOST_PLATFORM=linux/amd64 bash scripts/backup-smoke.sh` (this Mac is Apple Silicon, so amd64 is **emulated**; it proves the dump, the
+Restic repository, the storage files and the credential bundle are architecture independent, not that a real Intel or Linux host behaves the same).
+All checks passed, exit 0: the custody bundle was exported from the source files and restored into a NEW directory (stack.env, backup.env and
+the Restic password identical byte for byte, no secret printed); the Postgres and Restic base images were pulled for `linux/amd64` and the migrate and
+worker images rebuilt for it; the backup made natively on arm64 was restored with ONLY the custody-restored files under
+`DOCKER_DEFAULT_PLATFORM=linux/amd64` (the repository directory is the one the first backup wrote, standing for a pulled off-site copy): RESTORE VERIFIED, the restored database reported `x86_64` (`restore.sh` now prints it), the app role
+authenticated, the stale lock was released, and the storage reconcile found 3 rows, 4 files and 1 orphan (reported, never deleted). Nothing was left
+behind (no `mm-bsmoke`/`mm-restore` image, container or volume); the amd64 base-image variants stay in the local image store next to the arm64 ones.
+The drill refuses to run unless Docker uses the containerd image store (with the classic store a platform pull would move the live stack's image tags). Not covered: a real Linux host (uid 1000 bind mounts), real data volume, the restore of the off-site copy on another architecture.
 
 ### Smoke drill on the merged tree, 2026-12-06 (task H02)
 

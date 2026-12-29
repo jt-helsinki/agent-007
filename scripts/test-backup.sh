@@ -39,6 +39,8 @@ case "$a" in
   *"server_version"*) echo 17.12 ;;
   *"find /data/storage"*) echo "${SHIM_STORAGE:-0 0 0}" ;;
   *"restic backup"*) cat > /dev/null ;;
+  "kill "*) [[ -s "$T_HANG" ]] && kill "$(cat "$T_HANG")" 2>/dev/null; exit 0 ;;
+  *"run --name"*"copy --no-lock"*) if [[ -n "${SHIM_HANG:-}" ]]; then echo $$ > "$T_HANG"; exec sleep 30; fi ;;
   *"snapshots --json"*|*"snapshots --no-lock --json"*) run="$(sed -E 's/.*--tag run:([^ ]+).*/\1/' <<<"$a")"
     printf '[{"id":"abcdef0123456789","short_id":"abcdef01","time":"2026-01-01T00:00:00Z","tags":["marketplace","run:%s"]}]\n' "$run" ;;
   *" backup version"*) echo "restic 0.20.0" ;;
@@ -53,7 +55,7 @@ cat > "$T/bin/curl" <<'SHIM'
 echo "$*" >> "$CURL_ARGS"; cat >> "$CURL_STDIN"; [[ -z "${SHIM_CURL_FAIL:-}" ]]
 SHIM
 chmod +x "$T/bin/curl"; export CURL_ARGS="$T/curl.args" CURL_STDIN="$T/curl.stdin"
-export DOCKER_LOG="$T/docker.log"
+export DOCKER_LOG="$T/docker.log" T_HANG="$T/hang.pid"
 # run SCRIPT ARGS...: S_ENV / B_ENV override the env files; any extra VAR=value for the script goes in the array X.
 X=()
 run() {
@@ -169,7 +171,7 @@ B_ENV="$T/o7.env" run "$B" offsite-pull; refused "off-site: offsite-pull without
 # Pipeline: copy, remote snapshot lookup, remote check; recorded; the secrets never reach a docker argument or an output.
 : > "$CURL_ARGS"; : > "$CURL_STDIN"; offenv o8 'BACKUP_HEARTBEAT_URL=https://hc.example.test/ping/fake-heartbeat-token'; B_ENV="$T/o8.env" run "$B" --offsite
 if [[ $RC -eq 0 && "$OUT" == *"off-site copy: snapshot present"* && "$(last_state)" == *'"offsite": "yes"'* ]] \
-   && grep -qE 'run --rm --no-deps -T offsite .*copy --no-lock' "$DOCKER_LOG" && grep -qE 'offsite .*snapshots --no-lock --json --tag run:' "$DOCKER_LOG" && grep -qE 'offsite .*check --no-lock' "$DOCKER_LOG"; then
+   && grep -qE 'run --name mm-offsite-[0-9]+-[0-9]+ --rm --no-deps -T offsite .*copy --no-lock' "$DOCKER_LOG" && grep -qE 'offsite .*snapshots --no-lock --json --tag run:' "$DOCKER_LOG" && grep -qE 'offsite .*check --no-lock' "$DOCKER_LOG"; then
   ok "off-site: --offsite copies, finds the new snapshot remotely, checks the remote repository and records offsite=yes"
 else bad "off-site pipeline (rc=$RC: ${OUT:0:300})"; fi
 grep -qE 'fake-offsite|sftp://|example\.test|ssh-key' "$DOCKER_LOG" && bad "off-site: a secret or the URL reached a docker argument" || ok "off-site: neither the password, the key content nor the repository URL appears in a docker argument"
@@ -182,6 +184,17 @@ if grep -q 'fake-heartbeat' "$CURL_ARGS" || ! grep -q 'fake-heartbeat-token' "$C
 if [[ $RC -ne 0 && "$(last_state)" == *'"status": "failed"'* && "$(last_state)" == *'"stage": "offsite"'* && ! -s "$CURL_STDIN" ]]; then
   ok "off-site: a failing copy fails the run at stage offsite and sends no heartbeat"
 else bad "off-site copy failure (rc=$RC, state: $(last_state))"; fi
+# Overall timeout (H02 follow-up): a bad value is refused up front; a copy that never ends is killed and fails the run at stage offsite.
+for bad_t in 0 abc -5 172801 1.5; do offenv ot "BACKUP_OFFSITE_TIMEOUT_SECONDS=$bad_t"; B_ENV="$T/ot.env" run "$B" --offsite; refused "off-site: BACKUP_OFFSITE_TIMEOUT_SECONDS=$bad_t is refused" "BACKUP_OFFSITE_TIMEOUT_SECONDS"; done
+# the same refusal for offsite-init and offsite-pull (the pull must leave no directory behind)
+offenv ot "BACKUP_OFFSITE_TIMEOUT_SECONDS=0"; B_ENV="$T/ot.env" run "$B" offsite-init; refused "off-site: offsite-init refuses a bad timeout" "BACKUP_OFFSITE_TIMEOUT_SECONDS"
+B_ENV="$T/ot.env" run "$B" offsite-pull "$T/pull-bad-timeout"; refused "off-site: offsite-pull refuses a bad timeout" "BACKUP_OFFSITE_TIMEOUT_SECONDS"
+[[ ! -e "$T/pull-bad-timeout" ]] && ok "off-site: a refused offsite-pull leaves no directory behind" || bad "offsite-pull created its directory before validating"
+: > "$CURL_ARGS"; : > "$CURL_STDIN"
+offenv ot "BACKUP_OFFSITE_TIMEOUT_SECONDS=1" 'BACKUP_HEARTBEAT_URL=https://hc.example.test/ping/fake-heartbeat-token'; : > "$T_HANG"; X=(SHIM_HANG=1 T_HANG="$T/hang.pid"); SECONDS=0; B_ENV="$T/ot.env" run "$B" --offsite; X=(); took=$SECONDS
+if [[ $RC -ne 0 && "$OUT" == *"ran longer than 1 s and was stopped"* && "$(last_state)" == *'"stage": "offsite"'* ]] && grep -qE '^kill mm-offsite-[0-9]+-[0-9]+$' "$DOCKER_LOG" && (( took < 20 )) && [[ ! -s "$CURL_STDIN" ]]; then
+  ok "off-site: a copy that never ends is killed after BACKUP_OFFSITE_TIMEOUT_SECONDS, fails the run at stage offsite and sends no heartbeat (${took}s)"
+else bad "off-site timeout (rc=$RC, took ${took}s: ${OUT:0:300})"; fi
 X=('SHIM_FAIL=offsite .*check'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
 [[ $RC -ne 0 && "$(last_state)" == *'"stage": "offsite"'* ]] && ok "off-site: a failing remote check fails the run at stage offsite" || bad "off-site check failure"
 X=('SHIM_FAIL=offsite .*snapshots' 'SHIM_ERR=unable to open repository at sftp://backup@example.test//srv/restic/marketplace: dial tcp example.test:22: refused'); B_ENV="$T/o8.env" run "$B" --offsite; X=()
