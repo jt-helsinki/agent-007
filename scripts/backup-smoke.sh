@@ -10,6 +10,11 @@
 # SMOKE_OFFSITE=1 (task H02): also starts a local SFTP server container (atmoz/sftp:alpine, pinned below; pulled if absent), gives the
 # source project an off-site repository on it, runs `backup.sh --offsite`, pulls it into a NEW directory (`offsite-pull`) and restores
 # FROM THAT COPY with the off-site password. Off by default because it needs that image and a free local port.
+# SMOKE_NEW_HOST_PLATFORM=linux/amd64 (task H02 follow-up): after the normal restore, simulate a NEW HOST of another architecture. The credential
+# custody bundle is exported and restored into a new directory, the migrate and worker images are rebuilt for that platform (emulated when it
+# differs from this machine), and the backup (made natively) is restored under DOCKER_DEFAULT_PLATFORM using the custody-restored
+# stack.env, backup.env and Restic password (the repository directory is the one the first backup wrote). Needs the Postgres and Restic base images for that platform: they are pulled with --platform (the
+# containerd image store keeps both variants; nothing is replaced). Slow when emulated.
 # BACKUP_SMOKE_IMAGES=<prefix>: reuse existing local images <prefix>-migrate:latest and <prefix>-worker:latest instead of building.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,7 +40,8 @@ cleanup() {
   C down -v --remove-orphans >/dev/null 2>&1
   STACK_ENV_FILE="$T/src.env" BACKUP_ENV_FILE="$T/backup.env" bash scripts/restore.sh --cleanup --target "$DST" >/dev/null 2>&1
   [[ -n "${SFTP:-}" ]] && { docker rm -f "$SFTP" >/dev/null 2>&1; docker volume rm "$SFTP-data" >/dev/null 2>&1; }
-  for s in migrate worker; do docker rmi "$SRC-$s:latest" >/dev/null 2>&1; done
+  for s in migrate worker; do docker rmi "$SRC-$s:latest" "$SRC-nh-$s:latest" >/dev/null 2>&1; done
+  [[ -n "${NH_COMPOSE:-}" ]] && docker compose --progress quiet -p "$SRC-nh" --env-file "$T/src.env" -f compose.yaml down -v --remove-orphans >/dev/null 2>&1
   [[ "$T" == */tmp.* ]] && rm -rf -- "$T"
 }
 trap cleanup EXIT
@@ -123,6 +129,36 @@ if [[ "${SMOKE_OFFSITE:-0}" == 1 ]]; then
   RESTORE_SOURCE_IMAGES="$SRC" STACK_ENV_FILE="$T/src.env" BACKUP_ENV_FILE="$T/backup.env" BACKUP_REPO_DIR="$T/pulled" BACKUP_PASSWORD_FILE="$T/offsite.password" \
     bash scripts/restore.sh latest --target "$DST" > "$T/restore2.log" 2>&1; r2=$?
   [[ $r2 -eq 0 ]] && grep -q '^RESTORE VERIFIED' "$T/restore2.log" && ok "restore.sh from the off-site copy: RESTORE VERIFIED" || { bad "restore from the off-site copy (exit $r2)"; tail -15 "$T/restore2.log"; }
+fi
+if [[ -n "${SMOKE_NEW_HOST_PLATFORM:-}" ]]; then
+  P="$SMOKE_NEW_HOST_PLATFORM"; [[ "$P" == linux/amd64 || "$P" == linux/arm64 ]] || { bad "SMOKE_NEW_HOST_PLATFORM must be linux/amd64 or linux/arm64"; P=; }
+fi
+if [[ -n "${P:-}" ]]; then
+  echo "== new host: $P (source host: $(uname -m))"
+  # 1. credentials: custody bundle out of the source files, back into a NEW directory (the repository itself stays on disk: it stands for the pulled off-site copy).
+  openssl rand -hex 32 > "$T/custody.pass"; chmod 600 "$T/custody.pass"
+  CU() { CUSTODY_PASSPHRASE_FILE="$T/custody.pass" STACK_ENV_FILE="$T/src.env" BACKUP_ENV_FILE="$T/backup.env" bash scripts/custody.sh "$@"; }
+  CU export "$T/custody.bundle" > "$T/custody.log" 2>&1 && CU restore "$T/custody.bundle" "$T/newhost" >> "$T/custody.log" 2>&1 \
+    && cmp -s "$T/src.env" "$T/newhost/stack.env" && cmp -s "$T/restic.password" "$T/newhost/restic.password" && cmp -s "$T/backup.env" "$T/newhost/backup.env" \
+    && ok "credentials: the custody bundle restores stack.env, backup.env and the Restic password byte for byte" || { bad "custody bundle round trip"; sed 's/^/     /' "$T/custody.log"; }
+  grep -qF -f "$T/restic.password" "$T/custody.log" && bad "custody: the Restic password appeared in an output" || ok "custody: no secret in its output"
+  # 2. images for the new platform (base images are pulled for that platform only; the tag keeps this machine's variant too).
+  # With the classic image store a platform pull would MOVE the tag (and the live stack's arm64 postgres would become amd64): refuse.
+  DOCKER_INFO="$(docker info 2>/dev/null)"; grep -q 'io.containerd.snapshotter' <<<"$DOCKER_INFO" || { bad "SMOKE_NEW_HOST_PLATFORM needs Docker's containerd image store (a pull would replace the live tags)"; echo "backup-smoke: $fails failed"; exit 1; }
+  PG_IMG="$(grep -m1 -oE '^ +image: postgres:[0-9][^" ]*' compose.yaml | sed 's/^ *image: //')"; RS_IMG="$(grep -m1 -oE 'restic/restic:[0-9][^" ]*' compose.backup.yaml)"
+  docker pull --platform "$P" "$PG_IMG" > "$T/pull.nh.log" 2>&1 && docker pull --platform "$P" "$RS_IMG" >> "$T/pull.nh.log" 2>&1 \
+    && ok "base images for $P present ($PG_IMG, $RS_IMG)" || { bad "pulling base images for $P"; tail -3 "$T/pull.nh.log"; }
+  NH_COMPOSE=1
+  DOCKER_DEFAULT_PLATFORM="$P" docker compose --progress quiet -p "$SRC-nh" --env-file "$T/src.env" -f compose.yaml build migrate worker > "$T/build.nh.log" 2>&1 \
+    && ok "migrate and worker images built for $P" || { bad "building for $P"; tail -10 "$T/build.nh.log"; }
+  # 3. restore on the 'new host': only the custody-restored files, every container for the new platform.
+  DOCKER_DEFAULT_PLATFORM="$P" RESTORE_SOURCE_IMAGES="$SRC-nh" STACK_ENV_FILE="$T/newhost/stack.env" BACKUP_ENV_FILE="$T/newhost/backup.env" \
+    BACKUP_PASSWORD_FILE="$T/newhost/restic.password" bash scripts/restore.sh latest --target "$DST" > "$T/restore.nh.log" 2>&1; nrc=$?
+  sed 's/^/     /' "$T/restore.nh.log"
+  [[ $nrc -eq 0 ]] && grep -q '^RESTORE VERIFIED' "$T/restore.nh.log" && ok "new host $P: RESTORE VERIFIED from the custody-restored credentials" || bad "new host restore (exit $nrc)"
+  want="$([[ "$P" == linux/amd64 ]] && echo x86_64 || echo aarch64)"
+  grep -q "restored into postgres on $want" "$T/restore.nh.log" && ok "the restored database ran on $want (the backup was made on $(uname -m))" || bad "new host architecture evidence"
+  grep -q 'rows=3 files=4 invalid=0 missing=0 mismatched=0 orphans=1' "$T/restore.nh.log" && ok "new host: images restored and reconciled (3 rows, 4 files, 1 orphan reported)" || bad "new host image evidence"
 fi
 docker volume inspect "${DST}_app_storage" >/dev/null 2>&1 && bad "restore left its throwaway volume behind" || ok "restore removed its throwaway project"
 

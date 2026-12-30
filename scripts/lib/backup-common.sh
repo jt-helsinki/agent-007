@@ -134,6 +134,7 @@ preflight_offsite() {
   [[ "$(password_file)" != "$(setting BACKUP_OFFSITE_PASSWORD_FILE)" ]] || die "the off-site password file must be a different file from the local one"
   if cmp -s "$(password_file)" "$(setting BACKUP_OFFSITE_PASSWORD_FILE)"; then die "the off-site repository must have its own password, not a copy of the local one"; fi
   command -v docker >/dev/null 2>&1 || die "docker CLI not found"
+  offsite_timeout >/dev/null
 }
 
 # offsite_scrub: stdin to stdout with the off-site repository URL, its user@host and its host replaced (ssh and restic print them in errors).
@@ -149,8 +150,32 @@ offsite_scrub() {
   done
 }
 
+# offsite_timeout: seconds one off-site container may run (BACKUP_OFFSITE_TIMEOUT_SECONDS, default 21600 = 6 h, 1 to 172800). ssh drops a dead
+# connection (ServerAliveInterval) but a slow, never-ending transfer needs this overall limit. Checked by the preflights, before any work.
+offsite_timeout() {
+  local t; t="$(setting BACKUP_OFFSITE_TIMEOUT_SECONDS)"; t="${t:-21600}"
+  [[ "$t" =~ ^[0-9]{1,6}$ ]] && (( 10#$t >= 1 && 10#$t <= 172800 )) || die "BACKUP_OFFSITE_TIMEOUT_SECONDS must be a whole number of seconds from 1 to 172800"
+  printf '%s' "$((10#$t))"
+}
+
+# with_deadline NAME SECONDS CMD...: run CMD; if it outlives SECONDS, `docker kill` the container NAME it started. Returns 124 on a timeout.
+with_deadline() {
+  local name="$1" secs="$2" mark rc=0 w; shift 2
+  [[ "$secs" =~ ^[0-9]+$ ]] || die "internal error: the off-site deadline is not a number"
+  mark="$(mktemp)"; rm -f "$mark"
+  # fd 9 is the backup lock: close it here so an interrupted run cannot leave this watchdog holding the lock.
+  ( exec 9>&- </dev/null >/dev/null 2>&1; sleep "$secs"; if docker kill "$name" >/dev/null 2>&1; then : > "$mark"; fi ) & w=$!
+  "$@" || rc=$?
+  pkill -P "$w" 2>/dev/null || true; kill "$w" 2>/dev/null || true; wait "$w" 2>/dev/null || true
+  if [[ -e "$mark" ]]; then rm -f "$mark"; printf 'backup: the off-site step ran longer than %s s and was stopped (BACKUP_OFFSITE_TIMEOUT_SECONDS)\n' "$secs" >&2; return 124; fi
+  return "$rc"
+}
+
 # offsite_run RESTIC_ARGS...: the `offsite` service (egress, read-only local repository, off-site credentials). stderr is scrubbed.
-offsite_run() { bk_compose --profile offsite run --rm --no-deps -T offsite -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2); }
+offsite_run() {
+  local n="mm-offsite-$$-$RANDOM"
+  with_deadline "$n" "$(offsite_timeout)" bk_compose --profile offsite run --name "$n" --rm --no-deps -T offsite -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2)
+}
 
 # offsite_try RESTIC_ARGS...: offsite_run with stdout dropped and only the last scrubbed lines shown on failure.
 offsite_try() {

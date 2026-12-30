@@ -112,6 +112,7 @@ echo "== start the throwaway database"
 for s in migrate worker; do docker tag "$PREFIX-$s:latest" "$target-$s:latest"; done
 rcompose up -d --no-build --pull never --wait postgres >/dev/null || die "the throwaway postgres did not become healthy"
 trc() { rcompose exec -T postgres "$@"; }
+ok "restored into postgres on $(trc uname -m 2>/dev/null | tr -d '\r')"
 
 echo "== restore the dump"
 # A single-database dump carries no cluster roles, but Graphile Worker's row level security POLICIES name marketplace_app, so the

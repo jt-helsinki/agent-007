@@ -112,9 +112,10 @@ if [[ "$cmd" == offsite-pull ]]; then
   private_file BACKUP_OFFSITE_PASSWORD_FILE "$(setting BACKUP_OFFSITE_PASSWORD_FILE)"
   private_file BACKUP_OFFSITE_KEY_FILE "$(setting BACKUP_OFFSITE_KEY_FILE)"
   [[ -s "$(setting BACKUP_OFFSITE_KNOWN_HOSTS)" ]] || die "BACKUP_OFFSITE_KNOWN_HOSTS must be an existing known_hosts file"
+  secs="$(offsite_timeout)"
   mkdir -p "$PULL_DIR"
   export BACKUP_PULL_DIR="$PULL_DIR"
-  pull() { bk_compose --profile offsite-pull run --rm --no-deps -T offsite-pull -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2); }
+  pull() { local n="mm-offsite-pull-$$-$RANDOM"; with_deadline "$n" "$secs" bk_compose --profile offsite-pull run --name "$n" --rm --no-deps -T offsite-pull -o "sftp.args=$OFFSITE_SFTP_ARGS" "$@" 2> >(offsite_scrub >&2); }
   pull init --copy-chunker-params >/dev/null || die "could not initialise $PULL_DIR from the off-site repository"
   pull copy --no-lock >/dev/null || die "the off-site copy failed (the new directory is left as it is)"
   note "pulled every off-site snapshot into $PULL_DIR. Restore with: BACKUP_REPO_DIR=$PULL_DIR BACKUP_PASSWORD_FILE=<off-site password file> bash scripts/restore.sh latest --target mm-restore-<name>"
