@@ -11,8 +11,9 @@ import { defineConfig } from 'vite'
 // deployed tree can resolve them.
 export default defineConfig({
   build: {
-    // Three entries: the process, the derivation thread it spawns (src/media/derive-pool.ts starts dist/derive-thread.js) and the database migration
-    // runner (task H10): dist/migrate.js is the Railway worker's pre-deploy command; it reads the drizzle SQL folder from ../drizzle (copied into the image).
+    // Four entries: the process, the derivation thread it spawns (src/media/derive-pool.ts starts dist/derive-thread.js), the database migration
+    // runner (task H10): dist/migrate.js is the Railway worker's pre-deploy command; it reads the drizzle SQL folder from ../drizzle (copied into the image),
+    // and the recovery commands (task H03): dist/recovery.js, run by scripts/recovery.sh in a one-off container.
     ssr: true,
     outDir: 'dist',
     emptyOutDir: true,
@@ -20,7 +21,7 @@ export default defineConfig({
     minify: false, // readable stack traces in the container logs
     sourcemap: false,
     rollupOptions: {
-      input: { index: 'src/index.ts', 'derive-thread': 'src/media/derive-thread.ts', migrate: '../../packages/db/src/migrate.ts' },
+      input: { index: 'src/index.ts', 'derive-thread': 'src/media/derive-thread.ts', migrate: '../../packages/db/src/migrate.ts', recovery: 'src/recovery/cli.ts' },
       output: { format: 'es', entryFileNames: '[name].js' },
     },
   },

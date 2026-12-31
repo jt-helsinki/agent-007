@@ -25,6 +25,7 @@ import {
   type CommandOutcome, type CommandSnapshot, type ListingCommand, type RemoteObservation, type Settlement,
 } from '@marketplace/domain'
 import { callOperation, type AccountContext, type MarketplaceAdapter, type RemoteListing } from '@marketplace/integrations'
+import { holdIfRecovery } from '../recovery/hold.ts'
 import { noteProviderAnswered, rateLimitDelayMs } from '../reliability/rate-limit.ts'
 import type { TaskContext } from '../tasks/types.ts'
 import { buildDraft, draftToPatch, requiredFieldsOfManifest } from './draft.ts'
@@ -57,6 +58,8 @@ export async function executeListingCommand(job: Job, context: TaskContext): Pro
     await settle(db, intent, { intentStatus: 'failed', code: 'listing_not_found', next: 'none', listing: { operationState: null, desired: 'keep', observedState: null, drift: null, lastError: null } })
     return
   }
+  // H03: with recovery mode on nothing reaches a marketplace; the claim is given back and the job comes again later.
+  if (await holdIfRecovery(db, intent, (ms) => schedule(db, intent, loaded, ms), log)) return
   const account = loaded.account
   const info: AccountInfo = {
     id: account.id, workspaceId: account.workspaceId, providerKey: account.providerKey, externalAccountId: account.externalAccountId, region: account.region,
@@ -142,6 +145,8 @@ export async function executeListingCommand(job: Job, context: TaskContext): Pro
     else call = async () => unwrap(await callOperation(adapter, 'listing.end', ctx, { idempotencyKey: key, ref: remoteRef, expectedRemoteRevision: expected, reason: intent.reason ?? 'owner_request' }))
   }
 
+  // Again at the last moment: recovery mode may have been switched on while this attempt was reading and planning.
+  if (await holdIfRecovery(db, { ...intent, fence }, (ms) => schedule(db, intent, loaded, ms), log)) return
   const started = await markWriteStarted(db, { id: intent.id, workspaceId: intent.workspaceId, fence })
   if (started === null) {
     log(`listing: intent ${intent.id} was taken over by another attempt`)

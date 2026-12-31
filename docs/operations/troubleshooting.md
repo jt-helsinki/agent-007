@@ -70,7 +70,7 @@ Not available: cancelling a task, changing priority or schedule, re-queuing a ta
 | A marketplace is slowing down sync | `sync_provider_delay` | The marketplace rate limited or was unavailable | Automation > Status rate limits | Nothing to do; resumes. Never alerted. |
 | The last backup failed | `backup_failed` | The last run failed at a stage | Settings > Status (stage), `temp/backup-state/backups.jsonl`, the script output | Fix and run `pnpm backup:run` again. |
 | The last backup is more than 48 hours old | `backup_old` | No successful run | | `pnpm backup:run`; set up a schedule ([backup-and-restore.md](backup-and-restore.md)). |
-| Recovery mode is on | `recovery_mode` | Reserved for task H03; nothing sets it today | | None. |
+| Recovery mode is on | `recovery_mode` | A restore put the app in recovery mode, or someone ran `recovery.sh on`: nothing is sent to a marketplace | `bash scripts/recovery.sh status` | `recovery.sh fetch`, review, then `recovery.sh resume --confirm` ([backup-and-restore.md](backup-and-restore.md)). |
 
 A never-reported backup, a worker that has never beaten and a stale Telegram status show in Settings but do **not** raise the banner.
 

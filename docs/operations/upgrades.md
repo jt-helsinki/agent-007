@@ -44,7 +44,7 @@ The upgrade never prunes old backups (retention only runs with `--prune`).
 There are no down migrations, so reverting the code alone is **not** safe once a migration has run: the old code would meet a newer schema. The way back is the backup taken just before:
 
 1. Verify it in a throwaway project: `bash scripts/restore.sh <run id> --target mm-restore-rollback`. This proves the backup restores and shows its row counts and migration state.
-2. Replacing the **live** database and volume with that backup destroys the current data. That is a gated, destructive step that needs the owner's explicit approval, and it is **not scripted** (the scripted live recovery and recovery mode are task H03). The outline in `docs/backup.md` (*Rolling back the live stack*): verify the run, stop the stack, keep the current volumes, restore the dump into a fresh database and the files into a fresh volume, run the app-role step, reconcile, then start. Do not improvise `down -v`.
+2. Replacing the **live** database and volume with that backup destroys the current data. That is a gated, destructive step that needs the owner's explicit approval, and it is **not scripted** (recovery mode, task H03, is scripted: `bash scripts/recovery.sh`; replacing the live data is not). The outline in `docs/backup.md` (*Rolling back the live stack*): verify the run, stop the stack, keep the current volumes, restore the dump into a fresh database and the files into a fresh volume, run the app-role step, reconcile, then start. Do not improvise `down -v`.
 
 ## Version pinning (what you can rely on)
 

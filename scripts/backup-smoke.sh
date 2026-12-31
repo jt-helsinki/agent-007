@@ -115,12 +115,25 @@ grep -q '"status": "ok"' "$T/state/backups.jsonl" && ok "state file records the 
 grep -qF -f "$T/restic.password" "$T/backup.log" "$T/init.log" "$T/state/backups.jsonl" && bad "the Restic password appeared in an output" || ok "the Restic password appears in no output or state file"
 
 # Restore into a throwaway project and require the verification to pass with the expected evidence.
+LOSS_AT="$(date +%s)"   # the simulated host loss: the restore starts now
 RESTORE_SOURCE_IMAGES="$SRC" STACK_ENV_FILE="$T/src.env" BACKUP_ENV_FILE="$T/backup.env" bash scripts/restore.sh latest --target "$DST" > "$T/restore.log" 2>&1; rrc=$?
 sed 's/^/     /' "$T/restore.log"
 [[ $rrc -eq 0 ]] && grep -q '^RESTORE VERIFIED' "$T/restore.log" && ok "restore.sh: RESTORE VERIFIED" || bad "restore.sh did not verify (exit $rrc)"
 grep -q 'no locked jobs after worker start (before: 1)' "$T/restore.log" && ok "the stale lock was released at worker start (1 -> 0)" || bad "stale lock evidence"
 grep -q 'rows=3 files=4 invalid=0 missing=0 mismatched=0 orphans=1' "$T/restore.log" && ok "reconcile: 3 rows verified, 1 orphan reported" || bad "reconcile evidence"
 grep -q '"refused":true' "$T/restore.log" && ok "app role: network auth with password, wrong password refused" || bad "app role evidence"
+# H03 (journey J6): the restored copy came up with external writes OFF, and cannot be resumed by accident.
+grep -q 'recovery mode is ON in the restored copy' "$T/restore.log" && ok "recovery mode is ON in the restored copy (external writes off)" || bad "recovery mode not on after restore"
+grep -q '^     recovery mode: ON' "$T/restore.log" && ok "recovery.js status in the restored copy reports ON" || bad "recovery status evidence"
+grep -q 'resume without --confirm is refused in the restored copy' "$T/restore.log" && ok "resume without --confirm is refused" || bad "resume refusal evidence"
+RTO="$(sed -n 's/^info restore duration: \([0-9]*\)s.*/\1/p' "$T/restore.log")"
+BK_AT="$(python3 -I -c 'import json,sys
+from datetime import datetime
+runs=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+ok=[r for r in runs if r.get("status")=="ok"]
+print(int(datetime.fromisoformat(ok[-1]["finished_at"].replace("Z","+00:00")).timestamp()) if ok and "finished_at" in ok[-1] else "")' "$T/state/backups.jsonl" 2>/dev/null || true)"
+RPO_S=""; [[ -n "$BK_AT" ]] && RPO_S=$(( LOSS_AT - BK_AT ))
+echo "info J6 measured on TEST DATA on this machine (not a statement about real data): the last backup finished ${RPO_S:-?}s before the simulated loss (the data of that window would be lost: RPO of this drill); the restore took ${RTO:-?}s (RTO of this drill)"
 if [[ "${SMOKE_OFFSITE:-0}" == 1 ]]; then
   grep -q 'off-site copy: snapshot present' "$T/backup.log" && grep -q '"offsite": "yes"' "$T/state/backups.jsonl" && ok "off-site copy made, verified and recorded" || bad "off-site evidence"
   grep -qF -f "$T/offsite.password" "$T/backup.log" "$T/offinit.log" "$T/state/backups.jsonl" && bad "the off-site password appeared in an output" || ok "the off-site password appears in no output or state file"

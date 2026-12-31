@@ -165,3 +165,5 @@ export {
 export type {
   SavedReportRow, SavedReportRunRow, SavedReportErrorCode, CreateSavedReportInput, UpdateSavedReportInput, UpdateSavedReportResult, DueRunResult, DueRunsSummary,
 } from './saved-reports.ts'
+export { parseRecoveryMode, readRecoveryMode, startRecoveryMode, recoveryChecklist, resumeRecovery, releaseIntentClaim } from './recovery.ts'
+export type { RecoveryMode, StartRecoveryInput, AccountRecoveryCheck, RecoveryChecklist, ResumeRecoveryInput, ResumeRecoveryResult } from './recovery.ts'

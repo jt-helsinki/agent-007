@@ -21,6 +21,7 @@ import {
   type CommandOutcome, type QuantityProvider, type QuantitySettlement, type RemoteObservation,
 } from '@marketplace/domain'
 import { callOperation, type AccountContext, type CapabilityManifest, type MarketplaceAdapter } from '@marketplace/integrations'
+import { holdIfRecovery } from '../recovery/hold.ts'
 import { noteProviderAnswered, rateLimitDelayMs } from '../reliability/rate-limit.ts'
 import type { TaskContext } from '../tasks/types.ts'
 import { LISTING_CALL_TIMEOUT_MS, LISTING_MAX_ATTEMPTS, RECONCILE_FOLLOW_UP_MS, observationOf } from './execute.ts'
@@ -80,6 +81,8 @@ export async function executeQuantitySync(job: Job, context: TaskContext): Promi
     await settle(db, intent, settlementOf('failed', 'listing_not_found'))
     return
   }
+  // H03: with recovery mode on nothing reaches a marketplace; the claim is given back and the job comes again later.
+  if (await holdIfRecovery(db, intent, (ms) => scheduleQuantity(db, intent, loaded.account.id, ms), log)) return
   const resolved = (await services.marketplace?.resolve(accountInfoOf(loaded.account))) ?? null
   if (!resolved) return void (await finish(db, intent, loaded, { kind: 'refused', code: 'adapter_unavailable' }, lastAttempt, context))
   const { adapter } = resolved
@@ -154,6 +157,8 @@ async function runIntent(context: TaskContext, intent: ClaimedQuantityIntent, lo
   if (ref === null || expected === null) return void (await finish(db, intent, loaded, { kind: 'refused', code: 'remote_revision_unknown' }, lastAttempt, context))
 
   // 4. the write
+  // Again at the last moment: recovery mode may have been switched on while this attempt was reading and planning.
+  if (await holdIfRecovery(db, intent, (ms) => scheduleQuantity(db, intent, fresh.account.id, ms), log)) return
   const started = await markWriteStarted(db, { id: intent.id, workspaceId: intent.workspaceId, fence: intent.fence })
   if (started === null) {
     log(`quantity: intent ${intent.id} was taken over by another attempt`)

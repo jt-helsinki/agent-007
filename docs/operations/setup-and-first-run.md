@@ -87,4 +87,4 @@ pnpm dev                                            # http://localhost:3000
 
 ## What is not built
 
-Real marketplace adapters, a deployable production configuration (TLS, hostnames), off-site backup, a backup scheduler, a recovery mode and changing the password (the app holds none; use Clerk's account page).
+Real marketplace adapters, a deployable production configuration (TLS, hostnames), off-site backup, a backup scheduler and changing the password (recovery mode is built: `bash scripts/recovery.sh`) (the app holds none; use Clerk's account page).

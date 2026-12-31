@@ -60,7 +60,7 @@ Do a drill: after `backup:init`, after a significant schema change (re-run `bash
 
 ## Recovering the live system
 
-**Not scripted.** Replacing the live database and volume destroys the current data, so it is a destructive, approval-gated operation (scripted live recovery with a recovery mode is task H03). The outline from `docs/backup.md`, *Rolling back the live stack*:
+**Not scripted.** Replacing the live database and volume destroys the current data, so it is a destructive, approval-gated operation (the recovery mode that follows it is scripted, task H03: see below). The outline from `docs/backup.md`, *Rolling back the live stack*:
 
 1. Verify the run in a throwaway project (above).
 2. Stop the stack (`pnpm stack:down`).
@@ -69,7 +69,16 @@ Do a drill: after `backup:init`, after a significant schema change (re-run `bash
 5. Restore `stack.env` (above all `MARKETPLACE_CREDENTIAL_KEYS`) from your custody store, then start.
 6. Afterwards: after a restore, expect jobs that were in flight to re-run; run Automation > Status repairs "Check the job record" and "Restart stuck photo work" if anything is stuck, compare orders and listings with the marketplaces before trusting stock, and note that data newer than the backup is gone.
 
-The banner reason `recovery_mode` ("Recovery mode is on") is reserved for H03 and nothing sets it today.
+### Recovery mode (task H03)
+
+While recovery mode is ON the worker sends **nothing** to a marketplace: every publish, update, delist and quantity change is held and comes back by itself within five minutes of the resume, and orders are still read. The banner says "Recovery mode is on". A restore (`restore.sh`) switches it on in its copy before the copy's worker starts. After you have put a restored database into place yourself:
+
+1. `bash scripts/recovery.sh restart` (switches it on and resets the start time: a backup taken while recovery was on carries the old one; `on` is the idempotent form that keeps the first start time).
+2. `bash scripts/recovery.sh fetch` queues the order fetch (it reaches back before the backup) and a reconciliation for every connected account. The worker must be running.
+3. `bash scripts/recovery.sh status` until every account shows orders `ok` and reconciliation `ok`. Open reconciliation differences (Listings, differences) must each be resolved or ignored: they block the resume.
+4. `bash scripts/recovery.sh resume --confirm`. It is refused until step 3 is complete, and without `--confirm`. After it, the held commands go out one by one (a sold item that is still listed is withdrawn then; nothing is relisted by itself).
+
+If the setting is ever damaged, writes stay OFF. Held commands show as "pending" in Automation until the resume. The scripts are Docker Compose only: on Railway the same command is in the worker image (`node dist/recovery.js status|restart|fetch|resume --confirm`), but running it there was not drilled. See `docs/backup.md`, *Recovery mode*, for what is and is not held and the measured (test data only) recovery times.
 
 ## Rules that are never broken
 
@@ -85,4 +94,4 @@ A snapshot holds everything in the database: password hashes, sessions, buyer pe
 
 ## Known gaps (owners)
 
-Off-site, key custody and heartbeat: built in H02 (#81), not yet run against your real remote (see `docs/backup.md`). Scripted live recovery, recovery mode and credentials in recovery: H02 and H03. Scheduler: OPS and H02. Linux, Intel and uid 1000 ownership of bind mounts: H01 did not cover them (no Linux host). `--deep-check` and timings at real data size: H02.
+Off-site, key custody and heartbeat: built in H02 (#81), not yet run against your real remote (see `docs/backup.md`). Recovery mode (writes held, fetch, reconcile, explicit resume) is built and drilled on test data and the mock provider (H03); replacing the live data is not scripted. Scheduler: OPS and H02. Linux, Intel and uid 1000 ownership of bind mounts: H01 did not cover them (no Linux host). `--deep-check` and timings at real data size: H02.

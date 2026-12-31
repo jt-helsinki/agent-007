@@ -137,6 +137,10 @@ rcompose run --rm --no-deps -T --user 0 --cap-add CHOWN --entrypoint chown resti
 rrestic_ro restore "$SNAP:/data/storage" --target /data/storage > "$W/reconcile.out" 2>&1 || { tail -3 "$W/reconcile.out"; bad "restic restore of the storage failed"; exit 1; }
 rcompose run --rm --no-deps -T --entrypoint sh restic-restore -c 'mkdir -p -m 700 /data/storage/tmp && echo ok' >/dev/null && ok "storage restored (tmp/ recreated empty)"
 
+echo "== recovery mode ON in the restored copy (H03): a restore must never come up able to write to a marketplace"
+# Before the worker starts, so no held command can run. The worker image's own recovery command writes it (as the app role, audited; `restart` also resets the start time, because a backup taken while recovery was on carries the old one); a copy with no
+# workspace yet has nothing to protect and says so.
+REC_OUT="$(rcompose run --rm --no-deps -T worker node dist/recovery.js restart 2>&1)" && ok "$(printf '%s' "$REC_OUT" | tail -1)" || { bad "could not switch recovery mode on: $(printf '%s' "$REC_OUT" | tail -1)"; exit 1; }
 echo "== start the worker (throwaway network is internal-only; no published ports)"
 LOCKED_BEFORE="$(owner_psql rcompose "select count(*) from graphile_worker.jobs where locked_at is not null" 2>/dev/null || echo "n/a")"
 rcompose up -d --no-build --pull never --wait worker >/dev/null && ok "worker healthy" || bad "worker did not become healthy"
@@ -169,6 +173,22 @@ echo "info app role check: $APPCHK"
   && ok "app role marketplace_app authenticates over the compose network with its password and reads public and graphile_worker; a wrong password is refused" \
   || bad "app role check over the compose network failed"
 
+# Recovery mode (H03): the restored copy must be ON (or have no workspace yet, so nothing that could write).
+REC_NOW="$(owner_psql rcompose "select coalesce((select value->>'active' from settings where key = 'recovery.mode'), case when exists (select 1 from workspaces) then 'missing' else 'no-workspace' end)" 2>/dev/null || echo error)"
+case "$REC_NOW" in
+  true) ok "recovery mode is ON in the restored copy: external writes are off until an explicit resume" ;;
+  no-workspace) ok "the restored copy has no workspace yet: nothing that could write to a marketplace" ;;
+  *) bad "recovery mode is not on in the restored copy ($REC_NOW)" ;;
+esac
+
+REC_STATUS="$(rcompose run --rm --no-deps -T worker node dist/recovery.js status 2>&1 || true)"
+printf '%s\n' "$REC_STATUS" | sed 's/^/     /'
+# Writes cannot be switched back on by accident: a resume without --confirm is refused (exit 1), with the checklist printed.
+if [[ "$REC_NOW" == true ]]; then
+  if REC_RES="$(rcompose run --rm --no-deps -T worker node dist/recovery.js resume 2>&1)"; then bad "resume without --confirm was accepted"; else
+    [[ "$REC_RES" == *"refused: add --confirm"* || "$REC_RES" == *"refused: the checklist is not complete"* ]] && ok "resume without --confirm is refused in the restored copy" || bad "resume refusal not recognised"
+  fi
+fi
 # Storage reconcile: every row's file (stat, size, sha256); files without a row are reported as orphans, never deleted.
 owner_psql rcompose "select storage_key, sha256, bytes::text from product_images union all select v->>'key', v->>'sha256', v->>'bytes' from product_images, jsonb_array_elements(variants) v" > "$W/rows.tsv"
 RC_OUT="$(docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true --user 1000:1000 --entrypoint sh \
@@ -181,4 +201,5 @@ R_FILES="$(docker run --rm --network none --read-only --tmpfs /tmp --cap-drop AL
 [[ "$R_FILES" -ge "$M_FILES" ]] && ok "restored storage files ($R_FILES) >= manifest ($M_FILES): files are only added between manifest and snapshot" || bad "restored storage has fewer files ($R_FILES) than the manifest ($M_FILES)"
 
 echo
+echo "info restore duration: ${SECONDS}s (the whole script: dump, files, worker start and every check)"
 if [[ $fails -eq 0 ]]; then echo "RESTORE VERIFIED (run $RUN_ID) in throwaway project $target"; else echo "RESTORE NOT VERIFIED: $fails check(s) failed"; exit 1; fi
