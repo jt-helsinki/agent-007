@@ -426,6 +426,18 @@ done
 printf 'originals/w/p/a.jpg|x|3|extra\n' > "$T/bad.tsv"; recon "$T/bad.tsv"
 [[ $rc -eq 1 && "$out" == *"invalid=1"* ]] && ok "reconcile: a line with a '|' inside a field (4 fields) is INVALID" || bad "reconcile pipe (rc=$rc: $out)"
 
+# ================================================================ recovery.sh (task H03): usage is refused before Docker
+RV="$ROOT/scripts/recovery.sh"
+for bad_args in "" "bogus" "status extra" "restart extra" "restart --confirm" "on --confirm" "fetch --confirm" "resume --nope" "resume --confirm extra" "--confirm"; do
+  # shellcheck disable=SC2086
+  run "$RV" $bad_args; refused "recovery.sh '$bad_args' is refused with the usage line" "usage: recovery.sh"
+done
+# The one command that can switch writes back on must carry the flag through to the worker image, and nothing else may start.
+run "$RV" resume --confirm
+[[ "$(grep -c 'run --rm --no-deps -T worker node dist/recovery.js resume --confirm' "$DOCKER_LOG")" -eq 1 && "$(wc -l < "$DOCKER_LOG" | tr -d ' ')" -eq 1 ]] && ok "recovery.sh resume --confirm runs exactly one one-off worker container with the flag" || bad "recovery.sh docker calls: $(cat "$DOCKER_LOG")"
+run "$RV" status
+grep -q 'worker node dist/recovery.js status$' "$DOCKER_LOG" && ok "recovery.sh status runs the status command in a one-off worker container" || bad "recovery.sh status call"
+
 # ================================================================ compose.backup.yaml mutation test (docker compose CLI only, no daemon)
 mout="$(bash "$ROOT/scripts/check-compose-mutation-test.sh" 2>&1)"; mrc=$?
 mline="$(tail -1 <<<"$mout")"

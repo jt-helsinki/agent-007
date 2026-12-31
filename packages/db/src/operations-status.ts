@@ -8,14 +8,15 @@ import type { Db, DbOrTx } from './client.ts'
 import { recordAudit } from './audit.ts'
 import { AI_ENABLED_KEY } from './ai-suggestions.ts'
 import { NOTIFICATION_SETTINGS_KEY } from './notifications.ts'
+import { RECOVERY_MODE_KEY, parseRecoveryMode } from './recovery.ts'
 import { settings } from './schema/index.ts'
 import { TELEGRAM_STATUS_KEY } from './telegram-offset.ts'
 import { WORKER_HEARTBEAT_KEY } from './jobs/heartbeat.ts'
 
 /** Written by `scripts/backup.sh` (owner psql, best effort) after every run: a small status record, no secret, no path. See docs/backup.md. */
 export const BACKUP_STATUS_KEY = 'backup.status'
-/** Reserved for the recovery task (H03): `{ "active": true, "since": "<iso>" }` makes the banner show recovery mode. Nothing in OPS02 writes it. */
-export const RECOVERY_MODE_KEY = 'recovery.mode'
+// Recovery mode (task H03): the key and the fail-safe parser live in recovery.ts, so the banner and the worker's write hold read the setting the same way.
+export { RECOVERY_MODE_KEY }
 
 export const backupStatusSchema = z.object({
   runId: z.string().max(64),
@@ -64,13 +65,13 @@ export async function readHealthSnapshot(db: DbOrTx, workspaceId: string): Promi
   const backupRow = byKey.get(BACKUP_STATUS_KEY)
   const backupParsed = backupRow ? backupStatusSchema.safeParse(backupRow.value) : null
   const telegram = byKey.get(TELEGRAM_STATUS_KEY)
-  const rec = asObject(byKey.get(RECOVERY_MODE_KEY)?.value)
+  const rec = parseRecoveryMode(byKey.get(RECOVERY_MODE_KEY)?.value)
   return {
     now,
     heartbeat: hb ? { at: typeof hbValue!.at === 'string' ? hbValue!.at : null, version: typeof hbValue!.version === 'string' ? hbValue!.version : null, ageMs: Number(hb.age_ms) } : null,
     telegramStatus: telegram ? { value: telegram.value, ageMs: Number(telegram.age_ms) } : null,
     backup: backupRow ? { record: backupParsed?.success ? backupParsed.data : null, malformed: !backupParsed?.success } : null,
-    recovery: { active: rec.active === true, since: typeof rec.since === 'string' ? rec.since : null },
+    recovery: { active: rec.active, since: rec.since },
   }
 }
 

@@ -31,6 +31,11 @@ const enqueuePoll = (db: Db, workspaceId: string, accountId: string, runAt: Date
     ...(runAt ? { runAt } : {}), entity: { type: 'marketplace_account', id: accountId },
   }))
 
+/** Queues one poll of an account now (the recovery `fetch` step; the same job key as the schedule, so it never doubles a pending poll). */
+export const requestOrdersPoll = async (db: Db, workspaceId: string, accountId: string): Promise<void> => {
+  await enqueuePoll(db, workspaceId, accountId, undefined, 'replace')
+}
+
 export const ordersPollAccount: TaskHandler<'orders.poll_account'> = async ({ workspaceId, accountId }, context) => {
   const now = context.services.accounts ? () => nowOf(context.services.accounts!) : undefined
   const outcome = await pollAccountOrders({ db: context.db, resolver: resolverOf(context), ...(now ? { now } : {}) }, { workspaceId, accountId, correlationId: context.correlationId, signal: context.abortSignal })
