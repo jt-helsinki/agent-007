@@ -15,6 +15,7 @@ For the person who runs this system: one owner, one host, one Docker Compose sta
 | [upgrades.md](upgrades.md) | You are updating the code or the images. |
 | [backup-and-restore.md](backup-and-restore.md) | You back up, run a restore drill or need to recover. |
 | [troubleshooting.md](troubleshooting.md) | Something is red: a banner, a failed task, an alert that did not arrive. |
+| [../pilot.md](../pilot.md) | You are about to run the first real listings: gates, monitoring, stop rules, rollback and the manual fallback (a plan, not yet run). |
 | [adapter-authors.md](adapter-authors.md) | You want to add a marketplace provider. |
 
 Deeper reference lives in the topic documents: [backup](../backup.md), [credential vault](../credential-vault.md), [worker](../worker.md), [storage](../storage.md), [notifications](../notifications.md), [Telegram](../telegram-grouping.md), [UI data contract](../ui-data-contract.md) and [adapters](../marketplace-adapters.md). These pages summarise and link; they do not replace them.
