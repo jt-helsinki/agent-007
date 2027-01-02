@@ -78,6 +78,8 @@ Called: <operation or endpoint, no value>   Result: <status / outcome code>
 Differs from the fake: <none | what>        Undo done: <yes / n.a.>
 ```
 
+The pilot with real listings is planned in [pilot.md](pilot.md); these steps are its gate G3.
+
 ## 4. Not covered by anything yet
 
 - Real traffic for any seller-token call (no sign-in has happened).
